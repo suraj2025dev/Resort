@@ -1,0 +1,91 @@
+@page "/contact"
+@using System.ComponentModel.DataAnnotations
+@using GodValley.Application.Features.Cms
+@using GodValley.Application.Features.Settings
+@using GodValley.Domain.Cms
+@using GodValley.Domain.Settings
+
+<PageTitle>Contact Us | God Valley Resort</PageTitle>
+
+<section class="page-banner" style="background-image:url('@(intro?.Image ?? "images/site/valley.jpg")')">
+    <div class="container inner">
+        <h1>Our God Valley</h1>
+        <a href="booking" class="btn btn-gv-outline bg-white">BOOK NOW</a>
+    </div>
+</section>
+
+<section class="container py-5">
+    <div class="row g-5">
+        <div class="col-lg-7">
+            <h2 class="h3 fw-bold">@(intro?.Title ?? "We are Here for You")</h2>
+            <p class="fw-bold">@intro?.Subtitle</p>
+            <p>@intro?.Body</p>
+        </div>
+        <div class="col-lg-5">
+            <div class="bg-mint p-4 h-100">
+                <h3 class="h5 fw-bold">Contact Details</h3>
+                <p class="mb-2"><i class="bi bi-geo-alt me-2"></i>@profile?.Address</p>
+                @foreach (var phone in (profile?.Phones ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    <p class="mb-2"><i class="bi bi-telephone me-2"></i><a href="tel:@phone.Replace(" ", "")">@phone</a></p>
+                }
+                @if (profile?.InfoEmail is not null) { <p class="mb-2"><i class="bi bi-envelope me-2"></i><a href="mailto:@profile.InfoEmail">@profile.InfoEmail</a></p> }
+                @if (profile?.ReservationEmail is not null) { <p class="mb-0"><i class="bi bi-envelope me-2"></i><a href="mailto:@profile.ReservationEmail">@profile.ReservationEmail</a></p> }
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="bg-sand py-5">
+    <div class="container" style="max-width:900px">
+        <h2 class="text-center h3 fw-bold mb-0">Let's Get Here</h2>
+        <p class="text-center script-title fs-2">Let us fulfil your curiosity</p>
+        <p class="text-center">Our team would be happy to assist you with any enquiries.</p>
+        @if (sent)
+        {
+            <div class="alert alert-success text-center">Thank you, @form.Name. We have received your message and will get back to you soon.</div>
+        }
+        else
+        {
+            <EditForm Model="form" OnValidSubmit="Submit" FormName="contact">
+                <DataAnnotationsValidator />
+                <Alerts Error="@ErrorMessage" />
+                <div class="row g-3">
+                    <div class="col-md-6"><InputText class="form-control form-control-lg" placeholder="Enter your name" @bind-Value="form.Name" aria-label="Name" /><ValidationMessage For="() => form.Name" /></div>
+                    <div class="col-md-6"><InputText class="form-control form-control-lg" placeholder="Your email" @bind-Value="form.Email" aria-label="Email" /><ValidationMessage For="() => form.Email" /></div>
+                    <div class="col-md-6"><InputText class="form-control form-control-lg" placeholder="Subject" @bind-Value="form.Subject" aria-label="Subject" /></div>
+                    <div class="col-md-6"><InputText class="form-control form-control-lg" placeholder="Your contact number" @bind-Value="form.Phone" aria-label="Contact number" /></div>
+                    <div class="col-12"><InputTextArea class="form-control" rows="5" placeholder="Your curiosity" @bind-Value="form.Message" aria-label="Message" /><ValidationMessage For="() => form.Message" /></div>
+                </div>
+                <div class="text-center mt-3"><button class="btn btn-gv btn-lg px-5" disabled="@Busy">SUBMIT MESSAGE</button></div>
+            </EditForm>
+        }
+    </div>
+</section>
+
+@code {
+    private ContentBlock? intro;
+    private ResortProfile? profile;
+    private ContactForm form = new();
+    private bool sent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        intro = (await Run.Do((CmsService s) => s.GetPageAsync("CONTACT"))).GetValueOrDefault("intro");
+        profile = await Run.Do((SettingsService s) => s.GetProfileAsync());
+    }
+
+    private async Task Submit()
+    {
+        sent = await Attempt(() => Run.Do((CmsService s) => s.SubmitInquiryAsync(form.Name, form.Email, form.Phone, form.Subject, form.Message)));
+    }
+
+    private sealed class ContactForm
+    {
+        [Required(ErrorMessage = "Please enter your name")] public string Name { get; set; } = "";
+        [Required(ErrorMessage = "Please enter your email"), EmailAddress] public string Email { get; set; } = "";
+        public string? Phone { get; set; }
+        public string? Subject { get; set; }
+        [Required(ErrorMessage = "Please write your message"), StringLength(4000)] public string Message { get; set; } = "";
+    }
+}

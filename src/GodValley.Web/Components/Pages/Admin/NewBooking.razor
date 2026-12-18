@@ -1,0 +1,302 @@
+@page "/admin/bookings/new"
+@page "/admin/package-reservation"
+@using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Packages
+@using GodValley.Domain.Bookings
+@using GodValley.Domain.Packages
+
+<PageTitle>@(PackageMode ? "New Package Reservation" : "New Booking") | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">@(PackageMode ? "New Package Reservation" : "New Booking")</h1>
+<Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+
+<div class="row g-3">
+    <div class="col-xl-8">
+        <div class="panel mb-3">
+            <div class="row g-3">
+                @if (PackageMode)
+                {
+                    <div class="col-md-6">
+                        <label class="form-label" for="nb-pkg">Select your package <span class="text-danger">*</span></label>
+                        <select id="nb-pkg" class="form-select" value="@packageId" @onchange="PackageChanged">
+                            <option value="">Select a package</option>
+                            @foreach (var p in packages) { <option value="@p.Id">@p.Title (@p.Duration)</option> }
+                        </select>
+                    </div>
+                }
+                <div class="col-md-3"><label class="form-label" for="nb-in">Check In Date</label><input id="nb-in" type="date" class="form-control" value="@checkIn.ToString("yyyy-MM-dd")" @onchange="e => DateChanged(e, true)" /></div>
+                <div class="col-md-3"><label class="form-label" for="nb-out">Check Out Date</label><input id="nb-out" type="date" class="form-control" value="@checkOut.ToString("yyyy-MM-dd")" disabled="@(PackageMode && packageId is not null)" @onchange="e => DateChanged(e, false)" /></div>
+                @if (!PackageMode)
+                {
+                    <div class="col-md-3"><label class="form-label">Total Nights</label><input class="form-control" value="@(checkOut.DayNumber - checkIn.DayNumber)" disabled /></div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="nb-pkg2">Package (optional)</label>
+                        <select id="nb-pkg2" class="form-select" value="@packageId" @onchange="PackageChanged">
+                            <option value="">No package</option>
+                            @foreach (var p in packages) { <option value="@p.Id">@p.Title</option> }
+                        </select>
+                    </div>
+                }
+                <div class="col-md-3">
+                    <label class="form-label" for="nb-source">Booking source</label>
+                    <select id="nb-source" class="form-select" @bind="source">
+                        <option value="@BookingSource.FrontDesk">Front desk (confirmed)</option>
+                        <option value="@BookingSource.Online">Phone / online (pending)</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel mb-3">
+            <div class="d-flex justify-content-between"><h2 class="h6 fw-bold">Available Rooms</h2><span class="small text-muted-2">@(checkOut.DayNumber - checkIn.DayNumber) night(s)</span></div>
+            <div class="table-responsive">
+                <table class="table table-sm">
+                    <thead><tr><th>Room Name</th><th>Capacity</th><th>Rooms Left</th><th>Price/Room</th><th style="width:110px">No. of Room</th><th style="width:90px">Adults</th><th style="width:90px">Child</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var a in availability)
+                        {
+                            var item = a;
+                            var draft = drafts[item.Room.Id];
+                            <tr>
+                                <td>@item.Room.Name</td>
+                                <td class="small">@item.Room.MaxAdults A, @item.Room.MaxChildren C</td>
+                                <td>@item.FreeRooms</td>
+                                <td>@Fmt.Npr(item.Room.RatePerNight)</td>
+                                <td><input type="number" class="form-control form-control-sm" min="1" max="@item.FreeRooms" @bind="draft.Quantity" disabled="@(item.FreeRooms == 0)" /></td>
+                                <td><input type="number" class="form-control form-control-sm" min="1" @bind="draft.Adults" disabled="@(item.FreeRooms == 0)" /></td>
+                                <td><input type="number" class="form-control form-control-sm" min="0" @bind="draft.Children" disabled="@(item.FreeRooms == 0)" /></td>
+                                <td><button class="btn btn-sm btn-accent" disabled="@(item.FreeRooms == 0)" @onclick="() => AddLine(item)">ADD</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @foreach (var l in lines)
+            {
+                var line = l;
+                var room = availability.FirstOrDefault(a => a.Room.Id == line.RoomId)?.Room;
+                <div class="panel-2 d-flex justify-content-between align-items-center mb-2 small">
+                    <span>Quantity: <strong>@line.Quantity</strong> · Room: <strong>@room?.Name</strong> · Nights: <strong>@(checkOut.DayNumber - checkIn.DayNumber)</strong> · Guests: <strong>@line.Adults Adult @line.Children Children</strong>@(packageTitle is null ? "" : " · Package: " + packageTitle)</span>
+                    <button class="action-btn danger" title="Remove" @onclick="() => RemoveLine(line)"><i class="bi bi-trash"></i></button>
+                </div>
+            }
+        </div>
+
+        <div class="panel mb-3">
+            <h2 class="h6 fw-bold">Additional Services</h2>
+            <div class="row g-3">
+                @foreach (var s in services)
+                {
+                    var svc = s;
+                    var chosen = chosenServices.FirstOrDefault(c => c.ServiceId == svc.Id);
+                    <div class="col-md-4">
+                        <div class="panel-2 h-100">
+                            <label class="d-flex gap-2 align-items-center fw-bold">
+                                <input type="checkbox" class="form-check-input" checked="@(chosen is not null)" @onchange="e => ToggleService(svc, (bool)e.Value!)" /> @svc.Title
+                            </label>
+                            <div class="small text-muted-2">@Fmt.Npr(svc.Rate) @svc.UnitLabel</div>
+                            @if (chosen is not null)
+                            {
+                                <div class="mt-2 d-flex align-items-center gap-2 small">
+                                    @(svc.PricingUnit switch { ServicePricingUnit.PerVehicle => "No. of taxi", ServicePricingUnit.PerBooking => "Times", _ => "No. of guests" })
+                                    <Stepper Value="chosen.Quantity" ValueChanged="async v => { chosen.Quantity = v; await Requote(); }" Min="1" Max="50" />
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="panel mb-3">
+            <h2 class="h6 fw-bold">Guest Details</h2>
+            <EditForm Model="guest" OnValidSubmit="Review" FormName="admin-booking">
+                <DataAnnotationsValidator />
+                <div class="row g-3">
+                    <div class="col-md-6"><label class="form-label" for="nb-name">Full Name *</label><InputText id="nb-name" class="form-control" @bind-Value="guest.FullName" /><ValidationMessage For="() => guest.FullName" /></div>
+                    <div class="col-md-3"><label class="form-label" for="nb-phone">Contact *</label><InputText id="nb-phone" class="form-control" @bind-Value="guest.Phone" /><ValidationMessage For="() => guest.Phone" /></div>
+                    <div class="col-md-3"><label class="form-label" for="nb-email">Email *</label><InputText id="nb-email" class="form-control" @bind-Value="guest.Email" /><ValidationMessage For="() => guest.Email" /></div>
+                    <div class="col-md-3"><label class="form-label" for="nb-country">Country</label><InputText id="nb-country" class="form-control" @bind-Value="guest.Country" /></div>
+                    <div class="col-md-3"><label class="form-label" for="nb-city">City</label><InputText id="nb-city" class="form-control" @bind-Value="guest.City" /></div>
+                    <div class="col-md-2"><label class="form-label" for="nb-zip">Zip Code</label><InputText id="nb-zip" class="form-control" @bind-Value="guest.ZipCode" /></div>
+                    <div class="col-md-4"><label class="form-label" for="nb-addr">Address</label><InputText id="nb-addr" class="form-control" @bind-Value="guest.Address" /></div>
+                    <div class="col-md-8"><label class="form-label" for="nb-req">Special Request</label><InputTextArea id="nb-req" class="form-control" rows="2" @bind-Value="specialRequest" /></div>
+                    <div class="col-md-2"><label class="form-label" for="nb-adv">Advance (NPR)</label><InputNumber id="nb-adv" class="form-control" @bind-Value="advance" /></div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="nb-adv-m">Paid by</label>
+                        <InputSelect id="nb-adv-m" class="form-select" @bind-Value="advanceMethod">
+                            @foreach (var m in Enum.GetValues<PaymentMethod>().Where(m => m is not (PaymentMethod.PayAtResort or PaymentMethod.RoomCharge))) { <option value="@m">@Fmt.Words(m)</option> }
+                        </InputSelect>
+                    </div>
+                </div>
+                <div class="text-end mt-3"><button type="submit" class="btn btn-accent px-5" disabled="@(quote is null || !quote.IsBookable)">SUBMIT</button></div>
+            </EditForm>
+        </div>
+    </div>
+
+    <div class="col-xl-4">
+        <div class="panel position-sticky" style="top:1rem">
+            <h2 class="h6 fw-bold">@(PackageMode ? "Selected Package Calculation" : "Booking Calculation")</h2>
+            @if (quote is null || quote.Lines.Count == 0)
+            {
+                <p class="small text-muted-2 mb-0">Add rooms to see the price.</p>
+            }
+            else
+            {
+                <table class="table table-sm small mb-0">
+                    @foreach (var l in quote.Lines) { <tr><td>@l.Description<div class="text-muted-2">@l.Detail</div></td><td class="text-end text-nowrap">@Fmt.Npr(l.Amount)</td></tr> }
+                    <tr><td>Service charge</td><td class="text-end">@Fmt.Npr(quote.Price.ServiceCharge)</td></tr>
+                    <tr><td>VAT</td><td class="text-end">@Fmt.Npr(quote.Price.Vat)</td></tr>
+                    <tr class="fw-bold"><td>Grand total</td><td class="text-end">@Fmt.Npr(quote.Price.GrandTotal)</td></tr>
+                </table>
+                @foreach (var p in quote.Problems) { <div class="text-danger small mt-2">@p</div> }
+            }
+        </div>
+    </div>
+</div>
+
+<Modal @bind-Show="showReview" Title="Summary of your Booking" Size="lg" Dark="false">
+    @if (quote is not null)
+    {
+        <div class="small">
+            <div class="d-flex justify-content-between"><span><strong>Dates:</strong> From @Fmt.Ordinal(checkIn) to @Fmt.Ordinal(checkOut)</span><span>@quote.Nights night(s)</span></div>
+            <table class="table table-sm mt-2">
+                <thead><tr><th>Item</th><th>Detail</th><th class="text-end">Amount</th></tr></thead>
+                @foreach (var l in quote.Lines) { <tr><td>@l.Description</td><td>@l.Detail</td><td class="text-end">@Fmt.Npr(l.Amount)</td></tr> }
+                <tr class="fw-bold"><td colspan="2">Grand Total (including service charge and @quote.Price.Vat.ToString("N0") VAT)</td><td class="text-end">@Fmt.Npr(quote.Price.GrandTotal)</td></tr>
+            </table>
+            <div class="row">
+                <div class="col-md-6"><strong>Name:</strong> @guest.FullName<br /><strong>Contact:</strong> @guest.Phone<br /><strong>Email:</strong> @guest.Email</div>
+                <div class="col-md-6"><strong>Country:</strong> @guest.Country<br /><strong>City:</strong> @guest.City<br /><strong>Zip Code:</strong> @guest.ZipCode</div>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(specialRequest)) { <p class="mt-2"><strong>Special Request:</strong> @specialRequest</p> }
+        </div>
+        <div class="text-end"><button class="btn btn-gv px-5" @onclick="Place" disabled="@Busy">CONFIRM</button></div>
+    }
+</Modal>
+
+<SuccessDialog @bind-Show="showDone" OnOk="@(() => Nav.NavigateTo($"admin/bookings/{createdId}"))">
+    <h4>@(PackageMode ? $"Your order for package {packageTitle} has been completed" : "Your Booking Has Been Completed")</h4>
+    <p class="mb-0">Booking #@createdCode. Thank you for your booking.</p>
+</SuccessDialog>
+
+@code {
+    private bool PackageMode => Nav.Uri.Contains("package-reservation", StringComparison.OrdinalIgnoreCase);
+
+    private DateOnly checkIn;
+    private DateOnly checkOut;
+    private BookingSource source = BookingSource.FrontDesk;
+    private List<Package> packages = [];
+    private List<AdditionalService> services = [];
+    private IReadOnlyList<RoomAvailabilityDto> availability = [];
+    private Dictionary<Guid, BookingRoomRequest> drafts = new();
+    private readonly List<BookingRoomRequest> lines = [];
+    private readonly List<BookingServiceRequest> chosenServices = [];
+    private Guid? packageId;
+    private string? packageTitle;
+    private GuestInput guest = new();
+    private string? specialRequest;
+    private decimal advance;
+    private PaymentMethod advanceMethod = PaymentMethod.Cash;
+    private BookingQuoteDto? quote;
+    private bool showReview;
+    private bool showDone;
+    private Guid createdId;
+    private string? createdCode;
+
+    protected override async Task OnInitializedAsync()
+    {
+        checkIn = Clock.Today;
+        checkOut = checkIn.AddDays(1);
+        packages = await Run.Do((PackageService s) => s.ListAsync(true));
+        services = await Run.Do((PackageService s) => s.ListServicesAsync(true));
+        await LoadAvailability();
+    }
+
+    private async Task LoadAvailability()
+    {
+        await Attempt(async () =>
+        {
+            availability = await Run.Do((AvailabilityService s) => s.SearchAsync(checkIn, checkOut));
+            drafts = availability.ToDictionary(a => a.Room.Id, a => new BookingRoomRequest { RoomId = a.Room.Id, Quantity = 1, Adults = a.Room.MaxAdults, Children = 0 });
+            lines.RemoveAll(l => (availability.FirstOrDefault(a => a.Room.Id == l.RoomId)?.FreeRooms ?? 0) < l.Quantity);
+            await Requote();
+        });
+    }
+
+    private async Task DateChanged(ChangeEventArgs e, bool isCheckIn)
+    {
+        if (!DateOnly.TryParse(e.Value?.ToString(), out var d)) return;
+        if (isCheckIn)
+        {
+            checkIn = d;
+            var nights = PackageMode && packages.FirstOrDefault(p => p.Id == packageId) is { } pkg ? Math.Max(1, pkg.DurationNights) : Math.Max(1, checkOut.DayNumber - checkIn.DayNumber);
+            if (checkOut <= checkIn || (PackageMode && packageId is not null)) checkOut = checkIn.AddDays(nights);
+        }
+        else checkOut = d;
+        await LoadAvailability();
+    }
+
+    private async Task PackageChanged(ChangeEventArgs e)
+    {
+        packageId = Guid.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        var pkg = packages.FirstOrDefault(p => p.Id == packageId);
+        packageTitle = pkg?.Title;
+        if (PackageMode && pkg is not null)
+        {
+            checkOut = checkIn.AddDays(Math.Max(1, pkg.DurationNights));
+            await LoadAvailability();
+        }
+        else await Requote();
+    }
+
+    private async Task AddLine(RoomAvailabilityDto a)
+    {
+        var d = drafts[a.Room.Id];
+        if (d.Quantity < 1 || d.Adults < 1) { ErrorMessage = "Enter at least one room and one adult."; return; }
+        var existing = lines.FirstOrDefault(l => l.RoomId == a.Room.Id);
+        if (existing is not null) lines.Remove(existing);
+        lines.Add(new BookingRoomRequest { RoomId = a.Room.Id, Quantity = d.Quantity, Adults = d.Adults, Children = d.Children });
+        ClearMessages();
+        await Requote();
+    }
+
+    private async Task RemoveLine(BookingRoomRequest l)
+    {
+        lines.Remove(l);
+        await Requote();
+    }
+
+    private async Task ToggleService(AdditionalService s, bool on)
+    {
+        chosenServices.RemoveAll(c => c.ServiceId == s.Id);
+        if (on)
+            chosenServices.Add(new BookingServiceRequest { ServiceId = s.Id, Quantity = s.PricingUnit is ServicePricingUnit.PerGuest or ServicePricingUnit.PerGuestPerNight ? Math.Max(1, lines.Sum(l => l.Adults + l.Children)) : 1 });
+        await Requote();
+    }
+
+    private PlaceBookingCommand Command() => new()
+    {
+        Source = source, Guest = guest, CheckIn = checkIn, CheckOut = checkOut, Rooms = lines.ToList(), PackageId = packageId,
+        Services = chosenServices.ToList(), SpecialRequest = specialRequest, AdvancePayment = advance, AdvancePaymentMethod = advanceMethod,
+    };
+
+    private async Task Requote() => quote = lines.Count == 0 ? null : await Run.Do((BookingService s) => s.QuoteAsync(Command()));
+
+    private async Task Review()
+    {
+        if (PackageMode && packageId is null) { ErrorMessage = "Select a package."; return; }
+        await Requote();
+        if (quote is { IsBookable: true }) showReview = true;
+    }
+
+    private async Task Place()
+    {
+        if (await Attempt(async () => (createdId, createdCode) = await Run.Do((BookingService s) => s.PlaceAsync(Command()))))
+        {
+            showReview = false;
+            showDone = true;
+        }
+        else showReview = false;
+    }
+}

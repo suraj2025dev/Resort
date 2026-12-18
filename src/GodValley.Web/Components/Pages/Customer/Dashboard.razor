@@ -1,0 +1,196 @@
+@page "/account/dashboard"
+@using System.Security.Claims
+@using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Packages
+@using GodValley.Application.Features.Restaurant
+@using GodValley.Domain.Bookings
+@using GodValley.Domain.Packages
+@inject AuthenticationStateProvider Auth
+
+<PageTitle>My Dashboard | God Valley Resort</PageTitle>
+
+<section class="container py-5">
+    <div class="cust-shell">
+        <aside class="cust-nav">
+            <h2 class="h6 fw-bold mb-3">Dashboard</h2>
+            @foreach (var (key, label) in tabs)
+            {
+                var k = key;
+                <button class="@(tab == k ? "active" : "")" @onclick="() => tab = k">@label</button>
+            }
+            <form action="Account/Logout" method="post" class="mt-3">
+                <AntiforgeryToken />
+                <input type="hidden" name="ReturnUrl" value="" />
+                <button type="submit" class="text-danger"><i class="bi bi-box-arrow-right"></i> Sign out</button>
+            </form>
+        </aside>
+
+        <div>
+            <Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+            @if (tab == "home")
+            {
+                <div class="row g-4">
+                    <div class="col-lg-7">
+                        <div class="cust-card h-100">
+                            <p class="mb-0">Welcome to God Valley</p>
+                            <h1 class="h3 fw-bold">Good @(Clock.LocalNow.Hour < 12 ? "Morning" : Clock.LocalNow.Hour < 17 ? "Afternoon" : "Evening"), @(profile?.FullName.Split(' ')[0])</h1>
+                            <h2 class="h6 fw-bold mt-3">Your Reservation Summary</h2>
+                            @if (upcoming is null)
+                            {
+                                <p class="small text-muted">You have no upcoming stays. <a href="booking">Book a room</a></p>
+                            }
+                            else
+                            {
+                                <div class="bg-white p-3 rounded small">
+                                    <div class="fw-bold text-success">UPCOMING</div>
+                                    <div>Booking #@upcoming.Code</div>
+                                    <div>Date: @Fmt.Date(upcoming.CheckIn) to @Fmt.Date(upcoming.CheckOut)</div>
+                                    <div>Details: @(upcoming.PackageTitle is null ? "" : upcoming.PackageTitle + ", ")@upcoming.RoomSummary</div>
+                                    <div>@upcoming.Adults Adult, @upcoming.Children Child</div>
+                                    <div>Room No.: @(string.Join(", ", upcoming.RoomLines.Select(r => r.RoomNumbers)))</div>
+                                    <div>Status: <StatusBadge Text="@Fmt.Words(upcoming.Status)" /></div>
+                                </div>
+                            }
+                            <div class="row g-3 mt-2 text-center">
+                                <div class="col-4"><div class="bg-white rounded p-2"><div class="small">Bookings</div><div class="fw-bold fs-5">@bookings.Count</div></div></div>
+                                <div class="col-4"><div class="bg-white rounded p-2"><div class="small">Table bookings</div><div class="fw-bold fs-5">@tables.Count</div></div></div>
+                                <div class="col-4"><div class="bg-white rounded p-2"><div class="small">Contribution</div><div class="fw-bold">@Fmt.Npr(bookings.Where(b => b.Status != BookingStatus.Cancelled).Sum(b => b.AmountPaid))</div></div></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-lg-5">
+                        <div class="cust-card h-100">
+                            <h2 class="h6 fw-bold">Our Packages</h2>
+                            @foreach (var p in packages.Take(3))
+                            {
+                                <a href="packages/@p.Id" class="d-flex gap-2 align-items-center mb-2 text-decoration-none text-dark">
+                                    <img src="@p.CoverImage" alt="" style="width:64px;height:48px;object-fit:cover" class="rounded" />
+                                    <span class="small"><strong>@p.Title</strong><br />@Fmt.Npr(p.RatePerPerson) per person</span>
+                                </a>
+                            }
+                            <h2 class="h6 fw-bold mt-3">Today's Chef's Special</h2>
+                            @foreach (var d in specials.Take(3))
+                            {
+                                <div class="d-flex justify-content-between small"><span>@d.Title</span><strong>@Fmt.Npr(d.Rate)</strong></div>
+                            }
+                            <a href="booking" class="btn btn-gv w-100 mt-3">BOOK NOW</a>
+                        </div>
+                    </div>
+                </div>
+            }
+            else if (tab == "bookings")
+            {
+                <h1 class="h4 fw-bold">My Reservations</h1>
+                @if (bookings.Count == 0) { <p class="text-muted">No bookings yet. <a href="booking">Book a room</a></p> }
+                @foreach (var b in bookings)
+                {
+                    var item = b;
+                    <div class="cust-card mb-3">
+                        <div class="d-flex justify-content-between flex-wrap gap-2">
+                            <div>
+                                <strong>#@item.Code</strong> · @Fmt.Date(item.CheckIn) to @Fmt.Date(item.CheckOut) (@item.Nights night@(item.Nights == 1 ? "" : "s"))
+                                <div class="small">@item.RoomSummary @(item.PackageTitle is null ? "" : " · " + item.PackageTitle)</div>
+                                <div class="small">@item.Adults Adult, @item.Children Child · @Fmt.Npr(item.GrandTotal)</div>
+                            </div>
+                            <div class="text-end">
+                                <StatusBadge Text="@Fmt.Words(item.Status)" /><br />
+                                <span class="small">Payment: @Fmt.Words(item.PaymentStatus)</span>
+                                @if (item.Status is BookingStatus.Pending or BookingStatus.Confirmed && item.CheckIn > Clock.Today)
+                                {
+                                    <div><button class="btn btn-sm btn-outline-danger mt-2" @onclick="() => cancelId = item.Id">Cancel booking</button></div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+            }
+            else if (tab == "tables")
+            {
+                <h1 class="h4 fw-bold">My Table Reservations</h1>
+                @if (tables.Count == 0) { <p class="text-muted">No table reservations yet. <a href="restaurant/reserve">Reserve a table</a></p> }
+                <table class="table">
+                    <tbody>
+                        @foreach (var t in tables)
+                        {
+                            <tr><td>#@t.Code</td><td>@Fmt.Date(t.Date) @Fmt.Time(t.Time)</td><td>@t.Guests guests</td><td>@t.TableTitle</td><td><StatusBadge Text="@Fmt.Words(t.Status)" /></td></tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else if (tab == "account" && profile is not null)
+            {
+                <h1 class="h4 fw-bold">Account</h1>
+                <div class="cust-card">
+                    <div class="row g-3">
+                        <div class="col-md-6"><label class="form-label" for="p-name">Full name</label><input id="p-name" class="form-control" @bind="profileName" /></div>
+                        <div class="col-md-6"><label class="form-label" for="p-email">Email</label><input id="p-email" class="form-control" value="@profile.Email" disabled /></div>
+                        <div class="col-md-6"><label class="form-label" for="p-phone">Contact</label><input id="p-phone" class="form-control" @bind="profilePhone" /></div>
+                        <div class="col-md-6"><label class="form-label" for="p-addr">Address</label><input id="p-addr" class="form-control" @bind="profileAddress" /></div>
+                        <div class="col-md-4"><label class="form-label" for="p-country">Country</label><input id="p-country" class="form-control" @bind="profileCountry" /></div>
+                        <div class="col-md-4"><label class="form-label" for="p-city">City</label><input id="p-city" class="form-control" @bind="profileCity" /></div>
+                        <div class="col-md-4"><label class="form-label" for="p-zip">ZIP</label><input id="p-zip" class="form-control" @bind="profileZip" /></div>
+                    </div>
+                    <div class="d-flex gap-2 mt-3">
+                        <button class="btn btn-gv" @onclick="SaveProfile" disabled="@Busy">Save</button>
+                        <a class="btn btn-outline-secondary" href="Account/ForgotPassword">Change password</a>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</section>
+
+<ConfirmDialog Show="cancelId is not null" ShowChanged="v => { if (!v) cancelId = null; }" Dark="false" Title="Cancel this booking?"
+               Message="Your rooms will be released. This cannot be undone." ConfirmText="Cancel booking" OnConfirm="CancelBooking" />
+
+@code {
+    private readonly (string, string)[] tabs = [("home", "Home"), ("bookings", "Reservation"), ("tables", "Table bookings"), ("account", "Account")];
+    private string tab = "home";
+    private string? userId;
+    private UserProfileDto? profile;
+    private IReadOnlyList<BookingListItemDto> bookings = [];
+    private IReadOnlyList<TableReservationRowDto> tables = [];
+    private List<Package> packages = [];
+    private List<DishDto> specials = [];
+    private BookingListItemDto? upcoming;
+    private Guid? cancelId;
+    private string? profileName, profilePhone, profileAddress, profileCountry, profileCity, profileZip;
+
+    protected override async Task OnInitializedAsync()
+    {
+        userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId is null) return;
+        profile = await Run.Do((IIdentityService s) => s.GetProfileAsync(userId));
+        (profileName, profilePhone, profileAddress, profileCountry, profileCity, profileZip) =
+            (profile?.FullName, profile?.Phone, profile?.Address, profile?.Country, profile?.City, profile?.ZipCode);
+        packages = await Run.Do((PackageService s) => s.ListAsync(true));
+        specials = (await Run.Do((MenuService s) => s.ListDishesAsync(true))).Where(d => d.IsChefSpecial).ToList();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        bookings = await Run.Do((BookingService s) => s.ListForCustomerAsync(userId!, profile?.Email));
+        tables = await Run.Do((TableReservationService s) => s.ListForCustomerAsync(userId!, profile?.Email));
+        upcoming = bookings.Where(b => b.CheckOut >= Clock.Today && b.Status is not (BookingStatus.Cancelled or BookingStatus.CheckedOut))
+            .OrderBy(b => b.CheckIn).FirstOrDefault();
+    }
+
+    private async Task CancelBooking()
+    {
+        var id = cancelId!.Value;
+        cancelId = null;
+        if (await Attempt(() => Run.Do((BookingService s) => s.CancelByCustomerAsync(id, userId!)), "Your booking was cancelled."))
+            await LoadAsync();
+    }
+
+    private async Task SaveProfile()
+    {
+        await Attempt(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(profileName)) throw new DomainException("Full name is required.");
+            var r = await Run.Do((IIdentityService s) => s.UpdateProfileAsync(userId!, profileName, profilePhone, profileAddress, profileCountry, profileCity, profileZip));
+            if (!r.Succeeded) throw new DomainException(string.Join(" ", r.Errors));
+        }, "Your details were saved.");
+    }
+}

@@ -1,0 +1,93 @@
+@page "/admin/tasks"
+@using GodValley.Application.Features.Tasks
+@using GodValley.Domain.Tasks
+
+<PageTitle>Tasks | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Tasks List</h1>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<div class="panel">
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+        <button class="btn btn-accent" @onclick="New"><i class="bi bi-plus-lg"></i> Add New Task</button>
+        <span class="text-muted-2 small ms-2">@remaining Task@(remaining == 1 ? "" : "s") remain</span>
+        <div class="ms-auto d-flex gap-2">
+            <select class="form-select" @bind="status" @bind:after="Reload" aria-label="Status">
+                <option value="">All</option>
+                @foreach (var s in Enum.GetValues<WorkTaskStatus>()) { <option value="@s">@Fmt.Words(s)</option> }
+            </select>
+            <input class="form-control" placeholder="Search" @bind="search" @bind:event="oninput" @bind:after="Reload" aria-label="Search" />
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>T. ID</th><th>Title</th><th>Start Date</th><th>End Date</th><th>Priority</th><th>Assigned to</th><th>Assigned by</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+            <tbody>
+                @foreach (var t in result.Items)
+                {
+                    var task = t;
+                    <tr>
+                        <td>#@task.Code</td>
+                        <td>@task.Title <span class="small text-muted-2">(@task.Category)</span></td>
+                        <td class="text-nowrap">@Fmt.DateTime(task.StartAt)</td>
+                        <td class="text-nowrap @(task.Status != WorkTaskStatus.Completed && task.DueAt < Clock.LocalNow ? "text-danger" : "")">@Fmt.DateTime(task.DueAt)</td>
+                        <td><StatusBadge Text="@task.Priority.ToString()" /></td>
+                        <td>@(task.AssignedToName ?? "-")</td>
+                        <td>@task.AssignedByName</td>
+                        <td><StatusBadge Text="@Fmt.Words(task.Status)" /></td>
+                        <td class="text-end text-nowrap">
+                            @if (task.Status == WorkTaskStatus.Pending) { <button class="action-btn" title="Start" @onclick="() => Act(s => s.StartAsync(task.Id))"><i class="bi bi-play-circle"></i></button> }
+                            @if (task.Status != WorkTaskStatus.Completed) { <button class="action-btn" title="Mark complete" @onclick="() => Act(s => s.CompleteAsync(task.Id))"><i class="bi bi-check2-circle"></i></button> }
+                            else { <button class="action-btn" title="Reopen" @onclick="() => Act(s => s.ReopenAsync(task.Id))"><i class="bi bi-arrow-counterclockwise"></i></button> }
+                            <button class="action-btn" title="Edit" @onclick="() => editing = TaskService.ToInput(task)"><i class="bi bi-pencil-square"></i></button>
+                            <button class="action-btn danger" title="Delete" @onclick="() => deleting = task"><i class="bi bi-trash"></i></button>
+                        </td>
+                    </tr>
+                }
+                @if (result.Items.Count == 0) { <tr><td colspan="9" class="text-center text-muted-2 py-4">No tasks found.</td></tr> }
+            </tbody>
+        </table>
+    </div>
+    <Pager Page="result.Page" TotalPages="result.TotalPages" TotalCount="result.TotalCount" PageChanged="Go" />
+</div>
+
+<TaskEditor @bind-Input="editing" OnSaved="Load" />
+<ConfirmDialog Show="deleting is not null" ShowChanged='v => { if (!v) deleting = null; }' Title="Delete task?" Message="@($"\"{deleting?.Title}\" will be deleted.")" ConfirmText="Delete" OnConfirm="Delete" />
+
+@code {
+    private string? search;
+    private string status = "";
+    private int page = 1;
+    private int remaining;
+    private TaskInput? editing;
+    private WorkTask? deleting;
+    private PagedResult<WorkTask> result = new([], 0, 1, 20);
+
+    protected override Task OnInitializedAsync() => Load();
+    private Task Reload() { page = 1; return Load(); }
+    private Task Go(int p) { page = p; return Load(); }
+
+    private void New()
+    {
+        var start = Clock.LocalNow.Date.AddHours(Clock.LocalNow.Hour + 1);
+        editing = new TaskInput { StartAt = start, DueAt = start.AddHours(1) };
+    }
+
+    private async Task Load()
+    {
+        WorkTaskStatus? st = Enum.TryParse<WorkTaskStatus>(status, out var x) ? x : null;
+        result = await Run.Do((TaskService s) => s.ListAsync(search, st, null, page, 20));
+        remaining = await Run.Do((TaskService s) => s.CountOpenAsync());
+    }
+
+    private async Task Act(Func<TaskService, Task> action)
+    {
+        if (await Attempt(() => Run.Do(action))) await Load();
+    }
+
+    private async Task Delete()
+    {
+        var id = deleting!.Id;
+        deleting = null;
+        await Act(s => s.DeleteAsync(id));
+    }
+}

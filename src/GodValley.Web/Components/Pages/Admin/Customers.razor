@@ -1,0 +1,66 @@
+@page "/admin/customers"
+@attribute [Authorize(Roles = Roles.Admin)]
+
+<PageTitle>Customers | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Customers</h1>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<div class="panel">
+    <div class="row g-2 mb-3">
+        <div class="col-md-4"><input class="form-control" placeholder="Search name, email or phone" @bind="search" @bind:event="oninput" aria-label="Search" /></div>
+        <div class="col-md-8 text-md-end small text-muted-2 align-self-center">@customers.Count registered customers</div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Name</th><th>Username</th><th>Email</th><th>Phone</th><th>City / Country</th><th>Joined</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var c in Filtered)
+                {
+                    var customer = c;
+                    <tr>
+                        <td>@customer.FullName</td>
+                        <td>@customer.UserName</td>
+                        <td>@customer.Email</td>
+                        <td>@customer.Phone</td>
+                        <td>@string.Join(", ", new[] { customer.City, customer.Country }.Where(x => !string.IsNullOrWhiteSpace(x)))</td>
+                        <td>@Fmt.Date(Clock.ToLocal(customer.CreatedAtUtc))</td>
+                        <td><StatusBadge Text="@(customer.IsLockedOut ? "Blocked" : "Active")" /></td>
+                        <td class="text-end text-nowrap">
+                            <a class="action-btn" title="Bookings" href="admin/bookings?search=@Uri.EscapeDataString(customer.Email)"><i class="bi bi-journal-text"></i></a>
+                            <AuthorizeView Roles="@Roles.Admin">
+                                <button class="action-btn @(customer.IsLockedOut ? "" : "danger")" title="@(customer.IsLockedOut ? "Unblock" : "Block")" @onclick="() => Toggle(customer)">
+                                    <i class="bi @(customer.IsLockedOut ? "bi-unlock" : "bi-lock")"></i>
+                                </button>
+                            </AuthorizeView>
+                        </td>
+                    </tr>
+                }
+                @if (!Filtered.Any()) { <tr><td colspan="8" class="text-center text-muted-2 py-4">No customers found.</td></tr> }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private IReadOnlyList<UserProfileDto> customers = [];
+    private string? search;
+
+    private IEnumerable<UserProfileDto> Filtered => customers.Where(c => string.IsNullOrWhiteSpace(search)
+        || c.FullName.Contains(search, StringComparison.OrdinalIgnoreCase) || c.Email.Contains(search, StringComparison.OrdinalIgnoreCase)
+        || (c.Phone?.Contains(search) ?? false) || c.UserName.Contains(search, StringComparison.OrdinalIgnoreCase));
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load() => customers = await Run.Do((IIdentityService s) => s.ListUsersInRoleAsync(Roles.Customer));
+
+    private async Task Toggle(UserProfileDto c)
+    {
+        IdentityResultDto? r = null;
+        if (await Attempt(async () => r = await Run.Do((IIdentityService s) => s.SetLockedOutAsync(c.UserId, !c.IsLockedOut))))
+        {
+            if (r is { Succeeded: false }) ErrorMessage = string.Join(" ", r.Errors);
+            else SuccessMessage = c.IsLockedOut ? $"{c.FullName} can sign in again." : $"{c.FullName} is blocked from signing in.";
+            await Load();
+        }
+    }
+}

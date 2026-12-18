@@ -1,0 +1,118 @@
+@inherits LayoutComponentBase
+@inject NavigationManager Nav
+
+<header class="site-header">
+    <div class="container-xl">
+        <div class="topbar">
+            <div class="topbar-contact d-none d-md-flex">
+                <div>
+                    <div class="label">LOCATION</div>
+                    <div>Vedetar-5, Dharan,</div>
+                    <div>Sunsari, Nepal</div>
+                </div>
+                <div class="divider"></div>
+                <div>
+                    <div class="label">CALL FREE</div>
+                    <div><a href="tel:+9779842491807">+977 9842491807</a></div>
+                    <div><a href="tel:+97725523988">+977 025 523988</a></div>
+                </div>
+            </div>
+            <a href="/" class="brand" aria-label="God Valley Resort home"><img src="images/site/logo.png" alt="God Valley Resort logo" /></a>
+            <div class="topbar-icons">
+                <AuthorizeView>
+                    <Authorized>
+                        <a href="@(context.User.IsInRole(Roles.Admin) || context.User.IsInRole(Roles.Staff) ? "admin" : "account/dashboard")" title="My account"><i class="bi bi-person-fill"></i></a>
+                        <form action="Account/Logout" method="post" class="d-inline">
+                            <AntiforgeryToken />
+                            <input type="hidden" name="ReturnUrl" value="" />
+                            <button type="submit" class="icon-btn" title="Sign out"><i class="bi bi-box-arrow-right"></i></button>
+                        </form>
+                    </Authorized>
+                    <NotAuthorized>
+                        <a href="Account/Login" title="Sign in"><i class="bi bi-person-fill"></i></a>
+                    </NotAuthorized>
+                </AuthorizeView>
+                <a href="https://facebook.com" target="_blank" rel="noopener" title="Facebook"><i class="bi bi-facebook"></i></a>
+                <a href="https://tripadvisor.com" target="_blank" rel="noopener" title="TripAdvisor"><i class="bi bi-eyeglasses"></i></a>
+                <a href="https://instagram.com" target="_blank" rel="noopener" title="Instagram"><i class="bi bi-instagram"></i></a>
+            </div>
+        </div>
+        <nav class="mainnav" aria-label="Main">
+            <button class="nav-toggle d-md-none" type="button" @onclick="() => menuOpen = !menuOpen" aria-label="Menu"><i class="bi bi-list"></i></button>
+            <ul class="@(menuOpen ? "open" : "")" @onclick="() => menuOpen = false">
+                <li><NavLink href="" Match="NavLinkMatch.All">HOME</NavLink></li>
+                <li><NavLink href="packages">PACKAGES</NavLink></li>
+                <li><NavLink href="rooms">ROOMS</NavLink></li>
+                <li><NavLink href="gallery">PORTFOLIO</NavLink></li>
+                <li><NavLink href="restaurant">RESTAURANT</NavLink></li>
+                <li><NavLink href="about">ABOUT US</NavLink></li>
+                <li><NavLink href="contact">CONTACT US</NavLink></li>
+            </ul>
+        </nav>
+    </div>
+</header>
+
+<main class="site-main">
+    @Body
+</main>
+
+<NewsletterBand />
+
+<footer class="site-footer">
+    <div class="skyline" aria-hidden="true"></div>
+    <div class="footer-body">
+        <div class="container-xl">
+            <div class="row gy-4 align-items-start">
+                <div class="col-md-4 text-center">
+                    <h6 class="footer-head">ABOUT US</h6>
+                    <p class="fw-bold small mb-2">GOD VALLEY RESORT &amp; RESTAURANT</p>
+                    <p class="small mb-3">where Enchantment meets timeless elegance.<br />Each exquisite piece is meticulously handcrafted<br />to capture the ethereal beauty of the fairy realm.</p>
+                    <p class="mb-0">Welcome</p>
+                    <p class="small mb-0">to the realm of</p>
+                    <p class="fs-5 mb-0">God Valley Resort &amp; Restaurant</p>
+                    <p class="small">Where Your Happily Ever After Begins.</p>
+                </div>
+                <div class="col-md-4 text-center">
+                    <img src="images/site/logo.png" alt="" class="footer-logo" />
+                    <div class="script-title fs-2">God Valley Resort</div>
+                    <div class="stars">★★★★★</div>
+                    <h6 class="footer-head mt-3">LOCATION</h6>
+                    <p class="small mb-2">Vedetar-5, Dharan, Sunsari, Nepal</p>
+                    <h6 class="footer-head">CONTACT</h6>
+                    <p class="small mb-0">+977 9842491807, 025 523988<br /><a href="mailto:info@godvalley.com.np">info@godvalley.com.np</a></p>
+                </div>
+                <div class="col-md-4 text-center text-md-start ps-md-5">
+                    <h6 class="footer-head">CATEGORIES</h6>
+                    <ul class="footer-links">
+                        <li><a href="">Home</a></li>
+                        <li><a href="packages">Packages</a></li>
+                        <li><a href="booking">Booking</a></li>
+                        <li><a href="rooms">Rooms</a></li>
+                        <li><a href="restaurant">Restaurant</a></li>
+                        <li><a href="gallery">Gallery</a></li>
+                        <li><a href="contact">Contact Us</a></li>
+                    </ul>
+                    <p class="small mb-1">Find Us Online | Follow Us</p>
+                    <div class="d-flex gap-3 justify-content-center justify-content-md-start fs-5">
+                        <a href="https://facebook.com" target="_blank" rel="noopener" aria-label="Facebook"><i class="bi bi-facebook"></i></a>
+                        <a href="https://tripadvisor.com" target="_blank" rel="noopener" aria-label="TripAdvisor"><i class="bi bi-eyeglasses"></i></a>
+                        <a href="https://instagram.com" target="_blank" rel="noopener" aria-label="Instagram"><i class="bi bi-instagram"></i></a>
+                    </div>
+                </div>
+            </div>
+            <hr />
+            <p class="text-center small mb-0 pb-3">© @DateTime.Now.Year God Valley Resort. All Rights Reserved</p>
+        </div>
+    </div>
+    <a href="#" class="scroll-up" aria-label="Scroll to top" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;">SCROLL UP <i class="bi bi-arrow-up"></i></a>
+</footer>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unexpected error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>
+
+@code {
+    private bool menuOpen;
+}

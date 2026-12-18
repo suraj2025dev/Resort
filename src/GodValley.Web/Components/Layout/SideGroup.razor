@@ -1,0 +1,26 @@
+@inject NavigationManager Nav
+
+<div class="side-group @(open ? "open" : "")">
+    <button type="button" class="side-link w-100" @onclick="() => open = !open" aria-expanded="@open">
+        <i class="bi @Icon"></i><span>@Title</span><i class="bi @(open ? "bi-dash" : "bi-plus") ms-auto"></i>
+    </button>
+    @if (open)
+    {
+        <div class="side-children">@ChildContent</div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Icon { get; set; } = "";
+    [Parameter] public string[] Prefixes { get; set; } = [];
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private bool open;
+
+    protected override void OnInitialized()
+    {
+        var path = Nav.ToBaseRelativePath(Nav.Uri);
+        open = Prefixes.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+    }
+}

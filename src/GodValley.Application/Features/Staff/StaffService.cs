@@ -1,0 +1,183 @@
+using System.ComponentModel.DataAnnotations;
+using GodValley.Application.Abstractions;
+using GodValley.Application.Common;
+using GodValley.Domain.Common;
+using GodValley.Domain.Staff;
+using Microsoft.EntityFrameworkCore;
+
+namespace GodValley.Application.Features.Staff;
+
+public sealed record StaffRowDto(Guid Id, string Code, string FullName, string? Photo, string? Department, string? Designation, string? Branch,
+    string Email, string Phone, string? AlternatePhone, DateOnly JoinDate, EmploymentStatus Status, string? UserName);
+
+public class StaffInput
+{
+    public Guid? Id { get; set; }
+    [Required(ErrorMessage = "Full name is mandatory"), StringLength(150)] public string FullName { get; set; } = "";
+    [Required, EmailAddress] public string Email { get; set; } = "";
+    [Required(ErrorMessage = "Contact is mandatory"), StringLength(30)] public string Phone { get; set; } = "";
+    public string? AlternatePhone { get; set; }
+    public Gender Gender { get; set; }
+    public MaritalStatus MaritalStatus { get; set; }
+    public string? BloodGroup { get; set; }
+    public DateOnly? DateOfBirth { get; set; }
+    public string? CitizenshipNumber { get; set; }
+    public string? PassportNumber { get; set; }
+    public string? DrivingLicenceNumber { get; set; }
+    public string? CurrentAddress { get; set; }
+    public string? PermanentAddress { get; set; }
+    public string? Bio { get; set; }
+    public string? Photo { get; set; }
+    public Guid? BranchId { get; set; }
+    public Guid? DepartmentId { get; set; }
+    public Guid? DesignationId { get; set; }
+    public Guid? SupervisorId { get; set; }
+    public DateOnly JoinDate { get; set; } = DateOnly.FromDateTime(DateTime.Today);
+    public EmploymentStatus EmploymentStatus { get; set; }
+    public decimal? MonthlySalary { get; set; }
+
+    /// <summary>When set, a back-office login is created for the staff member.</summary>
+    public bool CreateLogin { get; set; }
+    public string? UserName { get; set; }
+    public string? Password { get; set; }
+    public string? ConfirmPassword { get; set; }
+    public bool IsAdmin { get; set; }
+}
+
+public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityService identity)
+{
+    public async Task<PagedResult<StaffRowDto>> ListAsync(string? search, EmploymentStatus? status, Guid? departmentId, int page, int pageSize,
+        CancellationToken ct = default)
+    {
+        var q = db.StaffMembers.AsNoTracking();
+        if (status is not null) q = q.Where(s => s.EmploymentStatus == status);
+        if (departmentId is not null) q = q.Where(s => s.DepartmentId == departmentId);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var s = search.Trim().ToLower();
+            q = q.Where(x => x.FullName.ToLower().Contains(s) || x.Code.ToLower().Contains(s) || x.Email.ToLower().Contains(s) || x.Phone.Contains(s));
+        }
+        var total = await q.CountAsync(ct);
+        var rows = await q.OrderBy(x => x.FullName).Page(page, pageSize)
+            .Select(x => new StaffRowDto(x.Id, x.Code, x.FullName, x.Photo, x.Department!.Title, x.Designation!.Title, x.Branch!.Title, x.Email,
+                x.Phone, x.AlternatePhone, x.JoinDate, x.EmploymentStatus, x.UserName))
+            .ToListAsync(ct);
+        return new PagedResult<StaffRowDto>(rows, total, page, pageSize);
+    }
+
+    public Task<List<StaffMember>> ListActiveAsync(CancellationToken ct = default) =>
+        db.StaffMembers.AsNoTracking().Where(s => s.EmploymentStatus != EmploymentStatus.Resigned).OrderBy(s => s.FullName).ToListAsync(ct);
+
+    public Task<StaffMember?> GetAsync(Guid id, CancellationToken ct = default) =>
+        db.StaffMembers.AsNoTracking().Include(s => s.Branch).Include(s => s.Department).Include(s => s.Designation)
+            .FirstOrDefaultAsync(s => s.Id == id, ct);
+
+    public Task<StaffMember?> GetByUserIdAsync(string userId, CancellationToken ct = default) =>
+        db.StaffMembers.AsNoTracking().Include(s => s.Branch).Include(s => s.Department).Include(s => s.Designation)
+            .FirstOrDefaultAsync(s => s.UserId == userId, ct);
+
+    public async Task<StaffInput> GetInputAsync(Guid id, CancellationToken ct = default)
+    {
+        var s = await db.StaffMembers.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Staff member");
+        return new StaffInput
+        {
+            Id = s.Id, FullName = s.FullName, Email = s.Email, Phone = s.Phone, AlternatePhone = s.AlternatePhone, Gender = s.Gender,
+            MaritalStatus = s.MaritalStatus, BloodGroup = s.BloodGroup, DateOfBirth = s.DateOfBirth, CitizenshipNumber = s.CitizenshipNumber,
+            PassportNumber = s.PassportNumber, DrivingLicenceNumber = s.DrivingLicenceNumber, CurrentAddress = s.CurrentAddress,
+            PermanentAddress = s.PermanentAddress, Bio = s.Bio, Photo = s.Photo, BranchId = s.BranchId, DepartmentId = s.DepartmentId,
+            DesignationId = s.DesignationId, SupervisorId = s.SupervisorId, JoinDate = s.JoinDate, EmploymentStatus = s.EmploymentStatus,
+            MonthlySalary = s.MonthlySalary, UserName = s.UserName,
+        };
+    }
+
+    public async Task<(Guid Id, string Name)> SaveAsync(StaffInput input, CancellationToken ct = default)
+    {
+        StaffMember staff;
+        if (input.Id is null)
+        {
+            if (await db.StaffMembers.AnyAsync(s => s.Email == input.Email.Trim(), ct)) throw new DomainException("A staff member with this email already exists.");
+            staff = new StaffMember(await codes.NextAsync("S", 5, ct), input.FullName, input.Email, input.Phone, input.JoinDate);
+            db.StaffMembers.Add(staff);
+        }
+        else staff = await db.StaffMembers.FirstOrDefaultAsync(s => s.Id == input.Id, ct) ?? throw new NotFoundException("Staff member");
+
+        staff.UpdatePersonal(input.FullName, input.Email, input.Phone, input.AlternatePhone, input.Gender, input.MaritalStatus, input.BloodGroup,
+            input.DateOfBirth, input.CitizenshipNumber, input.PassportNumber, input.DrivingLicenceNumber, input.CurrentAddress,
+            input.PermanentAddress, input.Bio);
+        staff.UpdateOfficial(input.BranchId, input.DepartmentId, input.DesignationId, input.SupervisorId, input.JoinDate, input.EmploymentStatus,
+            input.MonthlySalary);
+        staff.SetPhoto(input.Photo);
+
+        if (input.CreateLogin && staff.UserId is null)
+        {
+            if (string.IsNullOrWhiteSpace(input.UserName)) throw new DomainException("Username is required to create a login.");
+            if (string.IsNullOrWhiteSpace(input.Password) || input.Password != input.ConfirmPassword)
+                throw new DomainException("Password and confirm password must match.");
+            var result = await identity.CreateUserAsync(input.UserName.Trim(), input.Email.Trim(), input.Password, input.FullName, input.Phone,
+                input.IsAdmin ? Roles.Admin : Roles.Staff, ct);
+            if (!result.Succeeded) throw new DomainException(string.Join(" ", result.Errors));
+            staff.LinkUser(result.UserId!, input.UserName.Trim());
+        }
+
+        await db.SaveChangesAsync(ct);
+        return (staff.Id, staff.FullName);
+    }
+
+    public async Task ResetPasswordAsync(Guid staffId, string newPassword, CancellationToken ct = default)
+    {
+        var staff = await db.StaffMembers.AsNoTracking().FirstOrDefaultAsync(s => s.Id == staffId, ct) ?? throw new NotFoundException("Staff member");
+        if (staff.UserId is null) throw new DomainException("This staff member has no login.");
+        var result = await identity.ResetPasswordAsync(staff.UserId, newPassword);
+        if (!result.Succeeded) throw new DomainException(string.Join(" ", result.Errors));
+    }
+
+    // Organisation structure -------------------------------------------------
+
+    public Task<List<Branch>> ListBranchesAsync(CancellationToken ct = default) => db.Branches.AsNoTracking().OrderBy(b => b.Title).ToListAsync(ct);
+    public Task<List<Department>> ListDepartmentsAsync(CancellationToken ct = default) => db.Departments.AsNoTracking().OrderBy(d => d.Title).ToListAsync(ct);
+    public Task<List<Designation>> ListDesignationsAsync(CancellationToken ct = default) => db.Designations.AsNoTracking().OrderBy(d => d.Title).ToListAsync(ct);
+
+    public async Task SaveBranchAsync(Guid? id, string title, string? address, bool isActive, CancellationToken ct = default)
+    {
+        if (id is null) db.Branches.Add(new Branch(title, address, isActive));
+        else (await db.Branches.FirstAsync(b => b.Id == id, ct)).Update(title, address, isActive);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task SaveDepartmentAsync(Guid? id, string title, string code, CancellationToken ct = default)
+    {
+        if (await db.Departments.AnyAsync(d => d.Code == code.Trim().ToUpper() && d.Id != id, ct)) throw new DomainException($"Code {code} is already used.");
+        if (id is null) db.Departments.Add(new Department(title, code));
+        else (await db.Departments.FirstAsync(d => d.Id == id, ct)).Update(title, code);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task SaveDesignationAsync(Guid? id, string title, string code, Guid? branchId, Guid? departmentId, CancellationToken ct = default)
+    {
+        if (await db.Designations.AnyAsync(d => d.Code == code.Trim().ToUpper() && d.Id != id, ct)) throw new DomainException($"Code {code} is already used.");
+        if (id is null) db.Designations.Add(new Designation(title, code, branchId, departmentId));
+        else (await db.Designations.FirstAsync(d => d.Id == id, ct)).Update(title, code, branchId, departmentId);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task DeleteBranchAsync(Guid id, CancellationToken ct = default)
+    {
+        if (await db.StaffMembers.AnyAsync(s => s.BranchId == id, ct)) throw new DomainException("Staff are assigned to this branch.");
+        var b = await db.Branches.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (b is not null) { db.Branches.Remove(b); await db.SaveChangesAsync(ct); }
+    }
+
+    public async Task DeleteDepartmentAsync(Guid id, CancellationToken ct = default)
+    {
+        if (await db.StaffMembers.AnyAsync(s => s.DepartmentId == id, ct)) throw new DomainException("Staff are assigned to this department.");
+        var d = await db.Departments.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (d is not null) { db.Departments.Remove(d); await db.SaveChangesAsync(ct); }
+    }
+
+    public async Task DeleteDesignationAsync(Guid id, CancellationToken ct = default)
+    {
+        if (await db.StaffMembers.AnyAsync(s => s.DesignationId == id, ct)) throw new DomainException("Staff have this designation.");
+        var d = await db.Designations.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (d is not null) { db.Designations.Remove(d); await db.SaveChangesAsync(ct); }
+    }
+}

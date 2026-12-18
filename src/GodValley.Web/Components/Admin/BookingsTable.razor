@@ -1,0 +1,105 @@
+@inject ServiceRunner Run
+@inject NavigationManager Nav
+
+<div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead>
+            <tr>
+                <th>B. ID</th><th>Guest Name</th><th>Check In</th><th>Check Out</th><th>No. of days</th><th>No. of Guests</th>
+                <th>Room</th><th>No. of Room</th><th>Package</th><th>Special Request</th><th>Total</th><th>Status</th><th>Payment</th><th class="text-end">Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var b in Items)
+            {
+                var item = b;
+                <tr>
+                    <td><a href="admin/bookings/@item.Id" class="text-reset">@item.Code</a></td>
+                    <td>@item.GuestName<div class="small text-muted-2">@item.Phone</div></td>
+                    <td class="text-nowrap">@Fmt.Date(item.CheckIn)</td>
+                    <td class="text-nowrap">@Fmt.Date(item.CheckOut)</td>
+                    <td>@item.Nights day@(item.Nights == 1 ? "" : "s")</td>
+                    <td class="text-nowrap">@item.Adults Adult @item.Children Child</td>
+                    <td class="position-relative">
+                        <button class="link-btn" @onclick="() => Toggle(ref roomsFor, item.Id)">Details</button>
+                        @if (roomsFor == item.Id)
+                        {
+                            <div class="popover-box" style="top:100%;left:0" @onclick="() => roomsFor = null">
+                                <table class="w-100"><tr><th>Room</th><th>Room No.</th><th class="text-end">Price</th></tr>
+                                    @foreach (var r in item.RoomLines) { <tr><td>@r.RoomName (@r.Quantity)</td><td>@r.RoomNumbers</td><td class="text-end">@Fmt.Npr(r.LineTotal)</td></tr> }
+                                </table>
+                            </div>
+                        }
+                    </td>
+                    <td>@item.RoomCount</td>
+                    <td>@(item.PackageTitle ?? "N/A")</td>
+                    <td class="position-relative">
+                        <button class="link-btn" @onclick="() => Toggle(ref noteFor, item.Id)">View Note</button>
+                        @if (noteFor == item.Id)
+                        {
+                            <div class="popover-box" style="top:100%;right:0" @onclick="() => noteFor = null">@(item.SpecialRequest ?? "None")</div>
+                        }
+                    </td>
+                    <td class="text-nowrap">@Fmt.Npr(item.GrandTotal)</td>
+                    <td><StatusBadge Text="@Fmt.Words(item.Status)" /></td>
+                    <td><StatusBadge Text="@Fmt.Words(item.PaymentStatus)" /></td>
+                    <td class="text-end text-nowrap">
+                        <a class="action-btn" title="Open" href="admin/bookings/@item.Id"><i class="bi bi-pencil-square"></i></a>
+                        @if (item.Status == BookingStatus.Pending)
+                        {
+                            <button class="action-btn" title="Confirm" @onclick="() => Act(item, s => s.ConfirmAsync(item.Id))"><i class="bi bi-check2-circle"></i></button>
+                        }
+                        @if (item.Status is BookingStatus.Pending or BookingStatus.Confirmed)
+                        {
+                            <button class="action-btn" title="Check in" @onclick="() => Act(item, s => s.CheckInAsync(item.Id))"><i class="bi bi-box-arrow-in-right"></i></button>
+                            <button class="action-btn danger" title="Cancel" @onclick="() => cancelTarget = item"><i class="bi bi-x-circle"></i></button>
+                        }
+                        @if (item.Status == BookingStatus.CheckedIn)
+                        {
+                            <a class="action-btn" title="Bill and check out" href="admin/billing?booking=@item.Id"><i class="bi bi-receipt"></i></a>
+                        }
+                    </td>
+                </tr>
+            }
+            @if (Items.Count == 0)
+            {
+                <tr><td colspan="14" class="text-center text-muted-2 py-4">No bookings found.</td></tr>
+            }
+        </tbody>
+    </table>
+</div>
+@if (error is not null) { <div class="alert alert-danger py-2">@error</div> }
+
+<CancelDialog Show="cancelTarget is not null" ShowChanged="v => { if (!v) cancelTarget = null; }" Title="Cancel Resort Booking"
+              Description="Cancelling the booking means this amount will not affect the account balance. Please select why you want to cancel the booking."
+              Subject="@(cancelTarget is null ? null : "Booking by " + cancelTarget.GuestName)" Scope="CancellationScope.Booking" OnConfirm="Cancel" />
+
+@code {
+    [Parameter] public IReadOnlyList<BookingListItemDto> Items { get; set; } = [];
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private Guid? roomsFor;
+    private Guid? noteFor;
+    private BookingListItemDto? cancelTarget;
+    private string? error;
+
+    private static void Toggle(ref Guid? field, Guid id) => field = field == id ? null : id;
+
+    private async Task Act(BookingListItemDto item, Func<BookingService, Task> action)
+    {
+        error = null;
+        try
+        {
+            await Run.Do(action);
+            await OnChanged.InvokeAsync();
+        }
+        catch (DomainException ex) { error = $"{item.Code}: {ex.Message}"; }
+    }
+
+    private async Task Cancel((string Reason, string? Remarks) r)
+    {
+        var item = cancelTarget!;
+        cancelTarget = null;
+        await Act(item, s => s.CancelAsync(item.Id, r.Reason, r.Remarks));
+    }
+}

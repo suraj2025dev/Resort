@@ -1,0 +1,229 @@
+@page "/admin/billing"
+@using GodValley.Application.Features.Billing
+@using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Restaurant
+@using GodValley.Domain.Billing
+@using GodValley.Domain.Bookings
+@using GodValley.Domain.Restaurant
+
+<PageTitle>Billing | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Billing</h1>
+<div class="d-flex gap-2 mb-3">
+    <button class="cat-pill @(restaurant ? "" : "active")" @onclick="() => SwitchTab(false)">RESORT</button>
+    <button class="cat-pill @(restaurant ? "active" : "")" @onclick="() => SwitchTab(true)">RESTAURANT</button>
+</div>
+<Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+
+<div class="row g-3">
+    <div class="col-xl-4">
+        <div class="panel">
+            <h2 class="h6 mb-3">@(restaurant ? "Open restaurant orders" : "Guests staying now")</h2>
+            <input class="form-control mb-2" placeholder="@(restaurant ? "Search table or order" : "Search guest, booking or room")" @bind="filter" @bind:event="oninput" aria-label="Search" />
+            <div class="list-group list-group-flush" style="max-height:60vh;overflow:auto">
+                @if (restaurant)
+                {
+                    @foreach (var o in openOrders.Where(o => Match(o.Code, o.Where, o.CustomerName)))
+                    {
+                        var order = o;
+                        <button class="list-group-item list-group-item-action bg-transparent text-reset @(sourceId == order.Id ? "active" : "")" @onclick="() => Select(order.Id)">
+                            <div class="d-flex justify-content-between"><strong>@order.Where</strong><span>@Fmt.Npr(order.Total)</span></div>
+                            <div class="small text-muted-2">#@order.Code · @(order.CustomerName ?? "Walk-in")</div>
+                        </button>
+                    }
+                    @if (openOrders.Count == 0) { <div class="text-muted-2 small py-3">No open dine-in orders.</div> }
+                }
+                else
+                {
+                    @foreach (var b in inHouse.Where(b => Match(b.Code, b.GuestName, string.Join(",", b.RoomLines.Select(r => r.RoomNumbers)))))
+                    {
+                        var booking = b;
+                        <button class="list-group-item list-group-item-action bg-transparent text-reset @(sourceId == booking.Id ? "active" : "")" @onclick="() => Select(booking.Id)">
+                            <div class="d-flex justify-content-between"><strong>@booking.GuestName</strong><span class="small">#@booking.Code</span></div>
+                            <div class="small text-muted-2">@string.Join(", ", booking.RoomLines.Select(r => r.RoomNumbers)) · @Fmt.Date(booking.CheckIn) to @Fmt.Date(booking.CheckOut)</div>
+                        </button>
+                    }
+                    @if (inHouse.Count == 0) { <div class="text-muted-2 small py-3">No guests are staying right now. Open a booking from the booking list to bill it.</div> }
+                }
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-8">
+        @if (preview is null)
+        {
+            <div class="panel text-center text-muted-2 py-5">Select @(restaurant ? "an order" : "a guest") to prepare the bill.</div>
+        }
+        else
+        {
+            <div class="panel">
+                <div class="d-flex justify-content-between flex-wrap gap-2 mb-3">
+                    <div>
+                        <div class="text-muted-2 small">Reference</div>
+                        <div class="fw-bold">@preview.Reference</div>
+                    </div>
+                    <div class="text-end">
+                        <div class="text-muted-2 small">Bill to</div>
+                        <div class="fw-bold">@preview.BillTo.FullName</div>
+                    </div>
+                </div>
+                @foreach (var grp in preview.Lines.GroupBy(l => l.Section))
+                {
+                    <h3 class="h6 text-accent mt-2">@grp.Key</h3>
+                    <table class="table table-sm align-middle">
+                        <thead><tr><th>Particulars</th><th class="text-end">Qty</th><th class="text-end">Rate</th><th class="text-end">Total</th></tr></thead>
+                        <tbody>
+                            @foreach (var l in grp)
+                            {
+                                <tr><td>@l.Particular</td><td class="text-end">@l.Quantity.ToString("0.##")</td><td class="text-end">@Fmt.Npr(l.Rate)</td><td class="text-end">@Fmt.Npr(l.Total)</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+
+                <div class="row g-3 mt-1">
+                    <div class="col-md-6">
+                        <h3 class="h6">Additional charges</h3>
+                        @foreach (var c in cmd.Charges)
+                        {
+                            var charge = c;
+                            <div class="d-flex gap-2 mb-2">
+                                <input class="form-control form-control-sm" placeholder="Description" @bind="charge.Description" aria-label="Charge description" />
+                                <input class="form-control form-control-sm" style="max-width:120px" type="number" placeholder="Amount" @bind="charge.Amount" @bind:after="Refresh" aria-label="Charge amount" />
+                                <button class="action-btn danger" title="Remove" @onclick="() => RemoveCharge(charge)"><i class="bi bi-x"></i></button>
+                            </div>
+                        }
+                        <button class="btn btn-sm btn-ghost" @onclick="() => cmd.Charges.Add(new ChargeInput())"><i class="bi bi-plus"></i> Add charge</button>
+                        <div class="mt-3">
+                            <label class="form-label" for="bl-disc">Discount (%)</label>
+                            <input id="bl-disc" type="number" min="0" max="100" class="form-control form-control-sm" style="max-width:120px" @bind="cmd.DiscountPercent" @bind:after="Refresh" />
+                        </div>
+                        <div class="row g-2 mt-2">
+                            <div class="col-6"><label class="form-label small" for="bl-name">Bill to name</label><input id="bl-name" class="form-control form-control-sm" @bind="cmd.BillToName" /></div>
+                            <div class="col-6"><label class="form-label small" for="bl-pan">PAN / VAT no.</label><input id="bl-pan" class="form-control form-control-sm" @bind="cmd.BillToPan" /></div>
+                            <div class="col-6"><label class="form-label small" for="bl-ph">Phone</label><input id="bl-ph" class="form-control form-control-sm" @bind="cmd.BillToPhone" /></div>
+                            <div class="col-6"><label class="form-label small" for="bl-ad">Address</label><input id="bl-ad" class="form-control form-control-sm" @bind="cmd.BillToAddress" /></div>
+                            <div class="col-12"><label class="form-label small" for="bl-rm">Remarks</label><input id="bl-rm" class="form-control form-control-sm" @bind="cmd.Remarks" /></div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <table class="table table-sm">
+                            <tr><td>Subtotal</td><td class="text-end">@Fmt.Npr(preview.Subtotal)</td></tr>
+                            @if (preview.AdditionalChargesTotal > 0) { <tr><td>Additional charges</td><td class="text-end">@Fmt.Npr(preview.AdditionalChargesTotal)</td></tr> }
+                            @if (preview.Discount > 0) { <tr><td>Discount (@preview.DiscountPercent.ToString("0.##")%)</td><td class="text-end">- @Fmt.Npr(preview.Discount)</td></tr> }
+                            <tr><td>Service charge (@((preview.ServiceChargeRate * 100).ToString("0.##"))%)</td><td class="text-end">@Fmt.Npr(preview.ServiceCharge)</td></tr>
+                            <tr><td>VAT (@((preview.VatRate * 100).ToString("0.##"))%)</td><td class="text-end">@Fmt.Npr(preview.Vat)</td></tr>
+                            <tr class="fw-bold"><td>Grand total</td><td class="text-end">@Fmt.Npr(preview.GrandTotal)</td></tr>
+                            @if (preview.AdvancePaid > 0) { <tr><td>Advance paid</td><td class="text-end">- @Fmt.Npr(preview.AdvancePaid)</td></tr> }
+                            <tr class="fw-bold fs-5"><td>Amount due</td><td class="text-end text-accent">@Fmt.Npr(preview.AmountDue)</td></tr>
+                        </table>
+                        <div class="small text-muted-2 mb-3">@NumberToWords.Rupees(preview.AmountDue)</div>
+                        <button class="btn btn-accent w-100" @onclick="OpenPayment"><i class="bi bi-cash-coin"></i> Proceed to payment</button>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+<Modal Show="paying" ShowChanged="v => paying = v" Title="Payment">
+    <ChildContent>
+        @if (preview is not null)
+        {
+            <div class="fs-4 text-center mb-3">Amount due <strong class="text-accent">@Fmt.Npr(preview.AmountDue)</strong></div>
+            <label class="form-label" for="pm-method">Payment method</label>
+            <select id="pm-method" class="form-select mb-3" @bind="cmd.Method">
+                @foreach (var m in Methods) { <option value="@m">@Fmt.Words(m)</option> }
+            </select>
+            @if (cmd.Method == PaymentMethod.Cash)
+            {
+                <label class="form-label" for="pm-tend">Cash received (NPR)</label>
+                <input id="pm-tend" type="number" class="form-control" @bind="cmd.Tendered" @bind:event="oninput" />
+                <div class="mt-2">Return amount: <strong>@Fmt.Npr(Math.Max(0, cmd.Tendered - preview.AmountDue))</strong></div>
+            }
+            @if (ErrorMessage is not null) { <div class="alert alert-danger py-2 mt-3">@ErrorMessage</div> }
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-ghost" @onclick="() => paying = false">Cancel</button>
+        <button class="btn btn-accent" disabled="@Busy" @onclick="Pay">Confirm payment</button>
+    </Footer>
+</Modal>
+
+@code {
+    [SupplyParameterFromQuery(Name = "booking")] public Guid? BookingParam { get; set; }
+    [SupplyParameterFromQuery(Name = "order")] public Guid? OrderParam { get; set; }
+
+    private static readonly PaymentMethod[] Methods = [PaymentMethod.Cash, PaymentMethod.Card, PaymentMethod.ESewa, PaymentMethod.Khalti, PaymentMethod.BankTransfer];
+
+    private bool restaurant;
+    private string? filter;
+    private Guid? sourceId;
+    private PaymentCommand cmd = new();
+    private Invoice? preview;
+    private bool paying;
+    private IReadOnlyList<BookingListItemDto> inHouse = [];
+    private IReadOnlyList<FoodOrderRowDto> openOrders = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Runs again when the sidebar link or a "Bill" button changes the query string on this same page.
+        inHouse = await Run.Do((BookingService s) => s.ListInHouseAsync());
+        openOrders = await Run.Do((FoodOrderService s) => s.ListOpenAsync(FoodOrderType.DineIn));
+        if (OrderParam is not null) { restaurant = true; await Select(OrderParam.Value); }
+        else if (BookingParam is not null) { restaurant = false; await Select(BookingParam.Value); }
+        else { sourceId = null; preview = null; }
+    }
+
+    private bool Match(params string?[] values) =>
+        string.IsNullOrWhiteSpace(filter) || values.Any(v => v?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true);
+
+    private void SwitchTab(bool r)
+    {
+        restaurant = r;
+        sourceId = null;
+        preview = null;
+        ClearMessages();
+    }
+
+    private async Task Select(Guid id)
+    {
+        sourceId = id;
+        cmd = new PaymentCommand { SourceId = id };
+        await Refresh();
+    }
+
+    private async Task Refresh()
+    {
+        ErrorMessage = null;
+        try
+        {
+            preview = restaurant
+                ? await Run.Do((BillingService s) => s.PreviewRestaurantAsync(cmd))
+                : await Run.Do((BillingService s) => s.PreviewResortAsync(cmd));
+        }
+        catch (Exception ex) when (ex is DomainException or NotFoundException)
+        {
+            ErrorMessage = ex.Message;
+            preview = null;
+        }
+    }
+
+    private Task RemoveCharge(ChargeInput c) { cmd.Charges.Remove(c); return Refresh(); }
+
+    private async Task OpenPayment()
+    {
+        await Refresh();
+        if (preview is null) return;
+        cmd.Tendered = preview.AmountDue;
+        paying = true;
+    }
+
+    private async Task Pay()
+    {
+        Guid invoiceId = default;
+        var ok = await Attempt(async () => invoiceId = restaurant
+            ? await Run.Do((BillingService s) => s.PayRestaurantAsync(cmd))
+            : await Run.Do((BillingService s) => s.PayResortAsync(cmd)));
+        if (ok) Nav.NavigateTo($"admin/invoices/{invoiceId}?paid=1");
+    }
+}

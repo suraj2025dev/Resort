@@ -1,0 +1,82 @@
+@page "/admin/staff"
+@using GodValley.Application.Features.Staff
+@using GodValley.Domain.Staff
+
+<PageTitle>Staff | God Valley Admin</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center">
+    <h1 class="admin-title">Staff List</h1>
+    <AuthorizeView Roles="@Roles.Admin"><a class="btn btn-accent" href="admin/staff/new"><i class="bi bi-plus-lg"></i> Create Staff</a></AuthorizeView>
+</div>
+<div class="panel">
+    <div class="row g-2 mb-3">
+        <div class="col-md-4"><input class="form-control" placeholder="Search name, code, email or phone" @bind="search" @bind:event="oninput" @bind:after="Reload" aria-label="Search" /></div>
+        <div class="col-md-3">
+            <select class="form-select" @bind="department" @bind:after="Reload" aria-label="Department">
+                <option value="">All departments</option>
+                @foreach (var d in departments) { <option value="@d.Id">@d.Title</option> }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <select class="form-select" @bind="status" @bind:after="Reload" aria-label="Status">
+                <option value="">All statuses</option>
+                @foreach (var s in Enum.GetValues<EmploymentStatus>()) { <option value="@s">@Fmt.Words(s)</option> }
+            </select>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Staff</th><th>Code</th><th>Department</th><th>Designation</th><th>Phone</th><th>Email</th><th>Joined</th><th>Status</th><th>Login</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var s in result.Items)
+                {
+                    <tr>
+                        <td>
+                            <div class="d-flex align-items-center gap-2">
+                                @if (s.Photo is not null) { <img src="@s.Photo" alt="" class="avatar" style="width:36px;height:36px;border-radius:50%;object-fit:cover" /> }
+                                else { <span class="avatar" style="width:36px;height:36px;font-size:.8rem">@Fmt.Initials(s.FullName)</span> }
+                                <span>@s.FullName</span>
+                            </div>
+                        </td>
+                        <td>@s.Code</td>
+                        <td>@s.Department</td>
+                        <td>@s.Designation</td>
+                        <td>@s.Phone</td>
+                        <td>@s.Email</td>
+                        <td>@Fmt.Date(s.JoinDate)</td>
+                        <td><StatusBadge Text="@Fmt.Words(s.Status)" /></td>
+                        <td>@(s.UserName ?? "-")</td>
+                        <td class="text-end"><AuthorizeView Roles="@Roles.Admin"><a class="action-btn" title="Edit" href="admin/staff/@s.Id"><i class="bi bi-pencil-square"></i></a></AuthorizeView></td>
+                    </tr>
+                }
+                @if (result.Items.Count == 0) { <tr><td colspan="10" class="text-center text-muted-2 py-4">No staff found.</td></tr> }
+            </tbody>
+        </table>
+    </div>
+    <Pager Page="result.Page" TotalPages="result.TotalPages" TotalCount="result.TotalCount" PageChanged="Go" />
+</div>
+
+@code {
+    private string? search;
+    private string department = "";
+    private string status = "";
+    private int page = 1;
+    private List<Department> departments = [];
+    private PagedResult<StaffRowDto> result = new([], 0, 1, 20);
+
+    protected override async Task OnInitializedAsync()
+    {
+        departments = await Run.Do((StaffService s) => s.ListDepartmentsAsync());
+        await Load();
+    }
+
+    private Task Reload() { page = 1; return Load(); }
+    private Task Go(int p) { page = p; return Load(); }
+
+    private async Task Load()
+    {
+        EmploymentStatus? st = Enum.TryParse<EmploymentStatus>(status, out var x) ? x : null;
+        Guid? dep = Guid.TryParse(department, out var d) ? d : null;
+        result = await Run.Do((StaffService s) => s.ListAsync(search, st, dep, page, 20));
+    }
+}

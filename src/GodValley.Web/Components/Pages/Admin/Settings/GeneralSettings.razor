@@ -1,0 +1,61 @@
+@page "/admin/settings/general"
+@using GodValley.Application.Features.Settings
+
+<PageTitle>General Settings | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">General Settings</h1>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+@if (input is not null)
+{
+    <EditForm Model="input" OnValidSubmit="Save" FormName="general">
+        <DataAnnotationsValidator />
+        <div class="row g-3">
+            <div class="col-xl-7">
+                <div class="panel">
+                    <h2 class="h6 mb-3">Resort details (shown on the website and invoices)</h2>
+                    <div class="row g-2">
+                        <div class="col-12"><label class="form-label" for="gs-name">Name</label><InputText id="gs-name" class="form-control" @bind-Value="input.Name" /><ValidationMessage For="() => input.Name" /></div>
+                        <div class="col-12"><label class="form-label" for="gs-ad">Address</label><InputText id="gs-ad" class="form-control" @bind-Value="input.Address" /></div>
+                        <div class="col-md-6"><label class="form-label" for="gs-ph">Phone numbers</label><InputText id="gs-ph" class="form-control" @bind-Value="input.Phones" /></div>
+                        <div class="col-md-6"><label class="form-label" for="gs-pan">PAN / VAT number</label><InputText id="gs-pan" class="form-control" @bind-Value="input.PanVatNumber" /></div>
+                        <div class="col-md-6"><label class="form-label" for="gs-ie">Info email</label><InputText id="gs-ie" class="form-control" @bind-Value="input.InfoEmail" /><ValidationMessage For="() => input.InfoEmail" /></div>
+                        <div class="col-md-6"><label class="form-label" for="gs-re">Reservation email (gets booking alerts)</label><InputText id="gs-re" class="form-control" @bind-Value="input.ReservationEmail" /><ValidationMessage For="() => input.ReservationEmail" /></div>
+                        <div class="col-md-4"><label class="form-label" for="gs-fb">Facebook URL</label><InputText id="gs-fb" class="form-control" @bind-Value="input.FacebookUrl" /></div>
+                        <div class="col-md-4"><label class="form-label" for="gs-ig">Instagram URL</label><InputText id="gs-ig" class="form-control" @bind-Value="input.InstagramUrl" /></div>
+                        <div class="col-md-4"><label class="form-label" for="gs-ta">TripAdvisor URL</label><InputText id="gs-ta" class="form-control" @bind-Value="input.TripAdvisorUrl" /></div>
+                        <div class="col-12"><label class="form-label" for="gs-map">Google Maps embed URL</label><InputText id="gs-map" class="form-control" @bind-Value="input.MapEmbedUrl" /></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-xl-5">
+                <div class="panel">
+                    <h2 class="h6 mb-3">Taxes</h2>
+                    <div class="row g-2">
+                        <div class="col-6"><label class="form-label" for="gs-sc">Service charge (%)</label><InputNumber id="gs-sc" class="form-control" @bind-Value="input.ServiceChargePercent" /></div>
+                        <div class="col-6"><label class="form-label" for="gs-vat">VAT (%)</label><InputNumber id="gs-vat" class="form-control" @bind-Value="input.VatPercent" /></div>
+                    </div>
+                    <div class="small text-muted-2 mt-2">VAT is charged on the amount plus service charge. Changes apply to new bookings and bills only.</div>
+                </div>
+                <div class="panel mt-3">
+                    <h2 class="h6 mb-3">Hours</h2>
+                    <div class="row g-2">
+                        <div class="col-6"><label class="form-label" for="gs-ci">Check-in</label><input id="gs-ci" type="time" class="form-control" @bind="input.CheckInTime" /></div>
+                        <div class="col-6"><label class="form-label" for="gs-co">Check-out</label><input id="gs-co" type="time" class="form-control" @bind="input.CheckOutTime" /></div>
+                        <div class="col-6"><label class="form-label" for="gs-ro">Restaurant opens</label><input id="gs-ro" type="time" class="form-control" @bind="input.RestaurantOpens" /></div>
+                        <div class="col-6"><label class="form-label" for="gs-rc">Restaurant closes</label><input id="gs-rc" type="time" class="form-control" @bind="input.RestaurantCloses" /></div>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-accent w-100 mt-3" disabled="@Busy">Save settings</button>
+            </div>
+        </div>
+    </EditForm>
+}
+
+@code {
+    private ResortProfileInput? input;
+
+    protected override async Task OnInitializedAsync() =>
+        input = SettingsService.ToInput(await Run.Do((SettingsService s) => s.GetProfileAsync()));
+
+    private Task Save() => Attempt(() => Run.Do((SettingsService s) => s.UpdateProfileAsync(input!)), "Settings saved.");
+}

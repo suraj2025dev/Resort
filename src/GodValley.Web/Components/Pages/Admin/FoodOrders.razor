@@ -1,0 +1,44 @@
+@page "/admin/restaurant/orders"
+@page "/admin/room-service"
+@using GodValley.Application.Features.Restaurant
+@using GodValley.Domain.Restaurant
+
+<PageTitle>@Heading | God Valley Admin</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center">
+    <h1 class="admin-title">@Heading</h1>
+    <a class="btn btn-accent" href="@(RoomMode ? "admin/room-service/new" : "admin/restaurant/order")"><i class="bi bi-plus-lg"></i> New Order</a>
+</div>
+<div class="panel">
+    <div class="row g-2 mb-3">
+        <div class="col-md-4"><input class="form-control" placeholder="Search by order, guest, table or room" @bind="search" @bind:event="oninput" @bind:after="Reload" aria-label="Search" /></div>
+        <div class="col-md-3">
+            <select class="form-select" @bind="status" @bind:after="Reload" aria-label="Status">
+                <option value="">All statuses</option>
+                @foreach (var s in Enum.GetValues<FoodOrderStatus>()) { <option value="@s">@(s == FoodOrderStatus.Open ? "Processing" : Fmt.Words(s))</option> }
+            </select>
+        </div>
+    </div>
+    <FoodOrdersTable Items="result.Items" RoomService="RoomMode" OnChanged="Load" />
+    <Pager Page="result.Page" TotalPages="result.TotalPages" TotalCount="result.TotalCount" PageChanged="Go" />
+</div>
+
+@code {
+    private bool RoomMode => Nav.ToBaseRelativePath(Nav.Uri).StartsWith("admin/room-service", StringComparison.OrdinalIgnoreCase);
+    private string Heading => RoomMode ? "Room Service Order List" : "Restaurant Order List";
+    private string? search;
+    private string status = "";
+    private int page = 1;
+    private PagedResult<FoodOrderRowDto> result = new([], 0, 1, 15);
+
+    protected override Task OnParametersSetAsync() { page = 1; return Load(); }
+    private Task Reload() { page = 1; return Load(); }
+    private Task Go(int p) { page = p; return Load(); }
+
+    private async Task Load()
+    {
+        FoodOrderStatus? st = Enum.TryParse<FoodOrderStatus>(status, out var x) ? x : null;
+        var type = RoomMode ? FoodOrderType.RoomService : FoodOrderType.DineIn;
+        result = await Run.Do((FoodOrderService s) => s.ListAsync(type, st, search, page, 15));
+    }
+}

@@ -1,0 +1,107 @@
+@page "/admin/calendar"
+@using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Tasks
+@using GodValley.Domain.Tasks
+
+<PageTitle>Calendar | God Valley Admin</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h1 class="admin-title">Calendar</h1>
+    <div class="d-flex gap-2 align-items-center">
+        <button class="btn btn-ghost" @onclick="() => Move(-1)" aria-label="Previous month"><i class="bi bi-chevron-left"></i></button>
+        <strong style="min-width:150px" class="text-center">@month.ToString("MMMM yyyy")</strong>
+        <button class="btn btn-ghost" @onclick="() => Move(1)" aria-label="Next month"><i class="bi bi-chevron-right"></i></button>
+        <button class="btn btn-ghost" @onclick="Today">Today</button>
+        <button class="btn btn-accent" @onclick="() => New(Clock.Today)"><i class="bi bi-plus-lg"></i> Create</button>
+    </div>
+</div>
+<Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+<div class="panel p-0 overflow-hidden">
+    <div class="cal-grid">
+        @foreach (var d in new[] { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" }) { <div class="cal-head">@d</div> }
+        @for (var day = gridStart; day < gridStart.AddDays(42); day = day.AddDays(1))
+        {
+            var date = day;
+            var dayTasks = tasks.Where(t => DateOnly.FromDateTime(t.StartAt) <= date && DateOnly.FromDateTime(t.DueAt) >= date).ToList();
+            var arrivals = bookings.Count(b => b.CheckIn == date && b.Status != GodValley.Domain.Bookings.BookingStatus.Cancelled);
+            <div class="cal-cell @(date.Month != month.Month ? "muted" : "") @(date == Clock.Today ? "today" : "")" @ondblclick="() => New(date)">
+                <div class="d-flex justify-content-between"><span class="cal-day">@date.Day</span>@if (arrivals > 0) { <span class="small text-muted-2" title="Arrivals"><i class="bi bi-box-arrow-in-right"></i> @arrivals</span> }</div>
+                @foreach (var t in dayTasks.Take(3))
+                {
+                    var task = t;
+                    <button class="cal-event cat-@task.Category.ToString().ToLower() @(task.Status == WorkTaskStatus.Completed ? "done" : "")" @onclick="() => selected = task">@task.StartAt.ToString("h:mm tt") @task.Title</button>
+                }
+                @if (dayTasks.Count > 3) { <div class="small text-muted-2">+@(dayTasks.Count - 3) more</div> }
+            </div>
+        }
+    </div>
+</div>
+<div class="small text-muted-2 mt-2">Double-click a day to add a task or event. Arrival counts come from bookings.</div>
+
+<Modal Show="selected is not null" ShowChanged='v => { if (!v) selected = null; }' Title="@(selected?.Title ?? "")">
+    <ChildContent>
+        @if (selected is not null)
+        {
+            <dl class="kv">
+                <dt>ID</dt><dd>#@selected.Code</dd>
+                <dt>Type</dt><dd>@selected.Category</dd>
+                <dt>When</dt><dd>@Fmt.DateTime(selected.StartAt) to @Fmt.DateTime(selected.DueAt)</dd>
+                <dt>Priority</dt><dd>@selected.Priority</dd>
+                <dt>Assigned to</dt><dd>@(selected.AssignedToName ?? "-")</dd>
+                <dt>Assigned by</dt><dd>@selected.AssignedByName</dd>
+                <dt>Status</dt><dd>@Fmt.Words(selected.Status)</dd>
+            </dl>
+            @if (!string.IsNullOrWhiteSpace(selected.Details)) { <p class="mt-3 mb-0" style="white-space:pre-line">@selected.Details</p> }
+        }
+    </ChildContent>
+    <Footer>
+        @if (selected is not null)
+        {
+            <button class="btn btn-ghost" @onclick="Edit">Edit</button>
+            @if (selected.Status != WorkTaskStatus.Completed) { <button class="btn btn-accent" @onclick="Complete">Mark complete</button> }
+        }
+    </Footer>
+</Modal>
+<TaskEditor @bind-Input="editing" OnSaved="Load" />
+
+@code {
+    private DateOnly month;
+    private DateOnly gridStart;
+    private List<WorkTask> tasks = [];
+    private IReadOnlyList<BookingListItemDto> bookings = [];
+    private WorkTask? selected;
+    private TaskInput? editing;
+
+    protected override Task OnInitializedAsync() => Today();
+
+    private Task Today() { month = new DateOnly(Clock.Today.Year, Clock.Today.Month, 1); return Load(); }
+    private Task Move(int months) { month = month.AddMonths(months); return Load(); }
+
+    private async Task Load()
+    {
+        gridStart = month.AddDays(-(int)month.DayOfWeek);
+        var from = gridStart.ToDateTime(TimeOnly.MinValue);
+        tasks = await Run.Do((TaskService s) => s.ListBetweenAsync(from, from.AddDays(42)));
+        var filter = new BookingFilter { From = gridStart, To = gridStart.AddDays(41), PageSize = 500 };
+        bookings = (await Run.Do((BookingService s) => s.ListAsync(filter))).Items;
+    }
+
+    private void New(DateOnly date)
+    {
+        var start = date.ToDateTime(new TimeOnly(10, 0));
+        editing = new TaskInput { StartAt = start, DueAt = start.AddHours(1), Category = TaskCategory.Event };
+    }
+
+    private void Edit()
+    {
+        editing = TaskService.ToInput(selected!);
+        selected = null;
+    }
+
+    private async Task Complete()
+    {
+        var id = selected!.Id;
+        selected = null;
+        if (await Attempt(() => Run.Do((TaskService s) => s.CompleteAsync(id)))) await Load();
+    }
+}

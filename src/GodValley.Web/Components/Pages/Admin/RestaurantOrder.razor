@@ -1,0 +1,213 @@
+@page "/admin/restaurant/order"
+@page "/admin/room-service/new"
+@using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Restaurant
+@using GodValley.Domain.Restaurant
+
+<PageTitle>@(RoomMode ? "Room Service Order" : "Restaurant Food Order") | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">@(RoomMode ? "Room Service Order" : "Restaurant Food Order")</h1>
+<Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+
+<div class="row g-3">
+    <div class="col-xl-8">
+        <div class="panel">
+            <div class="row g-2 mb-3 align-items-end">
+                @if (RoomMode)
+                {
+                    <div class="col-md-6">
+                        <label class="form-label" for="ro-booking">Guest staying (booking)</label>
+                        <select id="ro-booking" class="form-select" value="@bookingId" @onchange="BookingChanged">
+                            <option value="">Select a guest</option>
+                            @foreach (var b in inHouse) { <option value="@b.Id">@b.GuestName · #@b.Code · @string.Join(", ", b.RoomLines.Select(r => r.RoomNumbers))</option> }
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="ro-room">Room No.</label>
+                        <select id="ro-room" class="form-select" @bind="roomNumber">
+                            @foreach (var rn in roomNumbers) { <option value="@rn">@rn</option> }
+                        </select>
+                    </div>
+                }
+                else
+                {
+                    <div class="col-md-5">
+                        <label class="form-label">Order for</label>
+                        <button class="btn btn-ghost w-100 text-start" @onclick="() => showTables = true">@(table?.Title ?? "Select table") <i class="bi bi-chevron-down float-end"></i></button>
+                    </div>
+                    <div class="col-md-4"><label class="form-label" for="ro-cust">Customer (optional)</label><input id="ro-cust" class="form-control" @bind="customer" placeholder="Customer name" /></div>
+                }
+                <div class="col-md-3"><label class="form-label" for="ro-search">Search your food</label><input id="ro-search" class="form-control" @bind="search" @bind:event="oninput" placeholder="Search" /></div>
+            </div>
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <button class="cat-pill @(categoryId is null ? "active" : "")" @onclick="() => categoryId = null">ALL</button>
+                @foreach (var c in categories)
+                {
+                    var id = c.Id;
+                    <button class="cat-pill @(categoryId == id ? "active" : "")" @onclick="() => categoryId = id">@c.Title.ToUpperInvariant()</button>
+                }
+            </div>
+            <div class="row g-3">
+                @foreach (var d in dishes.Where(d => (categoryId is null || d.CategoryId == categoryId) && (string.IsNullOrWhiteSpace(search) || d.Title.Contains(search, StringComparison.OrdinalIgnoreCase))))
+                {
+                    var dish = d;
+                    <div class="col-6 col-md-4 col-xxl-3">
+                        <div class="dish-card">
+                            @if (dish.Image is not null) { <img src="@dish.Image" alt="" loading="lazy" /> } else { <div class="noimg"><i class="bi bi-egg-fried"></i></div> }
+                            <div class="body">
+                                <div class="title">@dish.Title</div>
+                                <div class="text-muted-2 small text-truncate">@dish.Description</div>
+                                <div class="d-flex justify-content-between align-items-center mt-2">
+                                    <strong>@Fmt.Npr(dish.Rate)</strong>
+                                    <Stepper Value="Qty(dish.Id)" ValueChanged="v => SetQty(dish, v)" Min="0" Max="99" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-4">
+        <div class="panel position-sticky" style="top:1rem">
+            <div class="text-center fw-bold mb-2">@(RoomMode ? $"Room {roomNumber}" : table?.Title) - Cart</div>
+            @if (existing is not null)
+            {
+                <div class="small text-muted-2 mb-2">Adding to open order #@existing.Code (@Fmt.Npr(existing.Total) so far)</div>
+            }
+            <table class="table table-sm small">
+                <thead><tr><th>S.No.</th><th>Particular</th><th>Qty</th><th class="text-end">Price</th></tr></thead>
+                <tbody>
+                    @{ var n = 1; }
+                    @foreach (var c in cart)
+                    {
+                        <tr><td>@(n++)</td><td>@c.Dish.Title</td><td>@c.Quantity</td><td class="text-end">@Fmt.Npr(c.Dish.Rate * c.Quantity)</td></tr>
+                    }
+                    @if (cart.Count == 0) { <tr><td colspan="4" class="text-muted-2 text-center">Cart is empty</td></tr> }
+                </tbody>
+            </table>
+            <textarea class="form-control form-control-sm mb-2" rows="2" placeholder="Remarks" @bind="note" aria-label="Remarks"></textarea>
+            <div class="d-flex justify-content-between fw-bold mb-3"><span>Total:</span><span>@Fmt.Npr(cart.Sum(c => c.Dish.Rate * c.Quantity))</span></div>
+            <button class="btn btn-accent w-100 mb-2" disabled="@(Busy || cart.Count == 0)" @onclick="Confirm">CONFIRM ORDER</button>
+            <button class="btn btn-ghost w-100" @onclick="() => cart.Clear()">CANCEL</button>
+        </div>
+    </div>
+</div>
+
+<Modal @bind-Show="showTables" Title="God Valley Resort & Restaurant - Please Select your Table" Size="lg" Dark="false">
+    <div class="row g-3">
+        @foreach (var t in tables)
+        {
+            var tile = t;
+            <div class="col-6 col-md-4">
+                <button type="button" class="table-tile w-100 border-0 state-@tile.State @(table?.Id == tile.Id ? "selected" : "")" @onclick="() => PickTable(tile)">
+                    <div>Table @tile.Title</div><div class="small fw-normal">Capacity: @tile.Capacity</div>
+                    <div class="small">@(tile.State switch { TableState.Occupied => "BOOKED", TableState.Reserved => "RESERVED", _ => "OPEN" })</div>
+                    @if (tile.Detail is not null) { <div class="small fw-normal text-truncate">@tile.Detail</div> }
+                </button>
+            </div>
+        }
+    </div>
+</Modal>
+
+<SuccessDialog @bind-Show="done" OnOk="AfterDone">
+    @if (RoomMode) { <h4>Your Order Has Been Placed</h4> }
+    else { <h4>Your food order for table no: @table?.Title has been completed</h4> }
+    <p class="mb-0">Thank you for your order.</p>
+</SuccessDialog>
+
+@code {
+    [SupplyParameterFromQuery(Name = "table")] public Guid? QTable { get; set; }
+    [SupplyParameterFromQuery(Name = "booking")] public Guid? QBooking { get; set; }
+
+    private bool RoomMode => Nav.Uri.Contains("room-service", StringComparison.OrdinalIgnoreCase);
+
+    private List<FoodCategory> categories = [];
+    private IReadOnlyList<DishDto> dishes = [];
+    private IReadOnlyList<TableStatusDto> tables = [];
+    private IReadOnlyList<BookingListItemDto> inHouse = [];
+    private List<string> roomNumbers = [];
+    private Guid? categoryId;
+    private string? search;
+    private TableStatusDto? table;
+    private FoodOrderRowDto? existing;
+    private Guid? bookingId;
+    private string? roomNumber;
+    private string? customer;
+    private string? note;
+    private bool showTables;
+    private bool done;
+    private Guid lastOrderId;
+    private readonly List<(DishDto Dish, int Quantity)> cart = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        categories = await Run.Do((MenuService s) => s.ListCategoriesAsync());
+        dishes = await Run.Do((MenuService s) => s.ListDishesAsync(availableOnly: true));
+        if (RoomMode)
+        {
+            inHouse = await Run.Do((BookingService s) => s.ListInHouseAsync());
+            if (QBooking is { } b && inHouse.Any(x => x.Id == b)) SelectBooking(b);
+        }
+        else
+        {
+            tables = await Run.Do((MenuService s) => s.ListTableStatesAsync());
+            if (QTable is { } t && tables.FirstOrDefault(x => x.Id == t) is { } tile) await PickTable(tile);
+            else showTables = true;
+        }
+    }
+
+    private int Qty(Guid dishId) => cart.FirstOrDefault(c => c.Dish.Id == dishId).Quantity;
+
+    private void SetQty(DishDto dish, int qty)
+    {
+        var i = cart.FindIndex(c => c.Dish.Id == dish.Id);
+        if (i >= 0) cart.RemoveAt(i);
+        if (qty > 0) cart.Insert(i >= 0 ? i : cart.Count, (dish, qty));
+    }
+
+    private async Task PickTable(TableStatusDto tile)
+    {
+        table = tile;
+        showTables = false;
+        existing = await Run.Do((FoodOrderService s) => s.GetOpenForTableAsync(tile.Id));
+        customer = existing?.CustomerName;
+    }
+
+    private void BookingChanged(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var id)) SelectBooking(id);
+        else { bookingId = null; roomNumbers = []; roomNumber = null; }
+    }
+
+    private void SelectBooking(Guid id)
+    {
+        bookingId = id;
+        roomNumbers = inHouse.First(b => b.Id == id).RoomLines.SelectMany(r => r.RoomNumbers.Split(", ", StringSplitOptions.RemoveEmptyEntries)).ToList();
+        roomNumber = roomNumbers.FirstOrDefault();
+    }
+
+    private async Task Confirm()
+    {
+        var items = cart.Select(c => new OrderItemRequest(c.Dish.Id, c.Quantity)).ToList();
+        if (RoomMode)
+        {
+            if (bookingId is null || roomNumber is null) { ErrorMessage = "Select the guest and room."; return; }
+            if (await Attempt(async () => lastOrderId = await Run.Do((FoodOrderService s) => s.OrderForRoomAsync(bookingId.Value, roomNumber, note, items))))
+                done = true;
+        }
+        else
+        {
+            if (table is null) { showTables = true; return; }
+            if (await Attempt(async () => lastOrderId = await Run.Do((FoodOrderService s) => s.OrderForTableAsync(table.Id, customer, null, note, items))))
+                done = true;
+        }
+    }
+
+    private void AfterDone()
+    {
+        cart.Clear();
+        note = null;
+        Nav.NavigateTo(RoomMode ? "admin/room-service" : $"admin/restaurant/orders/{lastOrderId}");
+    }
+}

@@ -1,0 +1,106 @@
+@page "/packages/{Id:guid}"
+@using GodValley.Application.Features.Packages
+@using GodValley.Application.Features.Rooms
+@using GodValley.Domain.Packages
+
+@if (package is null)
+{
+    <PageTitle>Package | God Valley Resort</PageTitle>
+    <div class="container py-5 text-center">@(loaded ? "This package could not be found." : "Loading…")</div>
+}
+else
+{
+    <PageTitle>@package.Title | God Valley Resort</PageTitle>
+    <section class="container pt-4 text-center">
+        <h1 class="fw-bold text-uppercase">@package.Title</h1>
+        <p class="script-title fs-2">@(package.Subtitle ?? "Experience our " + package.Title)</p>
+        <div class="position-relative">
+            <img src="@package.Images.ElementAtOrDefault(imageIndex)" alt="@package.Title" class="w-100" style="max-height:460px;object-fit:cover" />
+            @if (package.Images.Count > 1)
+            {
+                <button class="btn btn-link text-white fs-2 position-absolute top-50 start-0 translate-middle-y" aria-label="Previous photo" @onclick="() => imageIndex = (imageIndex + package.Images.Count - 1) % package.Images.Count"><i class="bi bi-chevron-left"></i></button>
+                <button class="btn btn-link text-white fs-2 position-absolute top-50 end-0 translate-middle-y" aria-label="Next photo" @onclick="() => imageIndex = (imageIndex + 1) % package.Images.Count"><i class="bi bi-chevron-right"></i></button>
+            }
+        </div>
+    </section>
+
+    <section class="container py-4">
+        <h2 class="h3">@package.Title</h2>
+        <p>@package.Description</p>
+        <ul class="nav nav-tabs mb-3"><li class="nav-item"><span class="nav-link active">@package.Duration</span></li></ul>
+        <div class="row g-4">
+            <div class="col-lg-7">
+                <h3 class="h5">This Package Includes:</h3>
+                <ul>
+                    @foreach (var i in package.Inclusions) { <li class="small">@i</li> }
+                </ul>
+            </div>
+            <div class="col-lg-5">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div><span class="fs-5 fw-bold">@Fmt.Npr(package.RatePerPerson)</span><br /><small>per person</small></div>
+                    <a href="booking?package=@package.Id" class="btn btn-gv-outline px-4">BOOK THIS PACKAGE</a>
+                </div>
+                <h3 class="h6 fw-bold">Choice of Room</h3>
+                <table class="table table-sm small">
+                    <thead><tr><th>Room category</th><th class="text-end">Per night</th><th class="text-end">Sleeps</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in rooms)
+                        {
+                            <tr><td>@r.Name</td><td class="text-end">@Fmt.Npr(r.RatePerNight)</td><td class="text-end">@r.MaxGuests</td></tr>
+                        }
+                    </tbody>
+                </table>
+                <p class="small text-muted">The package price is per guest and is added on top of the room you choose.</p>
+            </div>
+        </div>
+    </section>
+
+    @if (others.Count > 0)
+    {
+        <section class="bg-sand py-5">
+            <div class="container">
+                <span class="ornament"></span>
+                <h2 class="text-center h5 mb-0">View</h2>
+                <h2 class="text-center h3 mb-4">More Packages</h2>
+                <div class="row g-4">
+                    @foreach (var o in others)
+                    {
+                        <div class="col-md-4">
+                            <img src="@o.CoverImage" alt="@o.Title" class="w-100 shadow" style="height:240px;object-fit:cover" loading="lazy" />
+                            <h3 class="h5 mt-3">@o.Title</h3>
+                            <p class="small">@o.Subtitle</p>
+                            <a href="packages/@o.Id" class="fw-bold text-dark text-decoration-none small">SEE DETAILS <i class="bi bi-chevron-right"></i></a>
+                        </div>
+                    }
+                </div>
+            </div>
+        </section>
+    }
+
+    <section class="container py-5">
+        <div class="mx-auto text-center p-4" style="max-width:700px;background:#e9e9e9">
+            <h2 class="h3">BE OUR GUEST</h2>
+            <p class="fst-italic">Book with us for the best available rate</p>
+            <a href="booking?package=@package.Id" class="btn btn-gv btn-lg px-5">BOOK NOW</a>
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private Package? package;
+    private List<Package> others = [];
+    private IReadOnlyList<RoomCardDto> rooms = [];
+    private bool loaded;
+    private int imageIndex;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        imageIndex = 0;
+        var all = await Run.Do((PackageService s) => s.ListAsync(activeOnly: true));
+        package = all.FirstOrDefault(p => p.Id == Id);
+        others = all.Where(p => p.Id != Id).Take(3).ToList();
+        rooms = await Run.Do((RoomService s) => s.ListAsync(activeOnly: true));
+        loaded = true;
+    }
+}

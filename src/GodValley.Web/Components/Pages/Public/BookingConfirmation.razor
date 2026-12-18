@@ -1,0 +1,73 @@
+@page "/booking/confirmation/{Code}"
+@using GodValley.Application.Features.Bookings
+@using GodValley.Domain.Bookings
+@inject RecentBookings Recent
+@inject AuthenticationStateProvider Auth
+
+<PageTitle>Booking received | God Valley Resort</PageTitle>
+
+<section class="container py-5" style="max-width:860px">
+    @if (booking is null)
+    {
+        <p class="text-center">@(loaded ? "Your booking #" + Code.ToUpperInvariant() + " has been received. The details were sent to your email address." : "Loading…")</p>
+    }
+    else
+    {
+        <div class="text-center mb-4">
+            <div class="success-icon mb-3">&#10003;</div>
+            <h1 class="h3 fw-bold">Your Booking Has Been Received</h1>
+            <p class="fs-5 mb-1">Thank you for your booking, @booking.Guest.FullName.</p>
+            <p>Booking number <strong>#@booking.Code</strong>. A confirmation has been sent to @booking.Guest.Email.</p>
+        </div>
+        <div class="bg-light p-4 rounded">
+            <h2 class="script-title text-center fs-2">Summary of your Selection</h2>
+            <div class="row small">
+                <div class="col-md-6"><strong>Dates:</strong> From @Fmt.Ordinal(booking.Stay.CheckIn) to @Fmt.Ordinal(booking.Stay.CheckOut)</div>
+                <div class="col-md-3"><strong>Nights:</strong> @booking.Nights</div>
+                <div class="col-md-3"><strong>Guests:</strong> @booking.TotalAdults Adults, @booking.TotalChildren Children</div>
+            </div>
+            <table class="table table-sm mt-3 small">
+                <thead><tr><th>Room</th><th>Rooms</th><th>Guests</th><th class="text-end">Amount</th></tr></thead>
+                <tbody>
+                    @foreach (var r in booking.Rooms)
+                    {
+                        <tr><td>@r.RoomName</td><td>@r.Quantity</td><td>@r.Adults Adult, @r.Children Child</td><td class="text-end">@Fmt.Npr(r.LineTotal(booking.Nights))</td></tr>
+                    }
+                    @if (booking.PackageTitle is not null)
+                    {
+                        <tr><td colspan="3">Package: @booking.PackageTitle (@booking.PackageGuests guests)</td><td class="text-end">@Fmt.Npr(booking.PackageTotal)</td></tr>
+                    }
+                    @foreach (var s in booking.Services)
+                    {
+                        <tr><td colspan="3">@s.Title (@s.BillableUnits)</td><td class="text-end">@Fmt.Npr(s.LineTotal)</td></tr>
+                    }
+                    <tr><td colspan="3">Service charge</td><td class="text-end">@Fmt.Npr(booking.Price.ServiceCharge)</td></tr>
+                    <tr><td colspan="3">VAT</td><td class="text-end">@Fmt.Npr(booking.Price.Vat)</td></tr>
+                    <tr class="fw-bold"><td colspan="3">Grand Total</td><td class="text-end">@Fmt.Npr(booking.GrandTotal)</td></tr>
+                </tbody>
+            </table>
+            <p class="small mb-0">Payment: at the resort at check-in. Status: <StatusBadge Text="@Fmt.Words(booking.Status)" /></p>
+        </div>
+        <div class="text-center mt-4 d-flex justify-content-center gap-2">
+            <a href="/" class="btn btn-outline-dark">Back to home</a>
+            <AuthorizeView><a href="account/dashboard" class="btn btn-gv">My bookings</a></AuthorizeView>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter] public string Code { get; set; } = "";
+    private Booking? booking;
+    private bool loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var found = await Run.Do((BookingService s) => s.GetByCodeAsync(Code));
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        var userId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        var allowed = found is not null && (Recent.Contains(found.Code) || (userId is not null && found.CustomerUserId == userId)
+                                            || user.IsInRole(Roles.Admin) || user.IsInRole(Roles.Staff));
+        booking = allowed ? found : null;
+        loaded = true;
+    }
+}

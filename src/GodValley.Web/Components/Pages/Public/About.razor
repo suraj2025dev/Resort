@@ -1,0 +1,95 @@
+@page "/about"
+@using GodValley.Application.Features.Cms
+@using GodValley.Domain.Cms
+
+<PageTitle>About Us | God Valley Resort</PageTitle>
+
+<section class="page-banner" style="background-image:url('@(Block("intro")?.Image ?? "images/site/terrace.jpg")')">
+    <div class="container inner">
+        <h1>@(Block("intro")?.Title ?? "Welcome to Resort God Valley")</h1>
+        <a href="booking" class="btn btn-gv-outline bg-white">BOOK NOW</a>
+    </div>
+</section>
+
+<section class="container py-5">
+    <div class="row g-5 align-items-center">
+        <div class="col-lg-6">
+            <p class="script-title fs-2 mb-0">@Block("intro")?.Subtitle</p>
+            <h2 class="h3 fw-bold">About Our Resort</h2>
+            @foreach (var p in (Block("intro")?.Body ?? "").Split("\n\n")) { <p>@p</p> }
+            <a href="booking" class="btn btn-gv">Let's Get Started</a>
+        </div>
+        <div class="col-lg-6">
+            <div class="row g-3">
+                <div class="col-6"><img src="images/gallery/g01.jpg" class="w-100 shadow" style="height:220px;object-fit:cover" alt="Reception" loading="lazy" /></div>
+                <div class="col-6"><img src="images/services/pool.jpg" class="w-100 shadow" style="height:220px;object-fit:cover" alt="Pool" loading="lazy" /></div>
+                <div class="col-12"><img src="images/site/dining-hall.jpg" class="w-100 shadow" style="height:220px;object-fit:cover" alt="Dining hall" loading="lazy" /></div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="bg-mint py-5">
+    <div class="container">
+        <p class="text-center script-title fs-2 mb-0">Smooth Services</p>
+        <h2 class="text-center h3 fw-bold mb-4">AMENITIES</h2>
+        <div class="d-flex flex-wrap justify-content-center gap-4 mb-5 text-center small">
+            @foreach (var (icon, label) in amenities)
+            {
+                <div style="width:110px"><i class="bi @icon fs-2 text-success"></i><div>@label</div></div>
+            }
+        </div>
+        <div class="row g-4">
+            @foreach (var key in new[] { "resort-features", "room-features", "services" })
+            {
+                var b = Block(key);
+                if (b is null) continue;
+                <div class="col-md-4">
+                    <div class="bg-white p-4 h-100 shadow-sm">
+                        <h3 class="h5 fw-bold">@b.Title</h3>
+                        <ul class="small mb-0">
+                            @foreach (var line in (b.Body ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries)) { <li>@line</li> }
+                        </ul>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</section>
+
+<section class="container py-5">
+    <h2 class="text-center h3 fw-bold mb-4">What we Offer</h2>
+    <div class="row g-4">
+        @foreach (var (img, title, text) in offers)
+        {
+            <div class="col-md-4">
+                <div class="card room-card">
+                    <img src="@img" class="card-img-top" alt="@title" loading="lazy" />
+                    <div class="card-body"><h3 class="h5">@title</h3><p class="small">@text</p><a href="booking" class="btn btn-sm btn-gv">BOOK NOW</a></div>
+                </div>
+            </div>
+        }
+    </div>
+</section>
+
+@code {
+    private Dictionary<string, ContentBlock> blocks = new();
+
+    private readonly (string, string)[] amenities =
+    [
+        ("bi-cup-hot", "Free Breakfast"), ("bi-wifi", "Free Internet Access"), ("bi-shop", "On-site Restaurant"), ("bi-bell", "Room Service"),
+        ("bi-water", "Swimming Pool"), ("bi-heart", "Pet Friendly"), ("bi-cast", "In-Room Chromecast"), ("bi-fire", "Barbecue"),
+        ("bi-basket", "Laundry"), ("bi-people", "Meeting Facility"), ("bi-tree", "Campfire"),
+    ];
+
+    private readonly (string, string, string)[] offers =
+    [
+        ("images/services/spa.jpg", "Spa & Salon", "Ancient-style massages, yoga and treatments to help you unwind."),
+        ("images/site/dining-hall.jpg", "Restaurant", "Nepali, Indian, Chinese and continental dishes, with a dinner special every night."),
+        ("images/services/camping.jpg", "Camping", "Campfires, tents under the stars and guided hikes in the hills."),
+    ];
+
+    protected override async Task OnInitializedAsync() => blocks = await Run.Do((CmsService s) => s.GetPageAsync("ABOUT"));
+
+    private ContentBlock? Block(string key) => blocks.GetValueOrDefault(key);
+}

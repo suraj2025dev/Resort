@@ -1,0 +1,78 @@
+using GodValley.Domain.Common;
+
+namespace GodValley.Domain.Restaurant;
+
+/// <summary>A restaurant table reservation for a date and time.</summary>
+public class TableReservation : AggregateRoot
+{
+    /// <summary>How long a reservation holds a table.</summary>
+    public static readonly TimeSpan SlotLength = TimeSpan.FromHours(2);
+
+    public string Code { get; private set; } = "";
+    public ContactDetails Guest { get; private set; } = null!;
+    public string? CustomerUserId { get; private set; }
+    public DateOnly Date { get; private set; }
+    public TimeOnly Time { get; private set; }
+    public int Guests { get; private set; }
+    public Guid? TableId { get; private set; }
+    public string? TableTitle { get; private set; }
+    public string? SpecialRequest { get; private set; }
+    public TableReservationStatus Status { get; private set; } = TableReservationStatus.Pending;
+    public string? CancellationReason { get; private set; }
+
+    private TableReservation() { }
+
+    public static TableReservation Create(string code, ContactDetails guest, DateOnly date, TimeOnly time, int guests,
+        DiningTable table, string? specialRequest, string? customerUserId, DateTime nowLocal, bool confirmed)
+    {
+        if (date.ToDateTime(time) < nowLocal) throw new DomainException("Reservation time cannot be in the past.");
+        Guard.Positive(guests, "Guests");
+        if (guests > table.Capacity) throw new DomainException($"{table.Title} seats at most {table.Capacity} guests.");
+        var reservation = new TableReservation
+        {
+            Code = Guard.NotEmpty(code, "Code", 30),
+            Guest = guest,
+            Date = date,
+            Time = time,
+            Guests = guests,
+            TableId = table.Id,
+            TableTitle = table.Title,
+            SpecialRequest = Guard.Optional(specialRequest, "Special request", 2000),
+            CustomerUserId = customerUserId,
+            Status = confirmed ? TableReservationStatus.Confirmed : TableReservationStatus.Pending,
+        };
+        return reservation;
+    }
+
+    public bool IsActive => Status is TableReservationStatus.Pending or TableReservationStatus.Confirmed;
+
+    public bool Overlaps(DateOnly date, TimeOnly time) =>
+        IsActive && Date == date && Math.Abs((Time.ToTimeSpan() - time.ToTimeSpan()).TotalMinutes) < SlotLength.TotalMinutes;
+
+    public void Confirm()
+    {
+        if (Status != TableReservationStatus.Pending) throw new DomainException("Only pending reservations can be confirmed.");
+        Status = TableReservationStatus.Confirmed;
+    }
+
+    public void MarkArrived()
+    {
+        if (!IsActive) throw new DomainException("This reservation is closed.");
+        Status = TableReservationStatus.Arrived;
+    }
+
+    public void MarkNoShow()
+    {
+        if (!IsActive) throw new DomainException("This reservation is closed.");
+        Status = TableReservationStatus.NoShow;
+    }
+
+    public void Cancel(string reason)
+    {
+        if (!IsActive) throw new DomainException("This reservation is already closed.");
+        CancellationReason = Guard.NotEmpty(reason, "Reason", 200);
+        Status = TableReservationStatus.Cancelled;
+    }
+}
+
+public enum TableReservationStatus { Pending = 0, Confirmed = 1, Arrived = 2, Cancelled = 3, NoShow = 4 }

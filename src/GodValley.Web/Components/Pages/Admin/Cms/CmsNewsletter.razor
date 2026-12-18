@@ -1,0 +1,46 @@
+@page "/admin/cms/newsletter"
+@using GodValley.Application.Features.Cms
+@using GodValley.Domain.Cms
+
+<PageTitle>Newsletter | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Newsletter Subscribers</h1>
+<Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+<div class="panel">
+    <div class="d-flex gap-2 mb-3">
+        <input class="form-control" style="max-width:300px" placeholder="Search email" @bind="search" @bind:event="oninput" @bind:after="Reload" aria-label="Search" />
+        <button class="btn btn-ghost ms-auto" @onclick="Copy" title="Copy active emails"><i class="bi bi-clipboard"></i> Copy emails on this page</button>
+    </div>
+    @if (copied is not null) { <textarea class="form-control mb-3" rows="3" readonly aria-label="Emails">@copied</textarea> }
+    <table class="table table-hover align-middle">
+        <thead><tr><th>Email</th><th>Subscribed</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var s in result.Items)
+            {
+                var sub = s;
+                <tr><td>@sub.Email</td><td>@Fmt.Date(Clock.ToLocal(sub.CreatedAtUtc))</td><td>@(sub.IsActive ? "Subscribed" : "Unsubscribed")</td>
+                    <td class="text-end"><button class="btn btn-sm btn-ghost" @onclick="() => Toggle(sub)">@(sub.IsActive ? "Unsubscribe" : "Resubscribe")</button></td></tr>
+            }
+            @if (result.Items.Count == 0) { <tr><td colspan="4" class="text-center text-muted-2 py-4">No subscribers yet.</td></tr> }
+        </tbody>
+    </table>
+    <Pager Page="result.Page" TotalPages="result.TotalPages" TotalCount="result.TotalCount" PageChanged="Go" />
+</div>
+
+@code {
+    private string? search;
+    private string? copied;
+    private int page = 1;
+    private PagedResult<NewsletterSubscriber> result = new([], 0, 1, 50);
+
+    protected override Task OnInitializedAsync() => Load();
+    private Task Reload() { page = 1; return Load(); }
+    private Task Go(int p) { page = p; return Load(); }
+    private async Task Load() => result = await Run.Do((CmsService s) => s.ListSubscribersAsync(search, page, 50));
+    private void Copy() => copied = string.Join(", ", result.Items.Where(s => s.IsActive).Select(s => s.Email));
+
+    private async Task Toggle(NewsletterSubscriber s)
+    {
+        if (await Attempt(() => Run.Do((CmsService c) => c.SetSubscriberActiveAsync(s.Id, !s.IsActive)))) await Load();
+    }
+}

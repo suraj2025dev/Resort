@@ -1,0 +1,29 @@
+<Modal Show="Show" ShowChanged="ShowChanged" Title="" Size="sm" Dark="Dark">
+    <div class="text-center py-2">
+        <div class="confirm-icon mb-2">!</div>
+        <h4>@Title</h4>
+        <p class="mb-0">@Message</p>
+    </div>
+    <div class="d-flex justify-content-center gap-2 mt-3">
+        <button class="btn btn-danger" @onclick="Confirm">@ConfirmText</button>
+        <button class="btn btn-secondary" @onclick="Cancel">Cancel</button>
+    </div>
+</Modal>
+
+@code {
+    [Parameter] public bool Show { get; set; }
+    [Parameter] public EventCallback<bool> ShowChanged { get; set; }
+    [Parameter] public string Title { get; set; } = "Are you sure?";
+    [Parameter] public string Message { get; set; } = "You won't be able to revert this!";
+    [Parameter] public string ConfirmText { get; set; } = "Confirm";
+    [Parameter] public bool Dark { get; set; } = true;
+    [Parameter] public EventCallback OnConfirm { get; set; }
+
+    private async Task Confirm()
+    {
+        await ShowChanged.InvokeAsync(false);
+        await OnConfirm.InvokeAsync();
+    }
+
+    private Task Cancel() => ShowChanged.InvokeAsync(false);
+}

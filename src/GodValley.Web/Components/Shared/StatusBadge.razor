@@ -1,0 +1,13 @@
+<span class="status-badge status-@Css">@Text</span>
+
+@code {
+    [Parameter] public string Text { get; set; } = "";
+
+    private string Css => Text.ToLowerInvariant().Replace(" ", "") switch
+    {
+        "pending" or "processing" or "inprogress" or "probation" or "partial" or "unpaid" or "open" or "reserved" => "warn",
+        "paid" or "confirmed" or "arrived" or "served" or "completed" or "available" or "active" or "fulltime" or "checkedin" or "chargedtoroom" or "inservice" => "ok",
+        "cancelled" or "canceled" or "void" or "resigned" or "noshow" or "booked" or "occupied" or "outoforder" or "inactive" => "bad",
+        _ => "info",
+    };
+}

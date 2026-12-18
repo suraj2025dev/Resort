@@ -1,0 +1,104 @@
+@page "/restaurant/reserve"
+@using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Restaurant
+@inject AuthenticationStateProvider Auth
+
+<PageTitle>Restaurant Reservation | God Valley Resort</PageTitle>
+
+<section class="page-banner" style="background-image:url('images/site/banquet.jpg');height:260px">
+    <div class="container inner"><h1>Restaurant RESERVATION</h1></div>
+</section>
+
+<section class="container py-5" style="max-width:900px">
+    <div class="booking-widget mb-4">
+        <div class="row g-3 align-items-end">
+            <div class="col-md"><label for="t-date">Date</label><input id="t-date" type="date" class="form-control" @bind="date" @bind:after="Reset" min="@Clock.Today.ToString("yyyy-MM-dd")" /></div>
+            <div class="col-md"><label for="t-time">Time</label>
+                <select id="t-time" class="form-select" @bind="time" @bind:after="Reset">
+                    @foreach (var slot in slots) { <option value="@slot">@Fmt.Time(slot)</option> }
+                </select>
+            </div>
+            <div class="col-auto"><label class="d-block">Guests</label><Stepper Value="guests" ValueChanged="v => { guests = v; Reset(); }" Min="1" Max="20" /></div>
+            <div class="col-md-auto"><button class="btn btn-dark w-100" @onclick="Check" disabled="@Busy">Check Availability</button></div>
+        </div>
+    </div>
+
+    @if (available == true)
+    {
+        <div class="alert alert-success text-center">Here you go! We have the perfect table available for you. Please proceed by entering your details and let us serve you. Thank you.</div>
+    }
+    else if (available == false)
+    {
+        <div class="alert alert-danger text-center">@ErrorMessage</div>
+    }
+
+    @if (available == true)
+    {
+        <EditForm Model="guest" OnValidSubmit="Confirm" FormName="table-reservation">
+            <DataAnnotationsValidator />
+            <div class="row g-3">
+                <div class="col-12"><label class="form-label" for="t-name">Full Name <span class="text-danger">*</span></label><InputText id="t-name" class="form-control" @bind-Value="guest.FullName" /><ValidationMessage For="() => guest.FullName" /></div>
+                <div class="col-md-6"><label class="form-label" for="t-email">Email Address <span class="text-danger">*</span></label><InputText id="t-email" class="form-control" @bind-Value="guest.Email" /><ValidationMessage For="() => guest.Email" /></div>
+                <div class="col-md-6"><label class="form-label" for="t-phone">Contact No. <span class="text-danger">*</span></label><InputText id="t-phone" class="form-control" @bind-Value="guest.Phone" /><ValidationMessage For="() => guest.Phone" /></div>
+                <div class="col-md-4"><label class="form-label" for="t-country">Country</label><InputText id="t-country" class="form-control" @bind-Value="guest.Country" /></div>
+                <div class="col-md-4"><label class="form-label" for="t-city">City</label><InputText id="t-city" class="form-control" @bind-Value="guest.City" /></div>
+                <div class="col-md-4"><label class="form-label" for="t-zip">Zip Code</label><InputText id="t-zip" class="form-control" @bind-Value="guest.ZipCode" /></div>
+                <div class="col-12"><label class="form-label" for="t-req">Special Requests</label><InputTextArea id="t-req" class="form-control" rows="3" @bind-Value="specialRequest" /></div>
+            </div>
+            <div class="text-center mt-3"><button class="btn btn-gv btn-lg px-5" disabled="@Busy">Confirm</button></div>
+        </EditForm>
+    }
+</section>
+
+<SuccessDialog @bind-Show="showDone" OnOk="@(() => Nav.NavigateTo("restaurant"))">
+    <h4>Your table @tableName is reserved</h4>
+    <p class="mb-0">Reservation #@reservationCode for @guests on @Fmt.Date(date) at @Fmt.Time(time). Thank you!</p>
+</SuccessDialog>
+
+@code {
+    private DateOnly date;
+    private TimeOnly time = new(19, 0);
+    private int guests = 2;
+    private bool? available;
+    private GuestInput guest = new();
+    private string? specialRequest;
+    private string? userId;
+    private bool showDone;
+    private string? reservationCode;
+    private string? tableName;
+    private readonly List<TimeOnly> slots = Enumerable.Range(0, 27).Select(i => new TimeOnly(7, 0).AddMinutes(30 * i)).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        date = Clock.Today;
+        var nowSlot = slots.FirstOrDefault(s => s > TimeOnly.FromDateTime(Clock.LocalNow).AddMinutes(30));
+        if (nowSlot == default) date = date.AddDays(1); else time = nowSlot;
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        userId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (userId is not null && await Run.Do((IIdentityService s) => s.GetProfileAsync(userId)) is { } p)
+            guest = new GuestInput { FullName = p.FullName, Email = p.Email, Phone = p.Phone ?? "", Country = p.Country ?? "Nepal", City = p.City, ZipCode = p.ZipCode };
+    }
+
+    private void Reset() => available = null;
+
+    private async Task Check()
+    {
+        IReadOnlyList<GodValley.Domain.Restaurant.DiningTable> free = [];
+        var ok = await Attempt(async () => free = await Run.Do((TableReservationService s) => s.FindFreeTablesAsync(date, time, guests)));
+        if (ok && free.Count == 0) ErrorMessage = "We are extremely sorry, there are no available tables for this time. Please try another time or date. Thank you.";
+        available = ok && free.Count > 0;
+    }
+
+    private async Task Confirm()
+    {
+        var cmd = new TableReservationCommand { Guest = guest, Date = date, Time = time, Guests = guests, SpecialRequest = specialRequest, CustomerUserId = userId };
+        if (await Attempt(async () =>
+            {
+                var r = await Run.Do((TableReservationService s) => s.CreateAsync(cmd));
+                reservationCode = r.Code;
+                tableName = r.Table;
+            }))
+            showDone = true;
+        else available = false;
+    }
+}

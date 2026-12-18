@@ -1,0 +1,96 @@
+@page "/admin/restaurant/current"
+@using GodValley.Application.Features.Restaurant
+@using GodValley.Domain.Restaurant
+@implements IDisposable
+
+<PageTitle>Current Orders | God Valley Admin</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center">
+    <h1 class="admin-title">Current Orders</h1>
+    <div class="d-flex gap-2">
+        <button class="btn btn-ghost" @onclick="Load"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+        <a class="btn btn-accent" href="admin/restaurant/order"><i class="bi bi-plus-lg"></i> New Order</a>
+    </div>
+</div>
+<div class="d-flex gap-2 mb-3">
+    <button class="cat-pill @(type is null ? "active" : "")" @onclick="() => SetType(null)">ALL</button>
+    <button class="cat-pill @(type == FoodOrderType.DineIn ? "active" : "")" @onclick="() => SetType(FoodOrderType.DineIn)">DINE IN</button>
+    <button class="cat-pill @(type == FoodOrderType.RoomService ? "active" : "")" @onclick="() => SetType(FoodOrderType.RoomService)">ROOM SERVICE</button>
+</div>
+<Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+<div class="row g-3">
+    @foreach (var o in orders)
+    {
+        var order = o;
+        <div class="col-md-6 col-xxl-4">
+            <div class="panel h-100 d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <div class="fw-bold">@order.Where</div>
+                        <div class="small text-muted-2">#@order.Code · @Clock.ToLocal(order.CreatedAtUtc).ToString("h:mm tt") · @(order.CustomerName ?? "Walk-in")</div>
+                    </div>
+                    <span class="badge-soft">@(order.Type == FoodOrderType.DineIn ? "Dine in" : "Room service")</span>
+                </div>
+                <ul class="list-unstyled small flex-grow-1 mb-2">
+                    @foreach (var i in order.Items.Where(i => i.Status != FoodItemStatus.Cancelled))
+                    {
+                        var item = i;
+                        <li class="d-flex justify-content-between align-items-center py-1 border-bottom border-secondary-subtle">
+                            <span>@item.Quantity × @item.Title @if (item.Remarks is not null) { <em class="text-muted-2">(@item.Remarks)</em> }</span>
+                            @if (item.Status == FoodItemStatus.Processing)
+                            {
+                                <button class="btn btn-sm btn-ghost" @onclick="() => Serve(order.Id, item.Id)">Mark served</button>
+                            }
+                            else { <span class="text-success small"><i class="bi bi-check2"></i> Served</span> }
+                        </li>
+                    }
+                </ul>
+                @if (!string.IsNullOrWhiteSpace(order.Note)) { <div class="small text-muted-2 mb-2"><i class="bi bi-chat-left-text"></i> @order.Note</div> }
+                <div class="d-flex justify-content-between align-items-center">
+                    <strong>@Fmt.Npr(order.Total)</strong>
+                    <div class="d-flex gap-1">
+                        <a class="btn btn-sm btn-ghost" href="admin/restaurant/orders/@order.Id">Open</a>
+                        @if (order.Type == FoodOrderType.DineIn)
+                        {
+                            <a class="btn btn-sm btn-accent" href="admin/billing?order=@order.Id">Bill</a>
+                        }
+                        else
+                        {
+                            <button class="btn btn-sm btn-accent" @onclick="() => ChargeToRoom(order.Id)">Charge to room</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    @if (orders.Count == 0) { <div class="col-12"><div class="panel text-center text-muted-2 py-5">No open orders right now.</div></div> }
+</div>
+
+@code {
+    private FoodOrderType? type;
+    private IReadOnlyList<FoodOrderRowDto> orders = [];
+    private Timer? timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Load();
+        // Refresh every 30 seconds so the floor sees orders placed from other screens.
+        timer = new Timer(_ => InvokeAsync(async () => { await Load(); StateHasChanged(); }), null, 30_000, 30_000);
+    }
+
+    private Task SetType(FoodOrderType? t) { type = t; return Load(); }
+
+    private async Task Load() => orders = await Run.Do((FoodOrderService s) => s.ListOpenAsync(type));
+
+    private async Task Serve(Guid orderId, Guid itemId)
+    {
+        if (await Attempt(() => Run.Do((FoodOrderService s) => s.SetItemStatusAsync(orderId, itemId, FoodItemStatus.Served)))) await Load();
+    }
+
+    private async Task ChargeToRoom(Guid orderId)
+    {
+        if (await Attempt(() => Run.Do((FoodOrderService s) => s.ChargeToRoomAsync(orderId)))) await Load();
+    }
+
+    public void Dispose() => timer?.Dispose();
+}

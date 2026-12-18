@@ -1,0 +1,127 @@
+@page "/admin/settings/employees"
+@using GodValley.Application.Features.Staff
+@using GodValley.Domain.Staff
+
+<PageTitle>Employee Settings | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Employee Settings</h1>
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <button class="cat-pill @(view == 0 ? "active" : "")" @onclick="() => view = 0">BRANCHES</button>
+    <button class="cat-pill @(view == 1 ? "active" : "")" @onclick="() => view = 1">DEPARTMENTS</button>
+    <button class="cat-pill @(view == 2 ? "active" : "")" @onclick="() => view = 2">DESIGNATIONS</button>
+</div>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<div class="panel">
+    <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => form = new Form { Kind = view }"><i class="bi bi-plus-lg"></i> New @(new[] { "branch", "department", "designation" }[view])</button></div>
+    <table class="table table-hover align-middle">
+        @if (view == 0)
+        {
+            <thead><tr><th>Branch</th><th>Address</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var b in branches)
+                {
+                    var br = b;
+                    <tr><td>@br.Title</td><td>@br.Address</td><td>@(br.IsActive ? "Active" : "Inactive")</td>
+                        <td class="text-end text-nowrap">
+                            <button class="action-btn" title="Edit" @onclick="() => form = new Form { Kind = 0, Id = br.Id, Title = br.Title, Extra = br.Address, Active = br.IsActive }"><i class="bi bi-pencil-square"></i></button>
+                            <button class="action-btn danger" title="Delete" @onclick='() => Confirm($"Delete branch {br.Title}?", () => Run.Do((StaffService s) => s.DeleteBranchAsync(br.Id)))'><i class="bi bi-trash"></i></button>
+                        </td></tr>
+                }
+            </tbody>
+        }
+        else if (view == 1)
+        {
+            <thead><tr><th>Code</th><th>Department</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var d in departments)
+                {
+                    var dp = d;
+                    <tr><td>@dp.Code</td><td>@dp.Title</td>
+                        <td class="text-end text-nowrap">
+                            <button class="action-btn" title="Edit" @onclick="() => form = new Form { Kind = 1, Id = dp.Id, Title = dp.Title, Extra = dp.Code }"><i class="bi bi-pencil-square"></i></button>
+                            <button class="action-btn danger" title="Delete" @onclick='() => Confirm($"Delete department {dp.Title}?", () => Run.Do((StaffService s) => s.DeleteDepartmentAsync(dp.Id)))'><i class="bi bi-trash"></i></button>
+                        </td></tr>
+                }
+            </tbody>
+        }
+        else
+        {
+            <thead><tr><th>Code</th><th>Designation</th><th>Department</th><th>Branch</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var d in designations)
+                {
+                    var ds = d;
+                    <tr><td>@ds.Code</td><td>@ds.Title</td><td>@departments.FirstOrDefault(x => x.Id == ds.DepartmentId)?.Title</td><td>@branches.FirstOrDefault(x => x.Id == ds.BranchId)?.Title</td>
+                        <td class="text-end text-nowrap">
+                            <button class="action-btn" title="Edit" @onclick="() => form = new Form { Kind = 2, Id = ds.Id, Title = ds.Title, Extra = ds.Code, BranchId = ds.BranchId, DepartmentId = ds.DepartmentId }"><i class="bi bi-pencil-square"></i></button>
+                            <button class="action-btn danger" title="Delete" @onclick='() => Confirm($"Delete designation {ds.Title}?", () => Run.Do((StaffService s) => s.DeleteDesignationAsync(ds.Id)))'><i class="bi bi-trash"></i></button>
+                        </td></tr>
+                }
+            </tbody>
+        }
+    </table>
+</div>
+
+<Modal Show="form is not null" ShowChanged='v => { if (!v) form = null; }' Title="@(new[] { "Branch", "Department", "Designation" }[form?.Kind ?? 0])">
+    <ChildContent>
+        @if (form is not null)
+        {
+            <div class="row g-2">
+                <div class="col-12"><label class="form-label" for="em-title">Title</label><input id="em-title" class="form-control" @bind="form.Title" /></div>
+                <div class="col-12"><label class="form-label" for="em-extra">@(form.Kind == 0 ? "Address" : "Code")</label><input id="em-extra" class="form-control" @bind="form.Extra" /></div>
+                @if (form.Kind == 0) { <div class="col-12"><label class="form-check"><input type="checkbox" class="form-check-input" @bind="form.Active" /> Active</label></div> }
+                @if (form.Kind == 2)
+                {
+                    <div class="col-6"><label class="form-label" for="em-dep">Department</label><select id="em-dep" class="form-select" @bind="form.DepartmentId"><option value="">Any</option>@foreach (var d in departments) { <option value="@d.Id">@d.Title</option> }</select></div>
+                    <div class="col-6"><label class="form-label" for="em-br">Branch</label><select id="em-br" class="form-select" @bind="form.BranchId"><option value="">Any</option>@foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }</select></div>
+                }
+            </div>
+        }
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => form = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="Save">Save</button></Footer>
+</Modal>
+<ConfirmDialog Show="confirmAction is not null" ShowChanged='v => { if (!v) confirmAction = null; }' Message="@confirmText" ConfirmText="Delete" OnConfirm="RunConfirmed" />
+
+@code {
+    private int view;
+    private List<Branch> branches = [];
+    private List<Department> departments = [];
+    private List<Designation> designations = [];
+    private Form? form;
+    private Func<Task>? confirmAction;
+    private string confirmText = "";
+
+    private sealed class Form { public int Kind; public Guid? Id; public string Title { get; set; } = ""; public string? Extra { get; set; } public bool Active { get; set; } = true; public Guid? BranchId { get; set; } public Guid? DepartmentId { get; set; } }
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        branches = await Run.Do((StaffService s) => s.ListBranchesAsync());
+        departments = await Run.Do((StaffService s) => s.ListDepartmentsAsync());
+        designations = await Run.Do((StaffService s) => s.ListDesignationsAsync());
+    }
+
+    private void Confirm(string text, Func<Task> action) { confirmText = text; confirmAction = action; }
+
+    private async Task RunConfirmed()
+    {
+        var action = confirmAction!;
+        confirmAction = null;
+        if (await Attempt(action, "Deleted.")) await Load();
+    }
+
+    private async Task Save()
+    {
+        var f = form!;
+        form = null;
+        var ok = f.Kind switch
+        {
+            0 => await Attempt(() => Run.Do((StaffService s) => s.SaveBranchAsync(f.Id, f.Title, f.Extra, f.Active)), "Branch saved."),
+            1 => await Attempt(() => Run.Do((StaffService s) => s.SaveDepartmentAsync(f.Id, f.Title, f.Extra ?? "")), "Department saved."),
+            _ => await Attempt(() => Run.Do((StaffService s) => s.SaveDesignationAsync(f.Id, f.Title, f.Extra ?? "", f.BranchId, f.DepartmentId)), "Designation saved."),
+        };
+        if (ok) await Load();
+        else form = f;
+    }
+}

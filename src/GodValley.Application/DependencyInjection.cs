@@ -1,0 +1,36 @@
+using GodValley.Application.Features.Billing;
+using GodValley.Application.Features.Bookings;
+using GodValley.Application.Features.Cms;
+using GodValley.Application.Features.Dashboard;
+using GodValley.Application.Features.Inventory;
+using GodValley.Application.Features.Packages;
+using GodValley.Application.Features.Restaurant;
+using GodValley.Application.Features.Rooms;
+using GodValley.Application.Features.Settings;
+using GodValley.Application.Features.Staff;
+using GodValley.Application.Features.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace GodValley.Application;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddApplication(this IServiceCollection services)
+    {
+        services.AddScoped<SettingsService>();
+        services.AddScoped<RoomService>();
+        services.AddScoped<AvailabilityService>();
+        services.AddScoped<BookingService>();
+        services.AddScoped<PackageService>();
+        services.AddScoped<MenuService>();
+        services.AddScoped<TableReservationService>();
+        services.AddScoped<FoodOrderService>();
+        services.AddScoped<BillingService>();
+        services.AddScoped<StaffService>();
+        services.AddScoped<TaskService>();
+        services.AddScoped<InventoryService>();
+        services.AddScoped<CmsService>();
+        services.AddScoped<DashboardService>();
+        return services;
+    }
+}

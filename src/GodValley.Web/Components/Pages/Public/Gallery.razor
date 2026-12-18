@@ -1,0 +1,40 @@
+@page "/gallery"
+@using GodValley.Application.Features.Cms
+@using GodValley.Domain.Cms
+
+<PageTitle>Gallery | God Valley Resort</PageTitle>
+
+<section class="container py-5 text-center">
+    <h1 class="fw-bold h2 mb-0">OUR GALLERY</h1>
+    <p class="script-title display-6">Some Memories Shared</p>
+    <div class="d-flex justify-content-center gap-2 flex-wrap mb-4">
+        <button class="btn btn-sm @(category is null ? "btn-gv" : "btn-outline-secondary")" @onclick="() => category = null">All</button>
+        @foreach (var c in images.Select(i => i.Category).Distinct())
+        {
+            var cat = c;
+            <button class="btn btn-sm @(category == cat ? "btn-gv" : "btn-outline-secondary")" @onclick="() => category = cat">@cat</button>
+        }
+    </div>
+    <div class="gallery-grid text-start">
+        @foreach (var g in images.Where(i => category is null || i.Category == category))
+        {
+            var img = g;
+            <img src="@img.Url" alt="@(img.Caption ?? "Gallery photo")" loading="lazy" @onclick="() => open = img" />
+        }
+    </div>
+</section>
+
+@if (open is not null)
+{
+    <div class="lightbox" @onclick="() => open = null" role="dialog" aria-label="Photo">
+        <img src="@open.Url" alt="@(open.Caption ?? "")" />
+    </div>
+}
+
+@code {
+    private List<GalleryImage> images = [];
+    private string? category;
+    private GalleryImage? open;
+
+    protected override async Task OnInitializedAsync() => images = await Run.Do((CmsService s) => s.ListGalleryAsync(true));
+}

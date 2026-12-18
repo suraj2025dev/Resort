@@ -1,0 +1,116 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Nav
+
+<div class="admin-shell @(collapsed ? "collapsed" : "")">
+    <aside class="admin-sidebar" aria-label="Admin menu">
+        <a href="admin" class="admin-logo"><img src="images/site/logo.png" alt="God Valley Resort" /></a>
+        <nav>
+            <NavLink class="side-link" href="admin" Match="NavLinkMatch.All"><i class="bi bi-house"></i><span>Home</span></NavLink>
+            <NavLink class="side-link" href="admin/billing"><i class="bi bi-receipt"></i><span>Billing</span></NavLink>
+
+            <SideGroup Title="Reservation" Icon="bi-people" Prefixes="@(["admin/bookings", "admin/table-reservations", "admin/package-reservation"])">
+                <NavLink class="side-sub" href="admin/bookings/new">Hotel Reservation</NavLink>
+                <NavLink class="side-sub" href="admin/table-reservations/new">Restaurant Reservation</NavLink>
+                <NavLink class="side-sub" href="admin/package-reservation">Package Reservation</NavLink>
+                <NavLink class="side-sub" href="admin/bookings" Match="NavLinkMatch.All">Booking List</NavLink>
+                <NavLink class="side-sub" href="admin/table-reservations" Match="NavLinkMatch.All">Restaurant Reservation List</NavLink>
+            </SideGroup>
+
+            <SideGroup Title="Restaurant" Icon="bi-cup-hot" Prefixes="@(["admin/restaurant", "admin/room-service"])">
+                <NavLink class="side-sub" href="admin/restaurant/order">New Order</NavLink>
+                <NavLink class="side-sub" href="admin/restaurant/current">Current Orders</NavLink>
+                <NavLink class="side-sub" href="admin/restaurant/orders" Match="NavLinkMatch.All">Order List</NavLink>
+                <NavLink class="side-sub" href="admin/room-service/new">Room Service Order</NavLink>
+                <NavLink class="side-sub" href="admin/room-service" Match="NavLinkMatch.All">Room Service Order List</NavLink>
+            </SideGroup>
+
+            <NavLink class="side-link" href="admin/rooms"><i class="bi bi-door-closed"></i><span>Rooms</span></NavLink>
+
+            <SideGroup Title="Staffs" Icon="bi-person-badge" Prefixes="@(["admin/staff"])">
+                <NavLink class="side-sub" href="admin/staff" Match="NavLinkMatch.All">Staff List</NavLink>
+                <AuthorizeView Roles="@Roles.Admin" Context="staffAuth"><NavLink class="side-sub" href="admin/staff/new">Create Staff</NavLink></AuthorizeView>
+            </SideGroup>
+
+            <NavLink class="side-link" href="admin/inventory"><i class="bi bi-box-seam"></i><span>Inventory</span></NavLink>
+            <NavLink class="side-link" href="admin/calendar"><i class="bi bi-calendar3"></i><span>Calendar</span></NavLink>
+            <NavLink class="side-link" href="admin/tasks"><i class="bi bi-clipboard-check"></i><span>Task</span></NavLink>
+
+            <AuthorizeView Roles="@Roles.Admin">
+                <SideGroup Title="Settings" Icon="bi-gear" Prefixes="@(["admin/settings"])">
+                    <NavLink class="side-sub" href="admin/settings/resort">Resort / Package</NavLink>
+                    <NavLink class="side-sub" href="admin/settings/restaurant">Restaurant</NavLink>
+                    <NavLink class="side-sub" href="admin/settings/employees">Employees</NavLink>
+                    <NavLink class="side-sub" href="admin/settings/general">General</NavLink>
+                </SideGroup>
+
+                <SideGroup Title="Website CMS" Icon="bi-globe2" Prefixes="@(["admin/cms"])">
+                    <NavLink class="side-sub" href="admin/cms" Match="NavLinkMatch.All">Pages</NavLink>
+                    <NavLink class="side-sub" href="admin/cms/gallery">Gallery &amp; Reviews</NavLink>
+                    <NavLink class="side-sub" href="admin/cms/newsletter">Newsletter</NavLink>
+                    <NavLink class="side-sub" href="admin/cms/inquiries">Inquiries</NavLink>
+                </SideGroup>
+
+                <SideGroup Title="Finance" Icon="bi-cash-coin" Prefixes="@(["admin/finance", "admin/invoices"])">
+                    <NavLink class="side-sub" href="admin/finance" Match="NavLinkMatch.All">Revenue</NavLink>
+                    <NavLink class="side-sub" href="admin/invoices">Invoices</NavLink>
+                    <NavLink class="side-sub" href="admin/customers">Customers</NavLink>
+                </SideGroup>
+            </AuthorizeView>
+        </nav>
+    </aside>
+
+    <div class="admin-main">
+        <header class="admin-topbar">
+            <button class="icon-btn" aria-label="Toggle menu" @onclick="() => collapsed = !collapsed"><i class="bi bi-list"></i></button>
+            <div class="ms-auto d-flex align-items-center gap-3">
+                <a href="/" target="_blank" class="icon-btn" title="Open website"><i class="bi bi-globe"></i></a>
+                <AuthorizeView>
+                    <div class="admin-user" @onclick="() => userMenu = !userMenu">
+                        <div class="text-end lh-sm">
+                            <div class="script-title fs-5">@(context.User.FindFirst("full_name")?.Value ?? context.User.Identity?.Name)</div>
+                            <small class="text-muted-2">@(context.User.IsInRole(Roles.Admin) ? "Admin" : "Staff")</small>
+                        </div>
+                        <div class="avatar">@Fmt.Initials(context.User.FindFirst("full_name")?.Value ?? context.User.Identity?.Name)</div>
+                        @if (userMenu)
+                        {
+                            <div class="user-menu" @onclick:stopPropagation="true">
+                                <a href="admin/profile" @onclick="() => userMenu = false"><i class="bi bi-person"></i> Profile</a>
+                                <form action="Account/Logout" method="post">
+                                    <AntiforgeryToken />
+                                    <input type="hidden" name="ReturnUrl" value="Account/Login" />
+                                    <button type="submit"><i class="bi bi-box-arrow-right"></i> Logout</button>
+                                </form>
+                            </div>
+                        }
+                    </div>
+                </AuthorizeView>
+            </div>
+        </header>
+        <div class="admin-content">
+            @Body
+        </div>
+        <div class="admin-skyline" aria-hidden="true"></div>
+    </div>
+</div>
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unexpected error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>
+
+@code {
+    private bool collapsed;
+    private bool userMenu;
+
+    protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        userMenu = false;
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
+}

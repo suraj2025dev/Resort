@@ -1,0 +1,16 @@
+<div class="stepper @Class">
+    <button type="button" class="stepper-btn" aria-label="Decrease" disabled="@(Value <= Min)" @onclick="() => Set(Value - 1)">-</button>
+    <span class="stepper-value">@(Label is null ? "" : Label + " ")@Value</span>
+    <button type="button" class="stepper-btn" aria-label="Increase" disabled="@(Value >= Max)" @onclick="() => Set(Value + 1)">+</button>
+</div>
+
+@code {
+    [Parameter] public int Value { get; set; }
+    [Parameter] public EventCallback<int> ValueChanged { get; set; }
+    [Parameter] public int Min { get; set; }
+    [Parameter] public int Max { get; set; } = 20;
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    private Task Set(int v) => ValueChanged.InvokeAsync(Math.Clamp(v, Min, Max));
+}

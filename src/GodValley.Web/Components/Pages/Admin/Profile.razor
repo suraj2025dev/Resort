@@ -1,0 +1,73 @@
+@page "/admin/profile"
+@using GodValley.Application.Features.Staff
+@using GodValley.Domain.Staff
+
+<PageTitle>Profile | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">My Profile</h1>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<div class="row g-3">
+    <div class="col-lg-5">
+        <div class="panel text-center">
+            @if (staff?.Photo is not null) { <img src="@staff.Photo" alt="" style="width:120px;height:120px;border-radius:50%;object-fit:cover" /> }
+            else { <div class="avatar mx-auto" style="width:120px;height:120px;font-size:2.4rem">@Fmt.Initials(profile?.FullName)</div> }
+            <h2 class="h5 mt-3 mb-0">@profile?.FullName</h2>
+            <div class="text-muted-2">@(staff?.Designation?.Title ?? (isAdmin ? "Administrator" : "Staff"))</div>
+            <dl class="kv text-start mt-3">
+                <dt>Username</dt><dd>@profile?.UserName</dd>
+                <dt>Email</dt><dd>@profile?.Email</dd>
+                <dt>Phone</dt><dd>@(profile?.Phone ?? "-")</dd>
+                @if (staff is not null)
+                {
+                    <dt>Staff code</dt><dd>@staff.Code</dd>
+                    <dt>Department</dt><dd>@(staff.Department?.Title ?? "-")</dd>
+                    <dt>Branch</dt><dd>@(staff.Branch?.Title ?? "-")</dd>
+                    <dt>Joined</dt><dd>@Fmt.Date(staff.JoinDate)</dd>
+                }
+            </dl>
+        </div>
+    </div>
+    <div class="col-lg-7">
+        <div class="panel">
+            <h2 class="h6 mb-3">Change password</h2>
+            <div class="mb-2"><label class="form-label" for="pf-cur">Current password</label><input id="pf-cur" type="password" class="form-control" @bind="current" autocomplete="current-password" /></div>
+            <div class="mb-2"><label class="form-label" for="pf-new">New password</label><input id="pf-new" type="password" class="form-control" @bind="next" autocomplete="new-password" /></div>
+            <div class="mb-3"><label class="form-label" for="pf-conf">Confirm new password</label><input id="pf-conf" type="password" class="form-control" @bind="confirm" autocomplete="new-password" /></div>
+            <button class="btn btn-accent" disabled="@Busy" @onclick="ChangePassword">Update password</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+    private UserProfileDto? profile;
+    private StaffMember? staff;
+    private bool isAdmin;
+    private string? userId;
+    private string? current, next, confirm;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        userId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        isAdmin = user.IsInRole(Roles.Admin);
+        if (userId is null) return;
+        var id = userId;
+        profile = await Run.Do((IIdentityService s) => s.GetProfileAsync(id));
+        staff = await Run.Do((StaffService s) => s.GetByUserIdAsync(id));
+    }
+
+    private async Task ChangePassword()
+    {
+        if (string.IsNullOrEmpty(current) || string.IsNullOrEmpty(next)) { ErrorMessage = "Enter your current and new password."; return; }
+        if (next != confirm) { ErrorMessage = "The new passwords don't match."; return; }
+        IdentityResultDto? r = null;
+        var (id, cur, nw) = (userId!, current, next);
+        if (await Attempt(async () => r = await Run.Do((IIdentityService s) => s.ChangePasswordAsync(id, cur, nw))))
+        {
+            if (r is { Succeeded: false }) { ErrorMessage = string.Join(" ", r.Errors); return; }
+            SuccessMessage = "Password updated.";
+            current = next = confirm = null;
+        }
+    }
+}

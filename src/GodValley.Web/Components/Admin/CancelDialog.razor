@@ -1,0 +1,53 @@
+@inject ServiceRunner Run
+
+<Modal Show="Show" ShowChanged="ShowChanged" Title="@Title" Size="sm">
+    <p class="small text-muted-2">@Description</p>
+    @if (!string.IsNullOrEmpty(Subject)) { <p class="fw-bold text-center">@Subject</p> }
+    <label class="form-label" for="cancel-reason">Reason <span class="text-danger">*</span></label>
+    <select id="cancel-reason" class="form-select mb-2" @bind="reason">
+        <option value="">Select a reason</option>
+        @foreach (var r in reasons) { <option value="@r.Reason">@r.Reason</option> }
+        <option value="Other">Other</option>
+    </select>
+    <label class="form-label" for="cancel-remarks">Remarks</label>
+    <textarea id="cancel-remarks" class="form-control" rows="3" @bind="remarks"></textarea>
+    @if (error is not null) { <div class="text-danger small mt-2">@error</div> }
+    <div class="d-flex gap-2 justify-content-end mt-3">
+        <button class="btn btn-danger" @onclick="Confirm">CANCEL ORDER</button>
+        <button class="btn btn-ghost" @onclick="() => ShowChanged.InvokeAsync(false)">CLOSE</button>
+    </div>
+</Modal>
+
+@code {
+    [Parameter] public bool Show { get; set; }
+    [Parameter] public EventCallback<bool> ShowChanged { get; set; }
+    [Parameter] public string Title { get; set; } = "Cancel";
+    [Parameter] public string Description { get; set; } = "Cancelling means this amount will not affect the account balance. Please select why you are cancelling.";
+    [Parameter] public string? Subject { get; set; }
+    [Parameter] public CancellationScope Scope { get; set; }
+    [Parameter] public EventCallback<(string Reason, string? Remarks)> OnConfirm { get; set; }
+
+    private List<CancellationReason> reasons = [];
+    private string? reason;
+    private string? remarks;
+    private string? error;
+    private bool loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Show && !loaded)
+        {
+            reasons = await Run.Do((SettingsService s) => s.ListCancellationReasonsAsync(Scope));
+            loaded = true;
+        }
+        if (!Show) { reason = null; remarks = null; error = null; }
+    }
+
+    private async Task Confirm()
+    {
+        if (string.IsNullOrWhiteSpace(reason)) { error = "Please select a reason."; return; }
+        var r = reason == "Other" && !string.IsNullOrWhiteSpace(remarks) ? remarks! : reason;
+        await ShowChanged.InvokeAsync(false);
+        await OnConfirm.InvokeAsync((r, remarks));
+    }
+}

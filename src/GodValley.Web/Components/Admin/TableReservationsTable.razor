@@ -1,0 +1,69 @@
+@inject ServiceRunner Run
+
+<div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead>
+            <tr><th>R. ID</th><th>Date</th><th>Time</th><th>Guest Name</th><th>Guest</th><th>Contact</th><th>Table No.</th><th>Special Request</th><th>Status</th><th class="text-end">Actions</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var r in Items)
+            {
+                var item = r;
+                <tr>
+                    <td>@item.Code</td>
+                    <td class="text-nowrap">@Fmt.Date(item.Date)</td>
+                    <td>@Fmt.Time(item.Time)</td>
+                    <td>@item.GuestName</td>
+                    <td>@item.Guests</td>
+                    <td>@item.Phone</td>
+                    <td>@item.TableTitle</td>
+                    <td class="position-relative">
+                        <button class="link-btn" @onclick="() => noteFor = noteFor == item.Id ? null : item.Id">View Note</button>
+                        @if (noteFor == item.Id) { <div class="popover-box" style="top:100%;right:0" @onclick="() => noteFor = null">@(item.SpecialRequest ?? "None")</div> }
+                    </td>
+                    <td><StatusBadge Text="@Fmt.Words(item.Status)" /></td>
+                    <td class="text-end text-nowrap">
+                        @if (item.Status == TableReservationStatus.Pending)
+                        {
+                            <button class="action-btn" title="Confirm" @onclick="() => Act(s => s.ConfirmAsync(item.Id))"><i class="bi bi-check2-circle"></i></button>
+                        }
+                        @if (item.Status is TableReservationStatus.Pending or TableReservationStatus.Confirmed)
+                        {
+                            <button class="action-btn" title="Guest arrived" @onclick="() => Act(s => s.MarkArrivedAsync(item.Id))"><i class="bi bi-person-check"></i></button>
+                            <button class="action-btn" title="No show" @onclick="() => Act(s => s.MarkNoShowAsync(item.Id))"><i class="bi bi-person-x"></i></button>
+                            <button class="action-btn danger" title="Cancel" @onclick="() => cancelTarget = item"><i class="bi bi-x-circle"></i></button>
+                        }
+                    </td>
+                </tr>
+            }
+            @if (Items.Count == 0) { <tr><td colspan="10" class="text-center text-muted-2 py-4">No reservations found.</td></tr> }
+        </tbody>
+    </table>
+</div>
+@if (error is not null) { <div class="alert alert-danger py-2">@error</div> }
+
+<CancelDialog Show="cancelTarget is not null" ShowChanged="v => { if (!v) cancelTarget = null; }" Title="Cancel Table Reservation"
+              Subject="@cancelTarget?.TableTitle" Scope="CancellationScope.TableReservation" OnConfirm="Cancel" />
+
+@code {
+    [Parameter] public IReadOnlyList<TableReservationRowDto> Items { get; set; } = [];
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private Guid? noteFor;
+    private TableReservationRowDto? cancelTarget;
+    private string? error;
+
+    private async Task Act(Func<TableReservationService, Task> action)
+    {
+        error = null;
+        try { await Run.Do(action); await OnChanged.InvokeAsync(); }
+        catch (DomainException ex) { error = ex.Message; }
+    }
+
+    private async Task Cancel((string Reason, string? Remarks) r)
+    {
+        var item = cancelTarget!;
+        cancelTarget = null;
+        await Act(s => s.CancelAsync(item.Id, r.Reason));
+    }
+}

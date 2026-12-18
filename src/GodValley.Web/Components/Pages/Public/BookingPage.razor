@@ -1,0 +1,362 @@
+@page "/booking"
+@using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Packages
+@using GodValley.Domain.Bookings
+@using GodValley.Domain.Packages
+@inject AuthenticationStateProvider Auth
+@inject RecentBookings Recent
+
+<PageTitle>Reservation &amp; Booking | God Valley Resort</PageTitle>
+
+<section class="container py-4">
+    <h1 class="text-center fw-bold h2 mb-3">@(step == 3 ? "FINALIZE YOUR BOOKING" : "RESERVATION & BOOKING")</h1>
+    <div class="step-pills">
+        <span class="@(step == 1 ? "on" : "")">1. Rooms</span>
+        <span class="@(step == 2 ? "on" : "")">2. Other services</span>
+        <span class="@(step == 3 ? "on" : "")">3. Your details</span>
+    </div>
+
+    @if (step == 1)
+    {
+        <div class="booking-widget mb-4">
+            <div class="row g-3 align-items-end">
+                <div class="col-6 col-md"><label for="b-in">Check In</label><input id="b-in" type="date" class="form-control" value="@checkIn.ToString("yyyy-MM-dd")" min="@Clock.Today.ToString("yyyy-MM-dd")" @onchange="e => SetDate(e, true)" /></div>
+                <div class="col-6 col-md"><label for="b-out">Check Out</label><input id="b-out" type="date" class="form-control" value="@checkOut.ToString("yyyy-MM-dd")" min="@checkIn.AddDays(1).ToString("yyyy-MM-dd")" @onchange="e => SetDate(e, false)" /></div>
+                <div class="col-auto"><label class="d-block">Guests</label><Stepper @bind-Value="adults" Label="Adults" Min="1" Max="40" /></div>
+                <div class="col-auto"><label class="d-block">&nbsp;</label><Stepper @bind-Value="children" Label="Child" Min="0" Max="40" /></div>
+                <div class="col-12 col-md-auto"><button class="btn btn-dark w-100" @onclick="Search" disabled="@Busy">CHECK AVAILABILITY</button></div>
+            </div>
+        </div>
+    }
+
+    <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+
+    <div class="row g-4">
+        <div class="col-lg-8">
+            @if (step == 1)
+            {
+                @if (!searched)
+                {
+                    <p class="text-center text-muted py-5">Loading available rooms…</p>
+                }
+                else if (availability.Count == 0)
+                {
+                    <p class="text-center text-muted py-5">No rooms are set up yet.</p>
+                }
+                else
+                {
+                    <div class="mb-3 d-flex flex-wrap gap-3 align-items-center bg-light p-3 rounded">
+                        <label for="b-pkg" class="fw-bold">Include a package</label>
+                        <select id="b-pkg" class="form-select w-auto" value="@packageId" @onchange="SetPackage">
+                            <option value="">No package</option>
+                            @foreach (var p in packages) { <option value="@p.Id">@p.Title (@Fmt.Npr(p.RatePerPerson) per person)</option> }
+                        </select>
+                    </div>
+                    @foreach (var a in availability)
+                    {
+                        var item = a;
+                        var line = lines.FirstOrDefault(l => l.RoomId == item.Room.Id);
+                        <div class="avail-card mb-3">
+                            <div class="row g-2 p-2">
+                                <div class="col-md-4"><img src="@item.Room.CoverImage" alt="@item.Room.Name" loading="lazy" /></div>
+                                <div class="col-md-8">
+                                    <div class="avail-body h-100 d-flex flex-column">
+                                        <div class="d-flex justify-content-between gap-2">
+                                            <h2 class="h5 fw-bold mb-1">@item.Room.Name</h2>
+                                            <div class="text-end"><div class="fw-bold fs-5">@Fmt.Npr(item.Room.RatePerNight)</div><div class="small">per night</div></div>
+                                        </div>
+                                        <div class="small">Room capacity: @item.Room.MaxAdults Adult &amp; @item.Room.MaxChildren Child</div>
+                                        <div class="small mb-2">Room rate: before service charge and VAT</div>
+                                        <div class="small text-muted flex-grow-1">@item.Room.Tagline</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="avail-foot">
+                                <a href="contact" class="text-success fw-bold">SEND US YOUR ENQUIRY</a>
+                                @if (item.Room.IsFeatured) { <span class="offer-tag">OFFER</span> }
+                                <span>@(item.FreeRooms == 0 ? "Fully booked" : $"{item.FreeRooms} Rooms Available")</span>
+                                @if (line is null)
+                                {
+                                    <button class="btn btn-sm btn-gv" disabled="@(item.FreeRooms == 0)" @onclick="() => AddRoom(item)">ADD ROOM</button>
+                                }
+                                else
+                                {
+                                    <Stepper Value="line.Quantity" ValueChanged="v => SetQuantity(line, v)" Min="0" Max="item.FreeRooms" />
+                                }
+                            </div>
+                            @if (line is not null)
+                            {
+                                <div class="avail-foot border-top">
+                                    <span class="fw-bold text-success">Guests for these @line.Quantity room(s)</span>
+                                    <span class="d-flex gap-2 align-items-center">
+                                        Adults <select class="form-select form-select-sm w-auto" value="@line.Adults" @onchange="e => SetGuests(line, e, true)">
+                                            @for (var n = 1; n <= item.Room.MaxAdults * line.Quantity; n++) { <option value="@n">@n</option> }
+                                        </select>
+                                        Child <select class="form-select form-select-sm w-auto" value="@line.Children" @onchange="e => SetGuests(line, e, false)">
+                                            @for (var n = 0; n <= item.Room.MaxGuests * line.Quantity - line.Adults; n++) { <option value="@n">@n</option> }
+                                        </select>
+                                    </span>
+                                </div>
+                            }
+                        </div>
+                    }
+                }
+            }
+            else if (step == 2)
+            {
+                <h2 class="h5 fw-bold">Add other services to your stay</h2>
+                @foreach (var s in services)
+                {
+                    var svc = s;
+                    var selected = chosenServices.FirstOrDefault(c => c.ServiceId == svc.Id);
+                    <div class="d-flex gap-3 bg-light p-3 mb-3 rounded align-items-center flex-wrap flex-md-nowrap">
+                        <img src="@(svc.Image ?? "images/services/spa.jpg")" alt="@svc.Title" style="width:150px;height:110px;object-fit:cover" class="rounded" loading="lazy" />
+                        <div class="flex-grow-1">
+                            <h3 class="h6 fw-bold mb-1">@svc.Title.ToUpperInvariant() @if (svc.IsBestseller) { <span class="badge text-bg-warning ms-1">Bestseller</span> }</h3>
+                            <p class="small mb-1">@svc.Description</p>
+                            <div class="small fw-bold">@Fmt.Npr(svc.Rate) @svc.UnitLabel</div>
+                        </div>
+                        <div class="text-nowrap">
+                            @if (selected is null)
+                            {
+                                <button class="btn btn-sm btn-gv" @onclick="() => AddService(svc)">ADD</button>
+                            }
+                            else
+                            {
+                                <div class="small mb-1 text-center">@(svc.PricingUnit switch { ServicePricingUnit.PerVehicle => "Vehicles", ServicePricingUnit.PerBooking => "Times", _ => "Guests" })</div>
+                                <Stepper Value="selected.Quantity" ValueChanged="v => SetServiceQty(selected, v)" Min="0" Max="40" />
+                            }
+                        </div>
+                    </div>
+                }
+                @if (services.Count == 0) { <p class="text-muted">No extra services are offered right now.</p> }
+            }
+            else
+            {
+                <EditForm Model="guest" OnValidSubmit="Checkout" FormName="booking-guest">
+                    <DataAnnotationsValidator />
+                    <div class="bg-light p-4 rounded">
+                        <div class="row g-3">
+                            <div class="col-12"><label class="form-label" for="g-name">Full Name <span class="text-danger">*</span></label><InputText id="g-name" class="form-control" @bind-Value="guest.FullName" /><ValidationMessage For="() => guest.FullName" /></div>
+                            <div class="col-md-6"><label class="form-label" for="g-email">Email <span class="text-danger">*</span></label><InputText id="g-email" class="form-control" @bind-Value="guest.Email" /><ValidationMessage For="() => guest.Email" /></div>
+                            <div class="col-md-6"><label class="form-label" for="g-phone">Contact No. <span class="text-danger">*</span></label><InputText id="g-phone" class="form-control" @bind-Value="guest.Phone" /><ValidationMessage For="() => guest.Phone" /></div>
+                            <div class="col-md-6"><label class="form-label" for="g-address">Address</label><InputText id="g-address" class="form-control" @bind-Value="guest.Address" /></div>
+                            <div class="col-md-6"><label class="form-label" for="g-country">Country</label><InputText id="g-country" class="form-control" @bind-Value="guest.Country" /></div>
+                            <div class="col-md-6"><label class="form-label" for="g-city">City</label><InputText id="g-city" class="form-control" @bind-Value="guest.City" /></div>
+                            <div class="col-md-6"><label class="form-label" for="g-zip">ZIP Code</label><InputText id="g-zip" class="form-control" @bind-Value="guest.ZipCode" /></div>
+                            <div class="col-12"><label class="form-label" for="g-req">Special Requests</label><InputTextArea id="g-req" class="form-control" rows="4" @bind-Value="specialRequest" /></div>
+                        </div>
+                        <h2 class="h6 mt-4">Select Payment Method</h2>
+                        <div class="pay-box row g-0">
+                            <div class="col-md-4 pay-option selected">
+                                <h3 class="h6 fw-bold text-center">At Check-In</h3>
+                                <p class="small mb-0 text-center">You don't need to prepay for your stay. Your booking confirmation will be emailed to you; show it at check-in and pay at the resort.</p>
+                            </div>
+                            <div class="col-md-4 pay-option disabled border-start">
+                                <h3 class="h6 fw-bold text-center">Bank Card</h3>
+                                <p class="small mb-0 text-center">Online card payment is coming soon.</p>
+                            </div>
+                            <div class="col-md-4 pay-option disabled border-start">
+                                <h3 class="h6 fw-bold text-center">eSewa / Khalti</h3>
+                                <p class="small mb-0 text-center">Digital wallet payment is coming soon.</p>
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center mt-3 flex-wrap gap-2">
+                            <label class="small"><InputCheckbox @bind-Value="agreed" class="form-check-input me-1" /> I agree to the online booking rules, processing of personal data and the privacy policy</label>
+                            <button type="submit" class="btn btn-gv btn-lg px-5" disabled="@(Busy || !agreed)">@(Busy ? "BOOKING…" : "CHECKOUT")</button>
+                        </div>
+                        <p class="small text-muted mt-2 mb-0">Booking confirmation will be sent to your email address.</p>
+                    </div>
+                </EditForm>
+            }
+        </div>
+
+        <div class="col-lg-4">
+            <div class="summary-box pb-3">
+                <div class="head">BOOKING SUMMARY</div>
+                <div class="line"><span>Dates:</span><span>@Fmt.Date(checkIn) to @Fmt.Date(checkOut)</span></div>
+                <div class="line"><span>Nights:</span><span>@(checkOut.DayNumber - checkIn.DayNumber)</span></div>
+                <div class="line"><span>No. of guests:</span><span>@quote?.Adults Adults, @quote?.Children Children</span></div>
+                @if (quote is not null)
+                {
+                    @foreach (var l in quote.Lines)
+                    {
+                        <div class="line"><span><strong>@l.Description</strong><br /><small>@l.Detail</small></span><span class="text-nowrap">@Fmt.Npr(l.Amount)</span></div>
+                    }
+                    @if (quote.Lines.Count > 0)
+                    {
+                        <div class="line"><span>Service charge</span><span>@Fmt.Npr(quote.Price.ServiceCharge)</span></div>
+                        <div class="line"><span>VAT</span><span>@Fmt.Npr(quote.Price.Vat)</span></div>
+                        <div class="line total"><span>TOTAL:</span><span>@Fmt.Npr(quote.Price.GrandTotal)</span></div>
+                    }
+                    @foreach (var p in quote.Problems) { <div class="line text-danger small">@p</div> }
+                }
+                @if (lines.Count == 0) { <div class="line text-muted">Add a room to start your booking.</div> }
+                <div class="px-3 mt-2 d-flex gap-2">
+                    @if (step > 1) { <button class="btn btn-outline-secondary" @onclick="() => step--">Back</button> }
+                    @if (step < 3) { <button class="btn btn-gv flex-fill" disabled="@(quote is null || !quote.IsBookable)" @onclick="Next">PROCEED</button> }
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "checkIn")] public string? QCheckIn { get; set; }
+    [SupplyParameterFromQuery(Name = "checkOut")] public string? QCheckOut { get; set; }
+    [SupplyParameterFromQuery(Name = "adults")] public int? QAdults { get; set; }
+    [SupplyParameterFromQuery(Name = "children")] public int? QChildren { get; set; }
+    [SupplyParameterFromQuery(Name = "room")] public Guid? QRoom { get; set; }
+    [SupplyParameterFromQuery(Name = "package")] public Guid? QPackage { get; set; }
+
+    private int step = 1;
+    private DateOnly checkIn;
+    private DateOnly checkOut;
+    private int adults = 2;
+    private int children;
+    private bool searched;
+    private IReadOnlyList<RoomAvailabilityDto> availability = [];
+    private List<Package> packages = [];
+    private List<AdditionalService> services = [];
+    private readonly List<BookingRoomRequest> lines = [];
+    private readonly List<BookingServiceRequest> chosenServices = [];
+    private Guid? packageId;
+    private BookingQuoteDto? quote;
+    private GuestInput guest = new();
+    private string? specialRequest;
+    private bool agreed;
+    private string? userId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        checkIn = DateOnly.TryParse(QCheckIn, out var ci) && ci >= Clock.Today ? ci : Clock.Today.AddDays(1);
+        checkOut = DateOnly.TryParse(QCheckOut, out var co) && co > checkIn ? co : checkIn.AddDays(1);
+        adults = Math.Clamp(QAdults ?? 2, 1, 40);
+        children = Math.Clamp(QChildren ?? 0, 0, 40);
+        packageId = QPackage;
+        packages = await Run.Do((PackageService s) => s.ListAsync(activeOnly: true));
+        services = await Run.Do((PackageService s) => s.ListServicesAsync(activeOnly: true));
+        await Search();
+        if (QRoom is { } roomId && availability.FirstOrDefault(a => a.Room.Id == roomId) is { FreeRooms: > 0 } pre) await AddRoom(pre);
+
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        if (user.Identity?.IsAuthenticated == true)
+        {
+            userId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (userId is not null && await Run.Do((IIdentityService s) => s.GetProfileAsync(userId)) is { } p)
+                guest = new GuestInput { FullName = p.FullName, Email = p.Email, Phone = p.Phone ?? "", Address = p.Address, Country = p.Country ?? "Nepal", City = p.City, ZipCode = p.ZipCode };
+        }
+    }
+
+    private void SetDate(ChangeEventArgs e, bool isCheckIn)
+    {
+        if (!DateOnly.TryParse(e.Value?.ToString(), out var d)) return;
+        if (isCheckIn) { checkIn = d; if (checkOut <= checkIn) checkOut = checkIn.AddDays(1); }
+        else checkOut = d;
+    }
+
+    private async Task Search()
+    {
+        await Attempt(async () =>
+        {
+            availability = await Run.Do((AvailabilityService s) => s.SearchAsync(checkIn, checkOut, adults, children));
+            // Drop selections that no longer fit what is free for the new dates.
+            foreach (var l in lines.ToList())
+            {
+                var free = availability.FirstOrDefault(a => a.Room.Id == l.RoomId)?.FreeRooms ?? 0;
+                if (free == 0) lines.Remove(l); else l.Quantity = Math.Min(l.Quantity, free);
+            }
+            searched = true;
+            await Requote();
+        });
+    }
+
+    private async Task AddRoom(RoomAvailabilityDto a)
+    {
+        var assignedAdults = lines.Sum(l => l.Adults);
+        var assignedChildren = lines.Sum(l => l.Children);
+        var lineAdults = Math.Clamp(adults - assignedAdults, 1, a.Room.MaxAdults);
+        var lineChildren = Math.Clamp(children - assignedChildren, 0, a.Room.MaxGuests - lineAdults);
+        lines.Add(new BookingRoomRequest { RoomId = a.Room.Id, Quantity = 1, Adults = lineAdults, Children = lineChildren });
+        await Requote();
+    }
+
+    private async Task SetQuantity(BookingRoomRequest line, int qty)
+    {
+        if (qty <= 0) lines.Remove(line);
+        else
+        {
+            line.Quantity = qty;
+            var room = availability.First(a => a.Room.Id == line.RoomId).Room;
+            line.Adults = Math.Min(line.Adults, room.MaxAdults * qty);
+            line.Children = Math.Min(line.Children, room.MaxGuests * qty - line.Adults);
+        }
+        await Requote();
+    }
+
+    private async Task SetGuests(BookingRoomRequest line, ChangeEventArgs e, bool isAdults)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var n)) return;
+        if (isAdults) line.Adults = n; else line.Children = n;
+        var room = availability.First(a => a.Room.Id == line.RoomId).Room;
+        line.Children = Math.Min(line.Children, room.MaxGuests * line.Quantity - line.Adults);
+        await Requote();
+    }
+
+    private async Task SetPackage(ChangeEventArgs e)
+    {
+        packageId = Guid.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        await Requote();
+    }
+
+    private async Task AddService(AdditionalService s)
+    {
+        var qty = s.PricingUnit switch
+        {
+            ServicePricingUnit.PerGuest or ServicePricingUnit.PerGuestPerNight => Math.Max(1, lines.Sum(l => l.Adults + l.Children)),
+            _ => 1,
+        };
+        chosenServices.Add(new BookingServiceRequest { ServiceId = s.Id, Quantity = qty });
+        await Requote();
+    }
+
+    private async Task SetServiceQty(BookingServiceRequest s, int qty)
+    {
+        if (qty <= 0) chosenServices.Remove(s); else s.Quantity = qty;
+        await Requote();
+    }
+
+    private PlaceBookingCommand BuildCommand() => new()
+    {
+        Source = BookingSource.Online,
+        CustomerUserId = userId,
+        Guest = guest,
+        CheckIn = checkIn,
+        CheckOut = checkOut,
+        Rooms = lines.Where(l => l.Quantity > 0).ToList(),
+        PackageId = packageId,
+        Services = chosenServices.ToList(),
+        SpecialRequest = specialRequest,
+    };
+
+    private async Task Requote()
+    {
+        quote = lines.Count == 0 ? null : await Run.Do((BookingService s) => s.QuoteAsync(BuildCommand()));
+    }
+
+    private async Task Next()
+    {
+        await Requote();
+        if (quote is { IsBookable: true }) step++;
+    }
+
+    private async Task Checkout()
+    {
+        string? code = null;
+        if (await Attempt(async () => code = (await Run.Do((BookingService s) => s.PlaceAsync(BuildCommand()))).Code))
+        {
+            Recent.Add(code!);
+            Nav.NavigateTo($"booking/confirmation/{code}");
+        }
+    }
+}

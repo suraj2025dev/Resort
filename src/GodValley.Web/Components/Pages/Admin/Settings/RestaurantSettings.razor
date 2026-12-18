@@ -1,0 +1,176 @@
+@page "/admin/settings/restaurant"
+@using GodValley.Application.Features.Restaurant
+@using GodValley.Domain.Restaurant
+
+<PageTitle>Restaurant Settings | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Restaurant Settings</h1>
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <button class="cat-pill @(view == 0 ? "active" : "")" @onclick="() => view = 0">FOOD MENU</button>
+    <button class="cat-pill @(view == 1 ? "active" : "")" @onclick="() => view = 1">FOOD CATEGORIES</button>
+    <button class="cat-pill @(view == 2 ? "active" : "")" @onclick="() => view = 2">TABLES</button>
+</div>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<div class="panel">
+    @if (view == 0)
+    {
+        <div class="d-flex gap-2 mb-3">
+            <select class="form-select" style="max-width:240px" @bind="categoryFilter" aria-label="Category">
+                <option value="">All categories</option>
+                @foreach (var c in categories) { <option value="@c.Id">@c.Title</option> }
+            </select>
+            <input class="form-control" style="max-width:240px" placeholder="Search" @bind="search" @bind:event="oninput" aria-label="Search" />
+            <button class="btn btn-accent ms-auto" @onclick="() => dish = new DishInput { CategoryId = categories.FirstOrDefault()?.Id ?? Guid.Empty }"><i class="bi bi-plus-lg"></i> New food</button>
+        </div>
+        <table class="table table-hover align-middle">
+            <thead><tr><th></th><th>Food</th><th>Category</th><th>Rate</th><th>Available</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var d in dishes.Where(d => (categoryFilter == "" || d.CategoryId.ToString() == categoryFilter) && (string.IsNullOrWhiteSpace(search) || d.Title.Contains(search, StringComparison.OrdinalIgnoreCase))))
+                {
+                    var ds = d;
+                    <tr>
+                        <td>@if (ds.Image is not null) { <img src="@ds.Image" alt="" style="width:56px;height:40px;object-fit:cover;border-radius:6px" /> }</td>
+                        <td>@ds.Title @if (ds.IsChefSpecial) { <span class="badge-soft">Chef special</span> }</td>
+                        <td>@ds.Category</td><td>@Fmt.Npr(ds.Rate)</td><td>@(ds.IsAvailable ? "Yes" : "No")</td>
+                        <td class="text-end text-nowrap">
+                            <button class="action-btn" title="Edit" @onclick="() => dish = ToInput(ds)"><i class="bi bi-pencil-square"></i></button>
+                            <button class="action-btn danger" title="Delete" @onclick='() => Confirm($"Delete {ds.Title}?", () => Run.Do((MenuService s) => s.DeleteDishAsync(ds.Id)))'><i class="bi bi-trash"></i></button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+    else if (view == 1)
+    {
+        <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => simple = new SimpleForm { Kind = 1 }"><i class="bi bi-plus-lg"></i> New category</button></div>
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Short code</th><th>Title</th><th>Order</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var c in categories)
+                {
+                    var cat = c;
+                    <tr><td>@cat.ShortCode</td><td>@cat.Title</td><td>@cat.DisplayOrder</td>
+                        <td class="text-end text-nowrap">
+                            <button class="action-btn" title="Edit" @onclick="() => simple = new SimpleForm { Kind = 1, Id = cat.Id, Title = cat.Title, Code = cat.ShortCode, Number = cat.DisplayOrder }"><i class="bi bi-pencil-square"></i></button>
+                            <button class="action-btn danger" title="Delete" @onclick='() => Confirm($"Delete category {cat.Title}?", () => Run.Do((MenuService s) => s.DeleteCategoryAsync(cat.Id)))'><i class="bi bi-trash"></i></button>
+                        </td></tr>
+                }
+            </tbody>
+        </table>
+    }
+    else
+    {
+        <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => simple = new SimpleForm { Kind = 2, Number = 4 }"><i class="bi bi-plus-lg"></i> New table</button></div>
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Short code</th><th>Table</th><th>Seats</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var t in tables)
+                {
+                    var tb = t;
+                    <tr><td>@tb.ShortCode</td><td>@tb.Title</td><td>@tb.Capacity</td><td>@(tb.IsActive ? "Active" : "Inactive")</td>
+                        <td class="text-end text-nowrap">
+                            <button class="action-btn" title="Edit" @onclick="() => simple = new SimpleForm { Kind = 2, Id = tb.Id, Title = tb.Title, Code = tb.ShortCode, Number = tb.Capacity, Active = tb.IsActive }"><i class="bi bi-pencil-square"></i></button>
+                            <button class="action-btn danger" title="Delete" @onclick='() => Confirm($"Delete table {tb.Title}?", () => Run.Do((MenuService s) => s.DeleteTableAsync(tb.Id)))'><i class="bi bi-trash"></i></button>
+                        </td></tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+<Modal Show="dish is not null" ShowChanged='v => { if (!v) dish = null; }' Title="@(dish?.Id is null ? "Create new food" : "Edit food")">
+    <ChildContent>
+        @if (dish is not null)
+        {
+            <div class="row g-2">
+                <div class="col-12"><label class="form-label" for="ds-title">Food name</label><input id="ds-title" class="form-control" @bind="dish.Title" /></div>
+                <div class="col-6"><label class="form-label" for="ds-cat">Category</label><select id="ds-cat" class="form-select" @bind="dish.CategoryId">@foreach (var c in categories) { <option value="@c.Id">@c.Title</option> }</select></div>
+                <div class="col-6"><label class="form-label" for="ds-rate">Rate (NPR)</label><input id="ds-rate" type="number" class="form-control" @bind="dish.Rate" /></div>
+                <div class="col-12"><label class="form-label" for="ds-desc">Description</label><textarea id="ds-desc" class="form-control" rows="3" @bind="dish.Description"></textarea></div>
+                <div class="col-12"><label class="form-label">Photo</label><ImageUpload Images="dishImages" ImagesChanged="v => { dishImages = v; dish.Image = v.FirstOrDefault(); }" Max="1" Folder="food" /></div>
+                <div class="col-12 d-flex gap-4">
+                    <label class="form-check"><input type="checkbox" class="form-check-input" @bind="dish.IsAvailable" /> Available</label>
+                    <label class="form-check"><input type="checkbox" class="form-check-input" @bind="dish.IsChefSpecial" /> Chef special</label>
+                </div>
+            </div>
+        }
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => dish = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SaveDish">Save</button></Footer>
+</Modal>
+
+<Modal Show="simple is not null" ShowChanged='v => { if (!v) simple = null; }' Title="@(simple?.Kind == 1 ? "Food category" : "Table")">
+    <ChildContent>
+        @if (simple is not null)
+        {
+            <div class="row g-2">
+                <div class="col-8"><label class="form-label" for="sm-title">Title</label><input id="sm-title" class="form-control" @bind="simple.Title" /></div>
+                <div class="col-4"><label class="form-label" for="sm-code">Short code</label><input id="sm-code" class="form-control" @bind="simple.Code" /></div>
+                <div class="col-4"><label class="form-label" for="sm-num">@(simple.Kind == 1 ? "Display order" : "Seats")</label><input id="sm-num" type="number" class="form-control" @bind="simple.Number" /></div>
+                @if (simple.Kind == 2) { <div class="col-8 d-flex align-items-end"><label class="form-check"><input type="checkbox" class="form-check-input" @bind="simple.Active" /> Active</label></div> }
+            </div>
+        }
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => simple = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SaveSimple">Save</button></Footer>
+</Modal>
+
+<ConfirmDialog Show="confirmAction is not null" ShowChanged='v => { if (!v) confirmAction = null; }' Message="@confirmText" ConfirmText="Delete" OnConfirm="RunConfirmed" />
+
+@code {
+    private int view;
+    private string categoryFilter = "";
+    private string? search;
+    private List<FoodCategory> categories = [];
+    private List<DiningTable> tables = [];
+    private IReadOnlyList<DishDto> dishes = [];
+    private DishInput? dish;
+    private List<string> dishImages = [];
+    private SimpleForm? simple;
+    private Func<Task>? confirmAction;
+    private string confirmText = "";
+
+    private sealed class SimpleForm { public int Kind; public Guid? Id; public string Title { get; set; } = ""; public string Code { get; set; } = ""; public int Number { get; set; } public bool Active { get; set; } = true; }
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        categories = await Run.Do((MenuService s) => s.ListCategoriesAsync());
+        tables = await Run.Do((MenuService s) => s.ListTablesAsync());
+        dishes = await Run.Do((MenuService s) => s.ListDishesAsync(false));
+    }
+
+    private DishInput ToInput(DishDto d)
+    {
+        dishImages = d.Image is null ? [] : [d.Image];
+        return new DishInput { Id = d.Id, Title = d.Title, CategoryId = d.CategoryId, Description = d.Description, Rate = d.Rate, Image = d.Image, IsAvailable = d.IsAvailable, IsChefSpecial = d.IsChefSpecial };
+    }
+
+    private void Confirm(string text, Func<Task> action) { confirmText = text; confirmAction = action; }
+
+    private async Task RunConfirmed()
+    {
+        var action = confirmAction!;
+        confirmAction = null;
+        if (await Attempt(action, "Deleted.")) await Load();
+    }
+
+    private async Task SaveDish()
+    {
+        var d = dish!;
+        dish = null;
+        if (await Attempt(() => Run.Do((MenuService s) => s.SaveDishAsync(d)), "Food saved.")) { dishImages = []; await Load(); }
+        else dish = d;
+    }
+
+    private async Task SaveSimple()
+    {
+        var f = simple!;
+        simple = null;
+        var ok = f.Kind == 1
+            ? await Attempt(() => Run.Do((MenuService s) => s.SaveCategoryAsync(f.Id, f.Title, f.Code, f.Number)), "Category saved.")
+            : await Attempt(() => Run.Do((MenuService s) => s.SaveTableAsync(f.Id, f.Title, f.Code, f.Number, f.Active)), "Table saved.");
+        if (ok) await Load();
+        else simple = f;
+    }
+}

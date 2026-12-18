@@ -1,0 +1,20 @@
+<Modal Show="Show" ShowChanged="ShowChanged" Title="" Size="sm" Dark="false">
+    <div class="text-center py-2 text-dark">
+        <div class="success-icon mb-3">&#10003;</div>
+        @ChildContent
+        <button class="btn btn-gv mt-3 px-5" @onclick="Ok">OK</button>
+    </div>
+</Modal>
+
+@code {
+    [Parameter] public bool Show { get; set; }
+    [Parameter] public EventCallback<bool> ShowChanged { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback OnOk { get; set; }
+
+    private async Task Ok()
+    {
+        await ShowChanged.InvokeAsync(false);
+        await OnOk.InvokeAsync();
+    }
+}

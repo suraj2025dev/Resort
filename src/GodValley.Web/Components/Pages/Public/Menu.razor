@@ -1,0 +1,50 @@
+@page "/restaurant/menu"
+@using GodValley.Application.Features.Restaurant
+@using GodValley.Domain.Restaurant
+
+<PageTitle>Menu | God Valley Resort</PageTitle>
+
+<section class="container py-5">
+    <h1 class="text-center fw-bold h2 mb-0">OUR MENU</h1>
+    <p class="text-center script-title fs-2">Taste of the Himalayas</p>
+    <div class="d-flex justify-content-center gap-2 flex-wrap mb-4">
+        <button class="btn btn-sm @(category is null ? "btn-gv" : "btn-outline-secondary")" @onclick="() => category = null">ALL</button>
+        @foreach (var c in categories.Where(c => dishes.Any(d => d.CategoryId == c.Id)))
+        {
+            var id = c.Id;
+            <button class="btn btn-sm @(category == id ? "btn-gv" : "btn-outline-secondary")" @onclick="() => category = id">@c.Title.ToUpperInvariant()</button>
+        }
+    </div>
+    @foreach (var group in dishes.Where(d => category is null || d.CategoryId == category).GroupBy(d => d.Category))
+    {
+        <h2 class="h4 fw-bold mt-4 border-bottom pb-2">@group.Key</h2>
+        <div class="row g-3">
+            @foreach (var d in group)
+            {
+                <div class="col-md-6">
+                    <div class="d-flex gap-3 align-items-center">
+                        @if (d.Image is not null) { <img src="@d.Image" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:50%" loading="lazy" /> }
+                        <div class="flex-grow-1">
+                            <div class="d-flex justify-content-between"><strong>@d.Title</strong><strong>@Fmt.Npr(d.Rate)</strong></div>
+                            <div class="small text-muted">@d.Description</div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+    <p class="small text-muted mt-4">Prices are in Nepali Rupees. 10% service charge and 13% VAT apply.</p>
+    <div class="text-center"><a href="restaurant/reserve" class="btn btn-gv">RESERVE A TABLE</a></div>
+</section>
+
+@code {
+    private List<FoodCategory> categories = [];
+    private IReadOnlyList<DishDto> dishes = [];
+    private Guid? category;
+
+    protected override async Task OnInitializedAsync()
+    {
+        categories = await Run.Do((MenuService s) => s.ListCategoriesAsync());
+        dishes = await Run.Do((MenuService s) => s.ListDishesAsync(availableOnly: true));
+    }
+}

@@ -1,0 +1,176 @@
+@page "/"
+@using GodValley.Application.Features.Cms
+@using GodValley.Application.Features.Rooms
+@using GodValley.Domain.Cms
+
+<PageTitle>God Valley Resort &amp; Restaurant | Dharan, Nepal</PageTitle>
+<HeadContent><meta name="description" content="God Valley Resort & Restaurant: rooms, suites, holiday packages and fine dining in the lap of nature." /></HeadContent>
+
+<section class="hero" style="background-image:url('@(Block("hero")?.Image ?? "images/site/hero.jpg")')">
+    <div class="container">
+        <h1>@(Block("hero")?.Title ?? "A Place to Make Unforgettable Memories.")</h1>
+        <p class="lead">@(Block("hero")?.Subtitle ?? "Disappear into the Lap of Nature")</p>
+        <a href="booking" class="btn btn-mint btn-lg mt-2 px-4">CREATE YOUR MEMORY</a>
+    </div>
+</section>
+
+<section class="container feature-cards mb-5">
+    <div class="row g-4 justify-content-center">
+        @foreach (var key in new[] { "feature1", "feature2", "feature3" })
+        {
+            var b = Block(key);
+            if (b is null) continue;
+            <div class="col-md-4 col-lg-3">
+                <div class="feature-card">
+                    <img src="@b.Image" alt="@b.Title" loading="lazy" />
+                    <div class="body">
+                        <h3>@b.Title</h3>
+                        <p>@b.Body</p>
+                    </div>
+                    <div class="actions">
+                        <a href="booking" class="btn btn-dark-sq">BOOK NOW</a>
+                        <a href="contact" class="btn btn-dark-sq border-start border-secondary">INQUIRY</a>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+</section>
+
+@if (Block("heritage") is { } heritage)
+{
+    <section class="text-center py-4" style="background:linear-gradient(rgba(255,255,255,.75),rgba(255,255,255,.55)),url('@heritage.Image') center/cover">
+        <div class="container py-4">
+            <h2 class="script-title display-5">@heritage.Title</h2>
+            <p class="fs-4 mx-auto" style="max-width:820px">@heritage.Body</p>
+            <a href="packages" class="script-title fs-1 text-decoration-underline" style="color:var(--gv-green)">Plan your holiday here</a>
+        </div>
+    </section>
+}
+
+<section class="container py-5 text-center">
+    <div class="section-kicker">WHAT WE DO</div>
+    <h2 class="h3 mb-5">Discover Our Services</h2>
+    <div class="row g-5">
+        @foreach (var (key, icon) in services)
+        {
+            var b = Block(key, "SERVICES");
+            if (b is null) continue;
+            <div class="col-6 col-md-4">
+                <i class="bi @icon service-icon"></i>
+                <h3 class="h5 mt-2">@b.Title</h3>
+                <p class="small text-muted mb-0">@b.Body</p>
+            </div>
+        }
+    </div>
+</section>
+
+<section class="container pb-5">
+    <h2 class="script-title display-5 text-center mb-4">Glance at some of our Finest</h2>
+    <div class="row g-4">
+        @foreach (var room in rooms.Take(4))
+        {
+            <div class="col-sm-6 col-lg-3">
+                <a class="room-tile" href="rooms/@room.Id">
+                    <img src="@room.CoverImage" alt="@room.Name" loading="lazy" />
+                    <div class="hover-info">
+                        <h4 class="h5">@room.Name</h4>
+                        <div>@Fmt.Npr(room.RatePerNight)/night</div>
+                        @if (room.Size is not null) { <div>Size: @room.Size</div> }
+                        <div>Capacity: @room.MaxAdults adults, @room.MaxChildren children</div>
+                        @if (room.BedInfo is not null) { <div>Bed: @room.BedInfo</div> }
+                        <div>Services: @string.Join(", ", room.Amenities.Take(4))</div>
+                        <div class="mt-2 text-decoration-underline">More details</div>
+                    </div>
+                    <div class="caption"><h4 class="h5">@room.Name</h4><div>@Fmt.Npr(room.RatePerNight)<small>/night</small></div></div>
+                </a>
+            </div>
+        }
+    </div>
+</section>
+
+<section class="py-5" style="background:url('@(Block("deal")?.Image ?? "images/site/village.jpg")') center/cover">
+    <div class="container">
+        <div class="row g-4 align-items-center">
+            <div class="col-lg-5">
+                <div class="deal-box text-center">
+                    <h2 class="fw-bold text-success-emphasis">@(Block("deal")?.Title?.ToUpperInvariant())</h2>
+                    @foreach (var para in (Block("deal")?.Body ?? "").Split("\n\n"))
+                    {
+                        <p class="small">@para</p>
+                    }
+                    <a href="contact" class="btn btn-dark script-title fs-5 px-4">Have Questions? Let's Get Connected</a>
+                </div>
+            </div>
+            <div class="col-lg-7">
+                <div class="bg-white bg-opacity-75 p-4 rounded">
+                    <h2 class="h3 text-end fw-bold">BOOK NOW</h2>
+                    <BookingWidget />
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+@if (testimonials.Count > 0)
+{
+    var t = testimonials[testimonialIndex % testimonials.Count];
+    <section class="testimonial py-5 text-center">
+        <div class="container" style="max-width:820px">
+            <div class="section-kicker">TESTIMONIALS</div>
+            <h2 class="h4 mb-3">Our Delightful Customer's Words</h2>
+            <p class="fst-italic">@t.Quote</p>
+            <div><span class="stars">@(new string('★', t.Rating))@(new string('☆', 5 - t.Rating))</span> <span class="ms-2">@t.AuthorName</span></div>
+            @if (testimonials.Count > 1)
+            {
+                <div class="mt-3 d-flex justify-content-center gap-2">
+                    @for (var i = 0; i < testimonials.Count; i++)
+                    {
+                        var n = i;
+                        <button class="btn btn-sm rounded-circle p-0 @(n == testimonialIndex ? "btn-success" : "btn-outline-secondary")" style="width:12px;height:12px" aria-label="Show review @(n + 1)" @onclick="() => testimonialIndex = n"></button>
+                    }
+                </div>
+            }
+        </div>
+    </section>
+}
+
+<section class="container py-5 text-center">
+    <h2 class="h3 fw-bold mb-0">OUR GALLERY</h2>
+    <p class="script-title display-6">Some Memories Shared</p>
+    <div class="gallery-grid text-start">
+        @foreach (var g in gallery.Take(12))
+        {
+            <img src="@g.Url" alt="@(g.Caption ?? "Gallery photo")" loading="lazy" />
+        }
+    </div>
+    <a href="gallery" class="btn btn-light border script-title fs-4 px-5 mt-3">View More</a>
+</section>
+
+@code {
+    private Dictionary<string, ContentBlock> home = new();
+    private Dictionary<string, ContentBlock> serviceBlocks = new();
+    private IReadOnlyList<RoomCardDto> rooms = [];
+    private List<Testimonial> testimonials = [];
+    private List<GalleryImage> gallery = [];
+    private int testimonialIndex;
+
+    private readonly (string Key, string Icon)[] services =
+    [
+        ("travel", "bi-geo-alt"), ("catering", "bi-egg-fried"), ("bedrooms", "bi-house-heart"),
+        ("laundry", "bi-basket"), ("transport", "bi-bus-front"), ("bar", "bi-cup-straw"),
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        home = await Run.Do((CmsService s) => s.GetPageAsync("HOME"));
+        serviceBlocks = await Run.Do((CmsService s) => s.GetPageAsync("SERVICES"));
+        rooms = (await Run.Do((RoomService s) => s.ListAsync(activeOnly: true)))
+            .OrderByDescending(r => r.IsFeatured).ThenBy(r => r.DisplayOrder).ToList();
+        testimonials = await Run.Do((CmsService s) => s.ListTestimonialsAsync(true));
+        gallery = await Run.Do((CmsService s) => s.ListGalleryAsync(true));
+    }
+
+    private ContentBlock? Block(string key, string page = "HOME") =>
+        (page == "HOME" ? home : serviceBlocks).GetValueOrDefault(key);
+}

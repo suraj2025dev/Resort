@@ -1,0 +1,40 @@
+<section class="newsletter" id="newsletter">
+    <div class="container text-center">
+        <h2 class="script-title display-5 mb-1">News Letter</h2>
+        <p>Subscribe to the newsletter to get updates on news and promotions</p>
+        @if (AssignedRenderMode is null && !RendererInfo.IsInteractive)
+        {
+            <a class="btn btn-gv" href="/#newsletter">Subscribe</a>
+        }
+        else if (done)
+        {
+            <p class="text-success fw-bold">Thank you! You are subscribed.</p>
+        }
+        else
+        {
+            <form class="newsletter-form" @onsubmit="Subscribe" @formname="newsletter">
+                <input type="email" class="form-control" placeholder="Your Email Address" aria-label="Email address" @bind="email" required />
+                <button type="submit" class="btn btn-gv" aria-label="Subscribe"><i class="bi bi-send"></i></button>
+            </form>
+            @if (error is not null) { <p class="text-danger small mt-2">@error</p> }
+        }
+    </div>
+</section>
+
+@code {
+    [Inject] private ServiceRunner Run { get; set; } = default!;
+    private string? email;
+    private string? error;
+    private bool done;
+
+    private async Task Subscribe()
+    {
+        error = null;
+        try
+        {
+            await Run.Do((GodValley.Application.Features.Cms.CmsService s) => s.SubscribeAsync(email ?? ""));
+            done = true;
+        }
+        catch (DomainException ex) { error = ex.Message; }
+    }
+}

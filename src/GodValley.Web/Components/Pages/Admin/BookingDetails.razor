@@ -1,0 +1,168 @@
+@page "/admin/bookings/{Id:guid}"
+@using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Restaurant
+@using GodValley.Application.Features.Settings
+@using GodValley.Domain.Bookings
+@using GodValley.Domain.Settings
+
+<PageTitle>Booking @booking?.Code | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Resort Reservation Details</h1>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+
+@if (booking is null)
+{
+    <p class="text-muted-2">@(loaded ? "Booking not found." : "Loading…")</p>
+}
+else
+{
+    <div class="panel mb-3">
+        <div class="row g-3">
+            <div class="col-md-5">
+                <h2 class="h4 mb-1">@booking.Guest.FullName</h2>
+                <div class="fs-5 fw-bold text-success">#@booking.Code</div>
+                <div class="small text-muted-2">@Fmt.Words(booking.Source) booking, received @Fmt.DateTime(Clock.ToLocal(booking.CreatedAtUtc))</div>
+                <div class="mt-2"><StatusBadge Text="@Fmt.Words(booking.Status)" /> · Payment <StatusBadge Text="@Fmt.Words(booking.PaymentStatus)" /></div>
+            </div>
+            <div class="col-md-7">
+                <dl class="kv">
+                    <dt>Contact</dt><dd>@booking.Guest.Phone</dd>
+                    <dt>Email</dt><dd>@booking.Guest.Email</dd>
+                    <dt>Country / City</dt><dd>@booking.Guest.Country @booking.Guest.City @booking.Guest.ZipCode</dd>
+                    <dt>Address</dt><dd>@booking.Guest.Address</dd>
+                    <dt>Dates</dt><dd>From @Fmt.Ordinal(booking.Stay.CheckIn) to @Fmt.Ordinal(booking.Stay.CheckOut) (@booking.Nights nights)</dd>
+                </dl>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel mb-3">
+        <div class="table-responsive">
+            <table class="table">
+                <thead><tr><th>Room Name</th><th>Rooms</th><th>Room No.</th><th>Nights</th><th>No. of Guests</th><th class="text-end">Amount</th></tr></thead>
+                <tbody>
+                    @foreach (var r in booking.Rooms)
+                    {
+                        <tr>
+                            <td>@r.RoomName<div class="small text-muted-2">Capacity: @r.CapacityAdults Adult, @r.CapacityChildren Child · @Fmt.Npr(r.RatePerNight)/night</div></td>
+                            <td>@r.Quantity</td><td>@r.RoomNumbers</td><td>@booking.Nights</td><td>@r.Adults Adults, @r.Children Children</td>
+                            <td class="text-end">@Fmt.Npr(r.LineTotal(booking.Nights))</td>
+                        </tr>
+                    }
+                    @if (booking.PackageTitle is not null)
+                    {
+                        <tr><td colspan="5">Package: <strong>@booking.PackageTitle</strong> (@booking.PackageGuests guests x @Fmt.Npr(booking.PackageRatePerPerson))</td><td class="text-end">@Fmt.Npr(booking.PackageTotal)</td></tr>
+                    }
+                    @foreach (var s in booking.Services)
+                    {
+                        <tr><td colspan="5">Additional service: @s.Title (@s.BillableUnits x @Fmt.Npr(s.Rate))</td><td class="text-end">@Fmt.Npr(s.LineTotal)</td></tr>
+                    }
+                    <tr><td colspan="5" class="text-end">Subtotal</td><td class="text-end">@Fmt.Npr(booking.Price.Subtotal)</td></tr>
+                    @if (booking.Price.Discount > 0) { <tr><td colspan="5" class="text-end">Discount (@booking.DiscountPercent%)</td><td class="text-end">- @Fmt.Npr(booking.Price.Discount)</td></tr> }
+                    <tr><td colspan="5" class="text-end">Service charge</td><td class="text-end">@Fmt.Npr(booking.Price.ServiceCharge)</td></tr>
+                    <tr><td colspan="5" class="text-end">VAT</td><td class="text-end">@Fmt.Npr(booking.Price.Vat)</td></tr>
+                    <tr class="fw-bold"><td colspan="5" class="text-end">Grand Total</td><td class="text-end">@Fmt.Npr(booking.GrandTotal)</td></tr>
+                    <tr><td colspan="5" class="text-end">Paid so far</td><td class="text-end">@Fmt.Npr(booking.AmountPaid)</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="row g-3">
+            <div class="col-md-6"><div class="panel-2"><div class="fw-bold mb-1">Special Request</div><div class="small">@(booking.SpecialRequest ?? "None")</div></div></div>
+            <div class="col-md-6">
+                <div class="panel-2">
+                    <div class="fw-bold mb-1">Internal note</div>
+                    <textarea class="form-control form-control-sm" rows="2" @bind="note"></textarea>
+                    <button class="btn btn-sm btn-ghost mt-2" @onclick="SaveNote">Save note</button>
+                </div>
+            </div>
+        </div>
+        @if (booking.Status == BookingStatus.Cancelled)
+        {
+            <div class="alert alert-warning mt-3 mb-0">Cancelled: @booking.CancellationReason @booking.CancellationRemarks</div>
+        }
+    </div>
+
+    @if (roomOrders.Count > 0)
+    {
+        <div class="panel mb-3">
+            <h2 class="h6 fw-bold">Room service orders</h2>
+            <FoodOrdersTable Items="roomOrders" RoomService="true" OnChanged="Load" />
+        </div>
+    }
+
+    <div class="d-flex flex-wrap gap-2">
+        @if (booking.Status == BookingStatus.Pending) { <button class="btn btn-accent" @onclick="ConfirmBooking">Confirm booking</button> }
+        @if (booking.Status is BookingStatus.Pending or BookingStatus.Confirmed)
+        {
+            <button class="btn btn-accent" @onclick="CheckIn">Check in</button>
+            <button class="btn btn-ghost" @onclick="() => showPayment = true">Record advance payment</button>
+            <button class="btn btn-danger" @onclick="() => showCancel = true">Cancel booking</button>
+        }
+        @if (booking.Status is BookingStatus.CheckedIn or BookingStatus.Confirmed or BookingStatus.Pending)
+        {
+            <a class="btn btn-ghost" href="admin/room-service/new?booking=@Id">Room service order</a>
+        }
+        @if (booking.Status == BookingStatus.CheckedIn && booking.PaymentStatus != PaymentStatus.Paid)
+        {
+            <a class="btn btn-accent" href="admin/billing?booking=@Id"><i class="bi bi-receipt"></i> Bill &amp; check out</a>
+        }
+        @if (booking.Status == BookingStatus.CheckedIn && booking.PaymentStatus == PaymentStatus.Paid)
+        {
+            <button class="btn btn-accent" @onclick="CheckOut">Check out</button>
+        }
+        <a class="btn btn-ghost" href="admin/bookings">Back to list</a>
+    </div>
+
+    <CancelDialog @bind-Show="showCancel" Title="Cancel Resort Booking" Subject="@("Booking by " + booking.Guest.FullName)" Scope="CancellationScope.Booking"
+                  OnConfirm="CancelBooking" />
+
+    <Modal @bind-Show="showPayment" Title="Record advance payment" Size="sm">
+        <label class="form-label" for="adv-amt">Amount (NPR)</label>
+        <input id="adv-amt" type="number" class="form-control mb-2" @bind="paymentAmount" min="1" />
+        <label class="form-label" for="adv-method">Method</label>
+        <select id="adv-method" class="form-select" @bind="paymentMethod">
+            @foreach (var m in Enum.GetValues<PaymentMethod>().Where(m => m is not (PaymentMethod.PayAtResort or PaymentMethod.RoomCharge))) { <option value="@m">@Fmt.Words(m)</option> }
+        </select>
+        <button class="btn btn-accent w-100 mt-3" @onclick="RecordPayment">Save payment</button>
+    </Modal>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private Booking? booking;
+    private IReadOnlyList<FoodOrderRowDto> roomOrders = [];
+    private bool loaded;
+    private string? note;
+    private bool showCancel;
+    private bool showPayment;
+    private decimal paymentAmount;
+    private PaymentMethod paymentMethod = PaymentMethod.Cash;
+
+    protected override Task OnParametersSetAsync() => Load();
+
+    private async Task Load()
+    {
+        booking = await Run.Do((BookingService s) => s.GetAsync(Id));
+        roomOrders = await Run.Do((FoodOrderService s) => s.ListForBookingAsync(Id));
+        note = booking?.InternalNote;
+        loaded = true;
+    }
+
+    private async Task Do(Func<BookingService, Task> action, string message)
+    {
+        if (await Attempt(() => Run.Do(action), message)) await Load();
+    }
+
+    private Task ConfirmBooking() => Do(s => s.ConfirmAsync(Id), "Booking confirmed.");
+    private Task CheckIn() => Do(s => s.CheckInAsync(Id), "Guest checked in.");
+    private Task CheckOut() => Do(s => s.CheckOutAsync(Id), "Guest checked out.");
+    private Task CancelBooking((string Reason, string? Remarks) r) => Do(s => s.CancelAsync(Id, r.Reason, r.Remarks), "Booking cancelled.");
+
+    private Task SaveNote() => Do(s => s.SetNoteAsync(Id, note), "Note saved.");
+
+    private async Task RecordPayment()
+    {
+        showPayment = false;
+        await Do(s => s.RecordPaymentAsync(Id, paymentAmount, paymentMethod), $"Payment of {Fmt.Npr(paymentAmount)} recorded.");
+    }
+}

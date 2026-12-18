@@ -1,0 +1,276 @@
+@page "/admin/inventory"
+@using GodValley.Application.Features.Inventory
+@using GodValley.Domain.Inventory
+
+<PageTitle>Inventory | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Inventory</h1>
+<div class="d-flex flex-wrap gap-2 mb-3">
+    @foreach (var t in new[] { "stock", "purchase", "usage", "vendors", "units" })
+    {
+        var tab = t;
+        <button class="cat-pill @(view == tab ? "active" : "")" @onclick="() => SetView(tab)">@Labels[tab]</button>
+    }
+</div>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<div class="panel">
+    @switch (view)
+    {
+        case "stock":
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <input class="form-control" style="max-width:260px" placeholder="Search item" @bind="search" @bind:event="oninput" @bind:after="Load" aria-label="Search" />
+                <label class="form-check align-self-center ms-2"><input type="checkbox" class="form-check-input" @bind="lowOnly" @bind:after="Load" /> Low stock only</label>
+                <div class="ms-auto d-flex gap-2">
+                    <button class="btn btn-ghost" @onclick="() => OpenMovement(StockTransactionType.Usage)"><i class="bi bi-box-arrow-up"></i> Record usage</button>
+                    <button class="btn btn-ghost" @onclick="() => OpenMovement(StockTransactionType.Purchase)"><i class="bi bi-cart-plus"></i> Record purchase</button>
+                    <button class="btn btn-accent" @onclick="() => item = new ItemForm()"><i class="bi bi-plus-lg"></i> New item</button>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead><tr><th>Code</th><th>Item</th><th>Category</th><th class="text-end">On hand</th><th class="text-end">Reorder at</th><th class="text-end">Last price</th><th>Nearest expiry</th><th>Status</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var s in stock)
+                        {
+                            var row = s;
+                            <tr>
+                                <td>@row.Code</td><td>@row.Name</td><td>@row.Category</td>
+                                <td class="text-end">@row.QuantityOnHand.ToString("0.###") @row.Unit</td>
+                                <td class="text-end">@row.ReorderLevel.ToString("0.###")</td>
+                                <td class="text-end">@Fmt.Npr(row.LastUnitPrice)</td>
+                                <td>@(row.NearestExpiry is { } e ? Fmt.Date(e) : "-")</td>
+                                <td><StatusBadge Text="@(row.IsLowStock ? "Low stock" : "In stock")" /></td>
+                                <td class="text-end"><button class="action-btn" title="Edit" @onclick="() => EditItem(row)"><i class="bi bi-pencil-square"></i></button></td>
+                            </tr>
+                        }
+                        @if (stock.Count == 0) { <tr><td colspan="9" class="text-center text-muted-2 py-4">No items yet. Add units of measure first, then create items.</td></tr> }
+                    </tbody>
+                </table>
+            </div>
+            break;
+        case "purchase":
+        case "usage":
+            <div class="d-flex gap-2 mb-3">
+                <input class="form-control" style="max-width:260px" placeholder="Search item" @bind="search" @bind:event="oninput" @bind:after="Load" aria-label="Search" />
+                <button class="btn btn-accent ms-auto" @onclick="OpenMovementForView"><i class="bi bi-plus-lg"></i> Record @view</button>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead><tr><th>Date</th><th>Item</th><th class="text-end">Qty</th>@if (view == "purchase") { <th class="text-end">Unit price</th><th class="text-end">Total</th><th>Vendor</th><th>Lot</th><th>Expiry</th> }<th>Note</th></tr></thead>
+                    <tbody>
+                        @foreach (var t in transactions.Items)
+                        {
+                            <tr>
+                                <td>@Fmt.Date(t.Date)</td><td>@t.ItemCode · @t.ItemName</td><td class="text-end">@t.Quantity.ToString("0.###") @t.Unit</td>
+                                @if (view == "purchase") { <td class="text-end">@Fmt.Npr(t.UnitPrice)</td><td class="text-end">@Fmt.Npr(t.Total)</td><td>@t.Vendor</td><td>@t.LotNumber</td><td>@(t.ExpiryDate is { } e ? Fmt.Date(e) : "")</td> }
+                                <td>@t.Note</td>
+                            </tr>
+                        }
+                        @if (transactions.Items.Count == 0) { <tr><td colspan="9" class="text-center text-muted-2 py-4">Nothing recorded yet.</td></tr> }
+                    </tbody>
+                </table>
+            </div>
+            <Pager Page="transactions.Page" TotalPages="transactions.TotalPages" TotalCount="transactions.TotalCount" PageChanged="Go" />
+            break;
+        case "vendors":
+            <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => vendor = new VendorForm()"><i class="bi bi-plus-lg"></i> New vendor</button></div>
+            <table class="table table-hover align-middle">
+                <thead><tr><th>Name</th><th>Contact person</th><th>Phone</th><th>Email</th><th>PAN/VAT</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var v in vendors)
+                    {
+                        var ven = v;
+                        <tr><td>@ven.Name</td><td>@ven.ContactPerson</td><td>@ven.Phone</td><td>@ven.Email</td><td>@ven.PanVatNumber</td><td>@(ven.IsActive ? "Active" : "Inactive")</td>
+                            <td class="text-end"><button class="action-btn" title="Edit" @onclick="() => vendor = VendorForm.From(ven)"><i class="bi bi-pencil-square"></i></button></td></tr>
+                    }
+                </tbody>
+            </table>
+            break;
+        case "units":
+            <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => unit = new UnitForm()"><i class="bi bi-plus-lg"></i> New unit</button></div>
+            <table class="table table-hover align-middle">
+                <thead><tr><th>Title</th><th>Symbol</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var u in units)
+                    {
+                        var un = u;
+                        <tr><td>@un.Title</td><td>@un.Symbol</td><td class="text-end"><button class="action-btn" title="Edit" @onclick="() => unit = new UnitForm { Id = un.Id, Title = un.Title, Symbol = un.Symbol }"><i class="bi bi-pencil-square"></i></button></td></tr>
+                    }
+                </tbody>
+            </table>
+            break;
+    }
+</div>
+
+<Modal Show="item is not null" ShowChanged='v => { if (!v) item = null; }' Title="@(item?.Id is null ? "New item" : "Edit item")">
+    <ChildContent>
+        @if (item is not null)
+        {
+            <div class="row g-2">
+                <div class="col-4"><label class="form-label" for="it-code">Code</label><input id="it-code" class="form-control" @bind="item.Code" disabled="@(item.Id is not null)" /></div>
+                <div class="col-8"><label class="form-label" for="it-name">Name</label><input id="it-name" class="form-control" @bind="item.Name" /></div>
+                <div class="col-6"><label class="form-label" for="it-cat">Category</label><input id="it-cat" class="form-control" @bind="item.Category" placeholder="Kitchen, Housekeeping..." /></div>
+                <div class="col-3"><label class="form-label" for="it-unit">Unit</label><select id="it-unit" class="form-select" @bind="item.UnitId"><option value="@Guid.Empty">Select</option>@foreach (var u in units) { <option value="@u.Id">@u.Symbol</option> }</select></div>
+                <div class="col-3"><label class="form-label" for="it-re">Reorder at</label><input id="it-re" type="number" class="form-control" @bind="item.ReorderLevel" /></div>
+            </div>
+        }
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => item = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SaveItem">Save</button></Footer>
+</Modal>
+
+<Modal Show="movement is not null" ShowChanged='v => { if (!v) movement = null; }' Title="@(movementType == StockTransactionType.Purchase ? "Record purchase" : "Record usage")">
+    <ChildContent>
+        @if (movement is not null)
+        {
+            <div class="row g-2">
+                <div class="col-12"><label class="form-label" for="mv-item">Item</label><select id="mv-item" class="form-select" @bind="movement.ItemId"><option value="@Guid.Empty">Select</option>@foreach (var s in allItems) { <option value="@s.Id">@s.Code · @s.Name (@s.QuantityOnHand.ToString("0.###") @s.Unit)</option> }</select></div>
+                <div class="col-6"><label class="form-label" for="mv-qty">Quantity</label><input id="mv-qty" type="number" class="form-control" @bind="movement.Quantity" /></div>
+                <div class="col-6"><label class="form-label" for="mv-date">Date</label><input id="mv-date" type="date" class="form-control" @bind="movement.Date" /></div>
+                @if (movementType == StockTransactionType.Purchase)
+                {
+                    <div class="col-6"><label class="form-label" for="mv-price">Unit price (NPR)</label><input id="mv-price" type="number" class="form-control" @bind="movement.UnitPrice" /></div>
+                    <div class="col-6"><label class="form-label" for="mv-ven">Vendor</label><select id="mv-ven" class="form-select" @bind="movement.VendorId"><option value="">None</option>@foreach (var v in vendors.Where(v => v.IsActive)) { <option value="@v.Id">@v.Name</option> }</select></div>
+                    <div class="col-6"><label class="form-label" for="mv-lot">Lot no.</label><input id="mv-lot" class="form-control" @bind="movement.LotNumber" /></div>
+                    <div class="col-6"><label class="form-label" for="mv-exp">Expiry date</label><input id="mv-exp" type="date" class="form-control" @bind="movement.ExpiryDate" /></div>
+                }
+                <div class="col-12"><label class="form-label" for="mv-note">Note</label><input id="mv-note" class="form-control" @bind="movement.Note" /></div>
+            </div>
+        }
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => movement = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SaveMovement">Save</button></Footer>
+</Modal>
+
+<Modal Show="vendor is not null" ShowChanged='v => { if (!v) vendor = null; }' Title="@(vendor?.Id is null ? "New vendor" : "Edit vendor")">
+    <ChildContent>
+        @if (vendor is not null)
+        {
+            <div class="row g-2">
+                <div class="col-12"><label class="form-label" for="vd-name">Name</label><input id="vd-name" class="form-control" @bind="vendor.Name" /></div>
+                <div class="col-6"><label class="form-label" for="vd-cp">Contact person</label><input id="vd-cp" class="form-control" @bind="vendor.ContactPerson" /></div>
+                <div class="col-6"><label class="form-label" for="vd-ph">Phone</label><input id="vd-ph" class="form-control" @bind="vendor.Phone" /></div>
+                <div class="col-6"><label class="form-label" for="vd-em">Email</label><input id="vd-em" class="form-control" @bind="vendor.Email" /></div>
+                <div class="col-6"><label class="form-label" for="vd-pan">PAN/VAT</label><input id="vd-pan" class="form-control" @bind="vendor.Pan" /></div>
+                <div class="col-12"><label class="form-label" for="vd-ad">Address</label><input id="vd-ad" class="form-control" @bind="vendor.Address" /></div>
+                <div class="col-12"><label class="form-check"><input type="checkbox" class="form-check-input" @bind="vendor.IsActive" /> Active</label></div>
+            </div>
+        }
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => vendor = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SaveVendor">Save</button></Footer>
+</Modal>
+
+<Modal Show="unit is not null" ShowChanged='v => { if (!v) unit = null; }' Title="Unit of measure">
+    <ChildContent>
+        @if (unit is not null)
+        {
+            <div class="row g-2">
+                <div class="col-8"><label class="form-label" for="un-t">Title</label><input id="un-t" class="form-control" @bind="unit.Title" placeholder="Kilogram" /></div>
+                <div class="col-4"><label class="form-label" for="un-s">Symbol</label><input id="un-s" class="form-control" @bind="unit.Symbol" placeholder="kg" /></div>
+            </div>
+        }
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => unit = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SaveUnit">Save</button></Footer>
+</Modal>
+
+@code {
+    private static readonly Dictionary<string, string> Labels = new()
+    {
+        ["stock"] = "STOCK", ["purchase"] = "PURCHASES", ["usage"] = "USAGE", ["vendors"] = "VENDORS", ["units"] = "UNITS",
+    };
+
+    private string view = "stock";
+    private string? search;
+    private bool lowOnly;
+    private int page = 1;
+    private IReadOnlyList<StockRowDto> stock = [];
+    private IReadOnlyList<StockRowDto> allItems = [];
+    private PagedResult<StockTransactionRowDto> transactions = new([], 0, 1, 20);
+    private List<Vendor> vendors = [];
+    private List<UnitOfMeasure> units = [];
+
+    private ItemForm? item;
+    private StockMovementInput? movement;
+    private StockTransactionType movementType;
+    private VendorForm? vendor;
+    private UnitForm? unit;
+
+    private sealed class ItemForm { public Guid? Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string? Category { get; set; } public Guid UnitId { get; set; } public decimal ReorderLevel { get; set; } }
+    private sealed class UnitForm { public Guid? Id; public string Title { get; set; } = ""; public string Symbol { get; set; } = ""; }
+    private sealed class VendorForm
+    {
+        public Guid? Id; public string Name { get; set; } = ""; public string? ContactPerson { get; set; } public string? Phone { get; set; }
+        public string? Email { get; set; } public string? Address { get; set; } public string? Pan { get; set; } public bool IsActive { get; set; } = true;
+        public static VendorForm From(Vendor v) => new() { Id = v.Id, Name = v.Name, ContactPerson = v.ContactPerson, Phone = v.Phone, Email = v.Email, Address = v.Address, Pan = v.PanVatNumber, IsActive = v.IsActive };
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        units = await Run.Do((InventoryService s) => s.ListUnitsAsync());
+        vendors = await Run.Do((InventoryService s) => s.ListVendorsAsync());
+        await Load();
+    }
+
+    private Task SetView(string v) { view = v; page = 1; search = null; ClearMessages(); return Load(); }
+    private Task Go(int p) { page = p; return Load(); }
+
+    private async Task Load()
+    {
+        switch (view)
+        {
+            case "stock": stock = await Run.Do((InventoryService s) => s.ListStockAsync(search, lowOnly)); break;
+            case "purchase": transactions = await Run.Do((InventoryService s) => s.ListTransactionsAsync(StockTransactionType.Purchase, search, page, 20)); break;
+            case "usage": transactions = await Run.Do((InventoryService s) => s.ListTransactionsAsync(StockTransactionType.Usage, search, page, 20)); break;
+            case "vendors": vendors = await Run.Do((InventoryService s) => s.ListVendorsAsync()); break;
+            case "units": units = await Run.Do((InventoryService s) => s.ListUnitsAsync()); break;
+        }
+    }
+
+    private async Task EditItem(StockRowDto row)
+    {
+        var i = await Run.Do((InventoryService s) => s.GetItemAsync(row.Id));
+        if (i is not null) item = new ItemForm { Id = i.Id, Code = i.Code, Name = i.Name, Category = i.Category, UnitId = i.UnitId, ReorderLevel = i.ReorderLevel };
+    }
+
+    private async Task SaveItem()
+    {
+        var f = item!;
+        if (f.UnitId == Guid.Empty) { ErrorMessage = "Choose a unit."; item = null; return; }
+        item = null;
+        if (await Attempt(() => Run.Do((InventoryService s) => s.SaveItemAsync(f.Id, f.Code, f.Name, f.UnitId, f.ReorderLevel, f.Category)), "Item saved.")) await Load();
+    }
+
+    private async Task OpenMovement(StockTransactionType type)
+    {
+        allItems = await Run.Do((InventoryService s) => s.ListStockAsync(null, false));
+        movementType = type;
+        movement = new StockMovementInput { Date = Clock.Today };
+    }
+
+    private Task OpenMovementForView() => OpenMovement(view == "purchase" ? StockTransactionType.Purchase : StockTransactionType.Usage);
+
+    private async Task SaveMovement()
+    {
+        var m = movement!;
+        if (m.ItemId == Guid.Empty) { ErrorMessage = "Choose an item."; movement = null; return; }
+        movement = null;
+        var ok = movementType == StockTransactionType.Purchase
+            ? await Attempt(() => Run.Do((InventoryService s) => s.PurchaseAsync(m)), "Purchase recorded.")
+            : await Attempt(() => Run.Do((InventoryService s) => s.UseAsync(m)), "Usage recorded.");
+        if (ok) await Load();
+    }
+
+    private async Task SaveVendor()
+    {
+        var v = vendor!;
+        vendor = null;
+        if (await Attempt(() => Run.Do((InventoryService s) => s.SaveVendorAsync(v.Id, v.Name, v.ContactPerson, v.Phone, v.Email, v.Address, v.Pan, v.IsActive)), "Vendor saved."))
+            vendors = await Run.Do((InventoryService s) => s.ListVendorsAsync());
+    }
+
+    private async Task SaveUnit()
+    {
+        var u = unit!;
+        unit = null;
+        if (await Attempt(() => Run.Do((InventoryService s) => s.SaveUnitAsync(u.Id, u.Title, u.Symbol)), "Unit saved."))
+            units = await Run.Do((InventoryService s) => s.ListUnitsAsync());
+    }
+}

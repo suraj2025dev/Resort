@@ -1,0 +1,218 @@
+@page "/admin/settings/resort"
+@using GodValley.Application.Features.Packages
+@using GodValley.Application.Features.Rooms
+@using GodValley.Application.Features.Settings
+@using GodValley.Domain.Packages
+@using GodValley.Domain.Rooms
+@using GodValley.Domain.Settings
+
+<PageTitle>Resort Settings | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Resort / Package Settings</h1>
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <button class="cat-pill @(view == 0 ? "active" : "")" @onclick="() => view = 0">PACKAGES</button>
+    <button class="cat-pill @(view == 1 ? "active" : "")" @onclick="() => view = 1">ROOM TYPES</button>
+    <button class="cat-pill @(view == 2 ? "active" : "")" @onclick="() => view = 2">ADDITIONAL SERVICES</button>
+    <button class="cat-pill @(view == 3 ? "active" : "")" @onclick="() => view = 3">CANCELLATION REASONS</button>
+</div>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<div class="panel">
+    @if (view == 0)
+    {
+        <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => package = new PackageInput()"><i class="bi bi-plus-lg"></i> New package</button></div>
+        <table class="table table-hover align-middle">
+            <thead><tr><th></th><th>Code</th><th>Title</th><th>Duration</th><th>Rate / person</th><th>Website</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var p in packages)
+                {
+                    var pk = p;
+                    <tr>
+                        <td>@if (pk.Images.FirstOrDefault() is { } img) { <img src="@img" alt="" style="width:64px;height:44px;object-fit:cover;border-radius:6px" /> }</td>
+                        <td>@pk.Code</td><td>@pk.Title</td><td>@pk.DurationDays days / @pk.DurationNights nights</td><td>@Fmt.Npr(pk.RatePerPerson)</td><td>@(pk.IsActive ? "Shown" : "Hidden")</td>
+                        <td class="text-end text-nowrap">
+                            <button class="action-btn" title="Edit" @onclick="() => EditPackage(pk.Id)"><i class="bi bi-pencil-square"></i></button>
+                            <button class="action-btn danger" title="Delete" @onclick='() => Confirm($"Delete package {pk.Title}?", () => Run.Do((PackageService s) => s.DeleteAsync(pk.Id)))'><i class="bi bi-trash"></i></button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+    else if (view == 1)
+    {
+        <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => simple = new SimpleForm { Kind = 1 }"><i class="bi bi-plus-lg"></i> New room type</button></div>
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Code</th><th>Title</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var t in roomTypes)
+                {
+                    var rt = t;
+                    <tr><td>@rt.Code</td><td>@rt.Title</td>
+                        <td class="text-end text-nowrap">
+                            <button class="action-btn" title="Edit" @onclick="() => simple = new SimpleForm { Kind = 1, Id = rt.Id, Code = rt.Code, Title = rt.Title }"><i class="bi bi-pencil-square"></i></button>
+                            <button class="action-btn danger" title="Delete" @onclick='() => Confirm($"Delete room type {rt.Title}?", () => Run.Do((RoomService s) => s.DeleteTypeAsync(rt.Id)))'><i class="bi bi-trash"></i></button>
+                        </td></tr>
+                }
+            </tbody>
+        </table>
+    }
+    else if (view == 2)
+    {
+        <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => service = new AdditionalServiceInput()"><i class="bi bi-plus-lg"></i> New service</button></div>
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Code</th><th>Title</th><th>Category</th><th>Rate</th><th>Charged</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var s in services)
+                {
+                    var sv = s;
+                    <tr><td>@sv.Code</td><td>@sv.Title @if (sv.IsBestseller) { <span class="badge-soft">Bestseller</span> }</td><td>@sv.Category</td><td>@Fmt.Npr(sv.Rate)</td><td>@Fmt.Words(sv.PricingUnit)</td><td>@(sv.IsActive ? "Active" : "Inactive")</td>
+                        <td class="text-end"><button class="action-btn" title="Edit" @onclick="() => service = PackageService.ToInput(sv)"><i class="bi bi-pencil-square"></i></button></td></tr>
+                }
+            </tbody>
+        </table>
+    }
+    else
+    {
+        <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => simple = new SimpleForm { Kind = 3 }"><i class="bi bi-plus-lg"></i> New reason</button></div>
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Code</th><th>Reason</th><th>Used for</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var r in reasons)
+                {
+                    var cr = r;
+                    <tr><td>@cr.Code</td><td>@cr.Reason</td><td>@Fmt.Words(cr.Scope)</td>
+                        <td class="text-end text-nowrap">
+                            <button class="action-btn" title="Edit" @onclick="() => simple = new SimpleForm { Kind = 3, Id = cr.Id, Code = cr.Code, Title = cr.Reason, Scope = cr.Scope }"><i class="bi bi-pencil-square"></i></button>
+                            <button class="action-btn danger" title="Delete" @onclick='() => Confirm($"Delete reason {cr.Code}?", () => Run.Do((SettingsService s) => s.DeleteCancellationReasonAsync(cr.Id)))'><i class="bi bi-trash"></i></button>
+                        </td></tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+<Modal Show="package is not null" ShowChanged='v => { if (!v) package = null; }' Title="@(package?.Id is null ? "New package" : "Edit package")" Size="lg">
+    <ChildContent>
+        @if (package is not null)
+        {
+            <div class="row g-2">
+                <div class="col-md-3"><label class="form-label" for="pk-code">Code</label><input id="pk-code" class="form-control" @bind="package.Code" /></div>
+                <div class="col-md-5"><label class="form-label" for="pk-title">Title</label><input id="pk-title" class="form-control" @bind="package.Title" /></div>
+                <div class="col-md-4"><label class="form-label" for="pk-cat">Category</label><input id="pk-cat" class="form-control" @bind="package.Category" /></div>
+                <div class="col-12"><label class="form-label" for="pk-sub">Subtitle</label><input id="pk-sub" class="form-control" @bind="package.Subtitle" /></div>
+                <div class="col-md-4"><label class="form-label" for="pk-rate">Rate per person (NPR)</label><input id="pk-rate" type="number" class="form-control" @bind="package.RatePerPerson" /></div>
+                <div class="col-md-2"><label class="form-label" for="pk-d">Days</label><input id="pk-d" type="number" class="form-control" @bind="package.DurationDays" /></div>
+                <div class="col-md-2"><label class="form-label" for="pk-n">Nights</label><input id="pk-n" type="number" class="form-control" @bind="package.DurationNights" /></div>
+                <div class="col-md-2"><label class="form-label" for="pk-o">Order</label><input id="pk-o" type="number" class="form-control" @bind="package.DisplayOrder" /></div>
+                <div class="col-md-2 d-flex align-items-end"><label class="form-check"><input type="checkbox" class="form-check-input" @bind="package.IsActive" /> Shown</label></div>
+                <div class="col-md-7"><label class="form-label" for="pk-desc">Description</label><textarea id="pk-desc" class="form-control" rows="5" @bind="package.Description"></textarea></div>
+                <div class="col-md-5"><label class="form-label" for="pk-inc">Inclusions (one per line)</label><textarea id="pk-inc" class="form-control" rows="5" @bind="package.Inclusions"></textarea></div>
+                <div class="col-12"><label class="form-label">Photos</label><ImageUpload @bind-Images="package.Images" Max="8" Folder="packages" /></div>
+            </div>
+        }
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => package = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SavePackage">Save</button></Footer>
+</Modal>
+
+<Modal Show="service is not null" ShowChanged='v => { if (!v) service = null; }' Title="Additional service">
+    <ChildContent>
+        @if (service is not null)
+        {
+            <div class="row g-2">
+                <div class="col-4"><label class="form-label" for="sv-code">Code</label><input id="sv-code" class="form-control" @bind="service.Code" /></div>
+                <div class="col-8"><label class="form-label" for="sv-title">Title</label><input id="sv-title" class="form-control" @bind="service.Title" /></div>
+                <div class="col-6"><label class="form-label" for="sv-cat">Category</label><input id="sv-cat" class="form-control" @bind="service.Category" /></div>
+                <div class="col-6"><label class="form-label" for="sv-rate">Rate (NPR)</label><input id="sv-rate" type="number" class="form-control" @bind="service.Rate" /></div>
+                <div class="col-12"><label class="form-label" for="sv-unit">Charged</label><select id="sv-unit" class="form-select" @bind="service.PricingUnit">@foreach (var u in Enum.GetValues<ServicePricingUnit>()) { <option value="@u">@Fmt.Words(u)</option> }</select></div>
+                <div class="col-12"><label class="form-label" for="sv-desc">Description</label><textarea id="sv-desc" class="form-control" rows="3" @bind="service.Description"></textarea></div>
+                <div class="col-12 d-flex gap-4">
+                    <label class="form-check"><input type="checkbox" class="form-check-input" @bind="service.IsActive" /> Active</label>
+                    <label class="form-check"><input type="checkbox" class="form-check-input" @bind="service.IsBestseller" /> Bestseller</label>
+                </div>
+            </div>
+        }
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => service = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SaveService">Save</button></Footer>
+</Modal>
+
+<Modal Show="simple is not null" ShowChanged='v => { if (!v) simple = null; }' Title="@(simple?.Kind == 1 ? "Room type" : "Cancellation reason")">
+    <ChildContent>
+        @if (simple is not null)
+        {
+            <div class="row g-2">
+                <div class="col-4"><label class="form-label" for="sm-code">Code</label><input id="sm-code" class="form-control" @bind="simple.Code" /></div>
+                <div class="col-8"><label class="form-label" for="sm-title">@(simple.Kind == 1 ? "Title" : "Reason")</label><input id="sm-title" class="form-control" @bind="simple.Title" /></div>
+                @if (simple.Kind == 3)
+                {
+                    <div class="col-12"><label class="form-label" for="sm-scope">Used for</label><select id="sm-scope" class="form-select" @bind="simple.Scope">@foreach (var s in Enum.GetValues<CancellationScope>()) { <option value="@s">@Fmt.Words(s)</option> }</select></div>
+                }
+            </div>
+        }
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => simple = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SaveSimple">Save</button></Footer>
+</Modal>
+
+<ConfirmDialog Show="confirmAction is not null" ShowChanged='v => { if (!v) confirmAction = null; }' Message="@confirmText" ConfirmText="Delete" OnConfirm="RunConfirmed" />
+
+@code {
+    private int view;
+    private List<Package> packages = [];
+    private List<RoomType> roomTypes = [];
+    private List<AdditionalService> services = [];
+    private List<CancellationReason> reasons = [];
+    private PackageInput? package;
+    private AdditionalServiceInput? service;
+    private SimpleForm? simple;
+    private Func<Task>? confirmAction;
+    private string confirmText = "";
+
+    private sealed class SimpleForm { public int Kind; public Guid? Id; public string Code { get; set; } = ""; public string Title { get; set; } = ""; public CancellationScope Scope { get; set; } }
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        packages = await Run.Do((PackageService s) => s.ListAsync(false));
+        roomTypes = await Run.Do((RoomService s) => s.ListTypesAsync());
+        services = await Run.Do((PackageService s) => s.ListServicesAsync(false));
+        reasons = await Run.Do((SettingsService s) => s.ListCancellationReasonsAsync());
+    }
+
+    private void Confirm(string text, Func<Task> action) { confirmText = text; confirmAction = action; }
+
+    private async Task RunConfirmed()
+    {
+        var action = confirmAction!;
+        confirmAction = null;
+        if (await Attempt(action, "Deleted.")) await Load();
+    }
+
+    private async Task EditPackage(Guid id) => package = await Run.Do((PackageService s) => s.GetInputAsync(id));
+
+    private async Task SavePackage()
+    {
+        var p = package!;
+        package = null;
+        if (await Attempt(() => Run.Do((PackageService s) => s.SaveAsync(p)), "Package saved.")) await Load();
+        else package = p;
+    }
+
+    private async Task SaveService()
+    {
+        var sv = service!;
+        service = null;
+        if (await Attempt(() => Run.Do((PackageService s) => s.SaveServiceAsync(sv)), "Service saved.")) await Load();
+        else service = sv;
+    }
+
+    private async Task SaveSimple()
+    {
+        var f = simple!;
+        simple = null;
+        var ok = f.Kind == 1
+            ? await Attempt(() => Run.Do((RoomService s) => s.SaveTypeAsync(f.Id, f.Code, f.Title)), "Room type saved.")
+            : await Attempt(() => Run.Do((SettingsService s) => s.SaveCancellationReasonAsync(f.Id, f.Code, f.Title, f.Scope)), "Reason saved.");
+        if (ok) await Load();
+        else simple = f;
+    }
+}

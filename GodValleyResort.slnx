@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/GodValley.Application/GodValley.Application.csproj" />
+    <Project Path="src/GodValley.Domain/GodValley.Domain.csproj" />
+    <Project Path="src/GodValley.Infrastructure/GodValley.Infrastructure.csproj" />
+    <Project Path="src/GodValley.Web/GodValley.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/GodValley.Application.Tests/GodValley.Application.Tests.csproj" />
+    <Project Path="tests/GodValley.Domain.Tests/GodValley.Domain.Tests.csproj" />
+  </Folder>
+</Solution>

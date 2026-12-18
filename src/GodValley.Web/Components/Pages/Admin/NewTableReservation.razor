@@ -1,0 +1,92 @@
+@page "/admin/table-reservations/new"
+@using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Restaurant
+@using GodValley.Domain.Restaurant
+
+<PageTitle>New Restaurant Reservation | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">New Restaurant Reservation</h1>
+<Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+
+<div class="panel mb-3">
+    <div class="row g-3 align-items-end">
+        <div class="col-md-3"><label class="form-label" for="tr-date">Date</label><input id="tr-date" type="date" class="form-control" @bind="date" @bind:after="FindTables" /></div>
+        <div class="col-md-3"><label class="form-label" for="tr-time">Time</label><input id="tr-time" type="time" class="form-control" @bind="time" @bind:after="FindTables" /></div>
+        <div class="col-md-3"><label class="form-label d-block">No. of Guests</label><Stepper Value="guests" ValueChanged="async v => { guests = v; await FindTables(); }" Min="1" Max="50" /></div>
+        <div class="col-md-3"><button class="btn btn-ghost w-100" @onclick="FindTables">Check availability</button></div>
+    </div>
+</div>
+
+<div class="panel mb-3">
+    <h2 class="h6 fw-bold">Please Select your Table</h2>
+    @if (free is null) { <p class="small text-muted-2 mb-0">Choose a date and time.</p> }
+    else if (free.Count == 0) { <p class="text-danger mb-0">No tables are free for @guests guest(s) at this time.</p> }
+    else
+    {
+        <div class="row g-3">
+            @foreach (var t in free)
+            {
+                var table = t;
+                <div class="col-6 col-md-3 col-xl-2">
+                    <button type="button" class="table-tile w-100 border-0 state-Open @(tableId == table.Id ? "selected" : "")" @onclick="() => tableId = table.Id">
+                        <div>@table.Title</div><div class="small fw-normal">Capacity: @table.Capacity</div><div class="small">OPEN</div>
+                    </button>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<div class="panel">
+    <EditForm Model="guest" OnValidSubmit="Save" FormName="admin-table-res">
+        <DataAnnotationsValidator />
+        <div class="row g-3">
+            <div class="col-md-4"><label class="form-label" for="tr-name">Guest name *</label><InputText id="tr-name" class="form-control" @bind-Value="guest.FullName" /><ValidationMessage For="() => guest.FullName" /></div>
+            <div class="col-md-4"><label class="form-label" for="tr-phone">Contact *</label><InputText id="tr-phone" class="form-control" @bind-Value="guest.Phone" /><ValidationMessage For="() => guest.Phone" /></div>
+            <div class="col-md-4"><label class="form-label" for="tr-email">Email *</label><InputText id="tr-email" class="form-control" @bind-Value="guest.Email" /><ValidationMessage For="() => guest.Email" /></div>
+            <div class="col-12"><label class="form-label" for="tr-req">Special request</label><InputTextArea id="tr-req" class="form-control" rows="2" @bind-Value="specialRequest" /></div>
+        </div>
+        <div class="text-end mt-3"><button class="btn btn-accent px-5" disabled="@(Busy || tableId is null)">CONFIRM</button></div>
+    </EditForm>
+</div>
+
+<SuccessDialog @bind-Show="done" OnOk="@(() => Nav.NavigateTo("admin/table-reservations"))">
+    <h4>Your order for table no: @tableName has been completed</h4>
+    <p class="mb-0">Reservation #@createdCode. Thank you.</p>
+</SuccessDialog>
+
+@code {
+    private DateOnly date;
+    private TimeOnly time;
+    private int guests = 2;
+    private IReadOnlyList<DiningTable>? free;
+    private Guid? tableId;
+    private GuestInput guest = new() { Email = "" };
+    private string? specialRequest;
+    private bool done;
+    private string? createdCode;
+    private string? tableName;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var now = Clock.LocalNow.AddMinutes(30);
+        date = DateOnly.FromDateTime(now);
+        time = new TimeOnly(now.Hour, now.Minute >= 30 ? 30 : 0).AddMinutes(30);
+        await FindTables();
+    }
+
+    private async Task FindTables()
+    {
+        tableId = null;
+        free = null;
+        await Attempt(async () => free = await Run.Do((TableReservationService s) => s.FindFreeTablesAsync(date, time, guests)));
+        tableId = free?.FirstOrDefault()?.Id;
+    }
+
+    private async Task Save()
+    {
+        var cmd = new TableReservationCommand { Guest = guest, Date = date, Time = time, Guests = guests, TableId = tableId, SpecialRequest = specialRequest, ByStaff = true };
+        if (await Attempt(async () => (_, createdCode, tableName) = await Run.Do((TableReservationService s) => s.CreateAsync(cmd))))
+            done = true;
+    }
+}

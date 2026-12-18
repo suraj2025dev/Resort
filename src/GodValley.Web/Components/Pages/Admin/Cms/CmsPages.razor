@@ -1,0 +1,59 @@
+@page "/admin/cms"
+@using GodValley.Application.Features.Cms
+@using GodValley.Domain.Cms
+
+<PageTitle>Website Pages | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Website Pages</h1>
+<div class="d-flex flex-wrap gap-2 mb-3">
+    @foreach (var p in PageNames)
+    {
+        var name = p;
+        <button class="cat-pill @(page == name ? "active" : "")" @onclick="() => SetPage(name)">@name</button>
+    }
+</div>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<div class="small text-muted-2 mb-3">Edit the text and pictures of each section. Changes show on the website straight away.</div>
+<div class="row g-3">
+    @foreach (var b in blocks)
+    {
+        var block = b;
+        <div class="col-xl-6">
+            <div class="panel h-100">
+                <div class="d-flex justify-content-between mb-2"><strong class="text-accent">@block.Key</strong></div>
+                <div class="row g-2">
+                    <div class="col-12"><label class="form-label small" for="t-@block.Id">Title</label><input id="t-@block.Id" class="form-control form-control-sm" @bind="block.Title" /></div>
+                    <div class="col-12"><label class="form-label small" for="s-@block.Id">Subtitle</label><input id="s-@block.Id" class="form-control form-control-sm" @bind="block.Subtitle" /></div>
+                    <div class="col-12"><label class="form-label small" for="b-@block.Id">Text</label><textarea id="b-@block.Id" class="form-control form-control-sm" rows="4" @bind="block.Body"></textarea></div>
+                    <div class="col-12"><label class="form-label small">Picture</label><ImageUpload Images="block.Images" ImagesChanged="v => block.Images = v" Max="1" Folder="cms" /></div>
+                </div>
+                <div class="text-end mt-2"><button class="btn btn-sm btn-accent" disabled="@Busy" @onclick="() => Save(block)">Save section</button></div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly string[] PageNames = ["HOME", "ABOUT", "ROOMS", "PACKAGES", "RESTAURANT", "SERVICES", "CONTACT"];
+    private string page = "HOME";
+    private List<BlockForm> blocks = [];
+
+    private sealed class BlockForm
+    {
+        public Guid Id; public string Key = "";
+        public string? Title { get; set; } public string? Subtitle { get; set; } public string? Body { get; set; }
+        public List<string> Images { get; set; } = [];
+    }
+
+    protected override Task OnInitializedAsync() => Load();
+    private Task SetPage(string p) { page = p; ClearMessages(); return Load(); }
+
+    private async Task Load()
+    {
+        var list = await Run.Do((CmsService s) => s.ListBlocksAsync(page));
+        blocks = list.Select(b => new BlockForm { Id = b.Id, Key = b.Key, Title = b.Title, Subtitle = b.Subtitle, Body = b.Body, Images = b.Image is null ? [] : [b.Image] }).ToList();
+    }
+
+    private Task Save(BlockForm b) =>
+        Attempt(() => Run.Do((CmsService s) => s.UpdateBlockAsync(b.Id, b.Title, b.Subtitle, b.Body, b.Images.FirstOrDefault())), $"Section \"{b.Key}\" saved.");
+}

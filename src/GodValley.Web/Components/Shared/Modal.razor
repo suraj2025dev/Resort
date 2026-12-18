@@ -1,0 +1,35 @@
+@if (Show)
+{
+    <div class="gv-modal-backdrop" @onclick="Close"></div>
+    <div class="gv-modal @(Dark ? "gv-modal-dark" : "")" role="dialog" aria-modal="true" aria-label="@Title">
+        <div class="gv-modal-dialog gv-modal-@Size" @onclick:stopPropagation="true">
+            <div class="gv-modal-header">
+                <h5 class="mb-0">@Title</h5>
+                <button type="button" class="btn-close @(Dark ? "btn-close-white" : "")" aria-label="Close" @onclick="Close"></button>
+            </div>
+            <div class="gv-modal-body">@ChildContent</div>
+            @if (Footer is not null)
+            {
+                <div class="gv-modal-footer">@Footer</div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Show { get; set; }
+    [Parameter] public EventCallback<bool> ShowChanged { get; set; }
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Size { get; set; } = "md";
+    [Parameter] public bool Dark { get; set; } = true;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private async Task Close()
+    {
+        Show = false;
+        await ShowChanged.InvokeAsync(false);
+        await OnClose.InvokeAsync();
+    }
+}

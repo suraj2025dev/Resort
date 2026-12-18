@@ -1,0 +1,104 @@
+@page "/rooms/{Id:guid}"
+@using GodValley.Application.Features.Rooms
+
+@if (room is null)
+{
+    <PageTitle>Room | God Valley Resort</PageTitle>
+    <div class="container py-5 text-center">@(loaded ? "This room could not be found." : "Loading…")</div>
+}
+else
+{
+    <PageTitle>@room.Name | God Valley Resort</PageTitle>
+    <section class="page-banner" style="background-image:url('@(room.Images.ElementAtOrDefault(imageIndex) ?? room.CoverImage)');height:440px">
+        <div class="container inner">
+            <div>
+                <h1>@room.Name</h1>
+                <p class="script-title fs-3 mb-0">@(room.Tagline ?? "Experience the Luxury")</p>
+            </div>
+            @if (room.Images.Count > 1)
+            {
+                <div class="d-flex gap-2">
+                    @for (var i = 0; i < room.Images.Count; i++)
+                    {
+                        var n = i;
+                        <button class="btn btn-sm @(n == imageIndex ? "btn-light" : "btn-outline-light")" @onclick="() => imageIndex = n" aria-label="Photo @(n + 1)">@(n + 1)</button>
+                    }
+                </div>
+            }
+        </div>
+    </section>
+
+    <section class="container py-5">
+        <div class="row g-5">
+            <div class="col-lg-7">
+                <h2 class="h3">@room.Name</h2>
+                <p class="text-muted">
+                    <i class="bi bi-people"></i> Up to @room.MaxAdults adults and @room.MaxChildren children
+                    @if (room.BedInfo is not null) { <span class="ms-3"><i class="bi bi-hospital"></i> @room.BedInfo</span> }
+                    @if (room.Size is not null) { <span class="ms-3"><i class="bi bi-arrows-angle-expand"></i> @room.Size</span> }
+                </p>
+                <p>@room.Description</p>
+                <h3 class="h5 fw-bold mt-4">AMENITIES &amp; SERVICES</h3>
+                <div class="row">
+                    @foreach (var a in room.Amenities)
+                    {
+                        <div class="col-sm-6 small py-1"><i class="bi bi-check2 text-success me-1"></i>@a</div>
+                    }
+                </div>
+            </div>
+            <div class="col-lg-5">
+                <div class="bg-mint p-4 rounded shadow-sm">
+                    <h3 class="h4 fw-bold">Book your Room</h3>
+                    <div class="d-flex justify-content-between align-items-end mb-3">
+                        <span>@room.Name</span>
+                        <span class="text-end"><small>From</small> <strong class="fs-4">@Fmt.Npr(room.RatePerNight)</strong><br /><small>per night</small></span>
+                    </div>
+                    <BookingWidget RoomId="room.Id" Class="p-0 shadow-none" />
+                </div>
+            </div>
+        </div>
+    </section>
+
+    @if (others.Count > 0)
+    {
+        <section class="bg-sand py-5">
+            <div class="container">
+                <span class="ornament"></span>
+                <h2 class="text-center h4 mb-4">You may also like</h2>
+                <div class="row g-4">
+                    @foreach (var o in others)
+                    {
+                        <div class="col-md-4">
+                            <div class="card room-card">
+                                <img src="@o.CoverImage" class="card-img-top" alt="@o.Name" loading="lazy" />
+                                <div class="card-body">
+                                    <div class="small text-muted">From @Fmt.Npr(o.RatePerNight)</div>
+                                    <h3 class="h5">@o.Name</h3>
+                                    <p class="small mb-2">@o.BedInfo · @o.MaxGuests Guests</p>
+                                    <a href="rooms/@o.Id" class="fw-bold text-dark text-decoration-none">BOOK NOW <i class="bi bi-chevron-right"></i></a>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </section>
+    }
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private RoomCardDto? room;
+    private List<RoomCardDto> others = [];
+    private bool loaded;
+    private int imageIndex;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        imageIndex = 0;
+        var all = await Run.Do((RoomService s) => s.ListAsync(activeOnly: true));
+        room = all.FirstOrDefault(r => r.Id == Id);
+        others = all.Where(r => r.Id != Id).Take(3).ToList();
+        loaded = true;
+    }
+}

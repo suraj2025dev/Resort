@@ -1,0 +1,62 @@
+@inject IFileStorage Storage
+
+<div class="image-upload">
+    @if (Images.Count > 0)
+    {
+        <div class="d-flex flex-wrap gap-2 mb-2">
+            @foreach (var img in Images)
+            {
+                var url = img;
+                <div class="thumb">
+                    <img src="@url" alt="" />
+                    <button type="button" class="thumb-remove" title="Remove" @onclick="() => Remove(url)">&times;</button>
+                </div>
+            }
+        </div>
+    }
+    @if (Images.Count < Max)
+    {
+        <label class="drop-zone">
+            <InputFile OnChange="Upload" accept="image/*" multiple="@(Max > 1)" class="d-none" />
+            <span>@(uploading ? "Uploading…" : $"Choose file or drag and drop{(Max > 1 ? $" (up to {Max} images)" : "")}")</span>
+        </label>
+    }
+    @if (error is not null) { <div class="text-danger small mt-1">@error</div> }
+</div>
+
+@code {
+    [Parameter] public List<string> Images { get; set; } = [];
+    [Parameter] public EventCallback<List<string>> ImagesChanged { get; set; }
+    [Parameter] public int Max { get; set; } = 1;
+    [Parameter] public string Folder { get; set; } = "misc";
+
+    private bool uploading;
+    private string? error;
+
+    private async Task Upload(InputFileChangeEventArgs e)
+    {
+        error = null;
+        uploading = true;
+        try
+        {
+            var list = Images.ToList();
+            foreach (var file in e.GetMultipleFiles(Max - list.Count))
+            {
+                await using var stream = file.OpenReadStream(5 * 1024 * 1024);
+                list.Add(await Storage.SaveAsync(stream, file.Name, Folder));
+            }
+            Images = list;
+            await ImagesChanged.InvokeAsync(list);
+        }
+        catch (IOException) { error = "Images must be smaller than 5 MB."; }
+        catch (DomainException ex) { error = ex.Message; }
+        finally { uploading = false; }
+    }
+
+    private async Task Remove(string url)
+    {
+        var list = Images.Where(i => i != url).ToList();
+        Images = list;
+        await ImagesChanged.InvokeAsync(list);
+    }
+}

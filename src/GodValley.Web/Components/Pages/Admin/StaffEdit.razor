@@ -1,0 +1,126 @@
+@page "/admin/staff/new"
+@page "/admin/staff/{Id:guid}"
+@attribute [Authorize(Roles = Roles.Admin)]
+@using GodValley.Application.Features.Staff
+@using GodValley.Domain.Staff
+
+<PageTitle>@(Id is null ? "Create Staff" : "Edit Staff") | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">@(Id is null ? "Create Staff" : $"Edit Staff · {input.FullName}")</h1>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<EditForm Model="input" OnValidSubmit="Save" FormName="staff">
+    <DataAnnotationsValidator />
+    <div class="row g-3">
+        <div class="col-xl-8">
+            <div class="panel">
+                <h2 class="h6 mb-3">Personal information</h2>
+                <div class="row g-2">
+                    <div class="col-md-6"><label class="form-label" for="st-name">Full name *</label><InputText id="st-name" class="form-control" @bind-Value="input.FullName" /><ValidationMessage For="() => input.FullName" /></div>
+                    <div class="col-md-6"><label class="form-label" for="st-email">Email *</label><InputText id="st-email" class="form-control" @bind-Value="input.Email" /><ValidationMessage For="() => input.Email" /></div>
+                    <div class="col-md-4"><label class="form-label" for="st-ph">Contact *</label><InputText id="st-ph" class="form-control" @bind-Value="input.Phone" /><ValidationMessage For="() => input.Phone" /></div>
+                    <div class="col-md-4"><label class="form-label" for="st-ph2">Alternate contact</label><InputText id="st-ph2" class="form-control" @bind-Value="input.AlternatePhone" /></div>
+                    <div class="col-md-4"><label class="form-label" for="st-dob">Date of birth</label><InputDate id="st-dob" class="form-control" @bind-Value="input.DateOfBirth" /></div>
+                    <div class="col-md-4"><label class="form-label" for="st-gen">Gender</label><InputSelect id="st-gen" class="form-select" @bind-Value="input.Gender">@foreach (var g in Enum.GetValues<Gender>()) { <option value="@g">@g</option> }</InputSelect></div>
+                    <div class="col-md-4"><label class="form-label" for="st-mar">Marital status</label><InputSelect id="st-mar" class="form-select" @bind-Value="input.MaritalStatus">@foreach (var m in Enum.GetValues<MaritalStatus>()) { <option value="@m">@m</option> }</InputSelect></div>
+                    <div class="col-md-4"><label class="form-label" for="st-bg">Blood group</label><InputText id="st-bg" class="form-control" @bind-Value="input.BloodGroup" /></div>
+                    <div class="col-md-4"><label class="form-label" for="st-cit">Citizenship no.</label><InputText id="st-cit" class="form-control" @bind-Value="input.CitizenshipNumber" /></div>
+                    <div class="col-md-4"><label class="form-label" for="st-pp">Passport no.</label><InputText id="st-pp" class="form-control" @bind-Value="input.PassportNumber" /></div>
+                    <div class="col-md-4"><label class="form-label" for="st-dl">Driving licence no.</label><InputText id="st-dl" class="form-control" @bind-Value="input.DrivingLicenceNumber" /></div>
+                    <div class="col-md-6"><label class="form-label" for="st-ca">Current address</label><InputText id="st-ca" class="form-control" @bind-Value="input.CurrentAddress" /></div>
+                    <div class="col-md-6"><label class="form-label" for="st-pa">Permanent address</label><InputText id="st-pa" class="form-control" @bind-Value="input.PermanentAddress" /></div>
+                    <div class="col-12"><label class="form-label" for="st-bio">Bio</label><InputTextArea id="st-bio" class="form-control" rows="3" @bind-Value="input.Bio" /></div>
+                </div>
+            </div>
+            <div class="panel mt-3">
+                <h2 class="h6 mb-3">Official information</h2>
+                <div class="row g-2">
+                    <div class="col-md-4"><label class="form-label" for="st-br">Branch</label><InputSelect id="st-br" class="form-select" @bind-Value="input.BranchId"><option value="">Select</option>@foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }</InputSelect></div>
+                    <div class="col-md-4"><label class="form-label" for="st-dep">Department</label><InputSelect id="st-dep" class="form-select" @bind-Value="input.DepartmentId"><option value="">Select</option>@foreach (var d in departments) { <option value="@d.Id">@d.Title</option> }</InputSelect></div>
+                    <div class="col-md-4"><label class="form-label" for="st-des">Designation</label><InputSelect id="st-des" class="form-select" @bind-Value="input.DesignationId"><option value="">Select</option>@foreach (var d in designations) { <option value="@d.Id">@d.Title</option> }</InputSelect></div>
+                    <div class="col-md-4"><label class="form-label" for="st-sup">Supervisor</label><InputSelect id="st-sup" class="form-select" @bind-Value="input.SupervisorId"><option value="">None</option>@foreach (var s in supervisors.Where(s => s.Id != Id)) { <option value="@s.Id">@s.FullName</option> }</InputSelect></div>
+                    <div class="col-md-4"><label class="form-label" for="st-join">Join date</label><InputDate id="st-join" class="form-control" @bind-Value="input.JoinDate" /></div>
+                    <div class="col-md-4"><label class="form-label" for="st-es">Employment status</label><InputSelect id="st-es" class="form-select" @bind-Value="input.EmploymentStatus">@foreach (var e in Enum.GetValues<EmploymentStatus>()) { <option value="@e">@Fmt.Words(e)</option> }</InputSelect></div>
+                    <div class="col-md-4"><label class="form-label" for="st-sal">Monthly salary (NPR)</label><InputNumber id="st-sal" class="form-control" @bind-Value="input.MonthlySalary" /></div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-4">
+            <div class="panel">
+                <h2 class="h6 mb-3">Photo</h2>
+                <ImageUpload Images="photos" ImagesChanged="v => { photos = v; input.Photo = v.FirstOrDefault(); }" Max="1" Folder="staff" />
+            </div>
+            <div class="panel mt-3">
+                <h2 class="h6 mb-3">Back-office login</h2>
+                @if (input.UserName is not null && Id is not null)
+                {
+                    <p class="small">Username: <strong>@input.UserName</strong></p>
+                    <label class="form-label" for="st-np">Reset password</label>
+                    <div class="d-flex gap-2"><input id="st-np" type="password" class="form-control" @bind="newPassword" autocomplete="new-password" /><button type="button" class="btn btn-ghost" @onclick="ResetPassword">Reset</button></div>
+                }
+                else
+                {
+                    <label class="form-check mb-2"><InputCheckbox class="form-check-input" @bind-Value="input.CreateLogin" /> Create a login for this staff member</label>
+                    @if (input.CreateLogin)
+                    {
+                        <div class="mb-2"><label class="form-label" for="st-un">Username</label><InputText id="st-un" class="form-control" @bind-Value="input.UserName" autocomplete="off" /></div>
+                        <div class="mb-2"><label class="form-label" for="st-pw">Password</label><InputText id="st-pw" type="password" class="form-control" @bind-Value="input.Password" autocomplete="new-password" /></div>
+                        <div class="mb-2"><label class="form-label" for="st-cpw">Confirm password</label><InputText id="st-cpw" type="password" class="form-control" @bind-Value="input.ConfirmPassword" autocomplete="new-password" /></div>
+                        <label class="form-check"><InputCheckbox class="form-check-input" @bind-Value="input.IsAdmin" /> Administrator (full access)</label>
+                        <div class="small text-muted-2 mt-1">Passwords need at least 8 characters with upper and lower case letters and a digit.</div>
+                    }
+                }
+            </div>
+            <div class="d-flex gap-2 mt-3">
+                <a class="btn btn-ghost flex-fill" href="admin/staff">Cancel</a>
+                <button type="submit" class="btn btn-accent flex-fill" disabled="@Busy">@(Id is null ? "Create" : "Save")</button>
+            </div>
+        </div>
+    </div>
+</EditForm>
+<SuccessDialog Show="created" ShowChanged="v => created = v" OnOk='() => Nav.NavigateTo("admin/staff")'>Staff @createdName created successfully.</SuccessDialog>
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    private StaffInput input = new();
+    private List<string> photos = [];
+    private List<Branch> branches = [];
+    private List<Department> departments = [];
+    private List<Designation> designations = [];
+    private List<StaffMember> supervisors = [];
+    private bool created;
+    private string? createdName;
+    private string? newPassword;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        branches = await Run.Do((StaffService s) => s.ListBranchesAsync());
+        departments = await Run.Do((StaffService s) => s.ListDepartmentsAsync());
+        designations = await Run.Do((StaffService s) => s.ListDesignationsAsync());
+        supervisors = await Run.Do((StaffService s) => s.ListActiveAsync());
+        if (Id is not null)
+        {
+            var id = Id.Value;
+            input = await Run.Do((StaffService s) => s.GetInputAsync(id));
+            photos = input.Photo is null ? [] : [input.Photo];
+        }
+        else input = new StaffInput { JoinDate = Clock.Today };
+    }
+
+    private async Task Save()
+    {
+        (Guid Id, string Name) r = default;
+        if (await Attempt(async () => r = await Run.Do((StaffService s) => s.SaveAsync(input)), Id is null ? null : "Staff details saved."))
+        {
+            if (Id is null) { createdName = r.Name; created = true; }
+        }
+    }
+
+    private async Task ResetPassword()
+    {
+        if (string.IsNullOrWhiteSpace(newPassword)) { ErrorMessage = "Enter a new password."; return; }
+        var id = Id!.Value;
+        var pw = newPassword;
+        if (await Attempt(() => Run.Do((StaffService s) => s.ResetPasswordAsync(id, pw)), "Password reset.")) newPassword = null;
+    }
+}

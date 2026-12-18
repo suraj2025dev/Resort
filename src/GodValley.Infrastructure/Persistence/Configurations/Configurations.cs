@@ -1,0 +1,343 @@
+using GodValley.Domain.Billing;
+using GodValley.Domain.Bookings;
+using GodValley.Domain.Cms;
+using GodValley.Domain.Common;
+using GodValley.Domain.Inventory;
+using GodValley.Domain.Packages;
+using GodValley.Domain.Restaurant;
+using GodValley.Domain.Rooms;
+using GodValley.Domain.Settings;
+using GodValley.Domain.Staff;
+using GodValley.Domain.Tasks;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace GodValley.Infrastructure.Persistence.Configurations;
+
+internal static class ConfigExtensions
+{
+    public static void Contact<T>(this ComplexPropertyBuilder<ContactDetails> b)
+    {
+        b.Property(c => c.FullName).HasMaxLength(200).IsRequired();
+        b.Property(c => c.Email).HasMaxLength(200);
+        b.Property(c => c.Phone).HasMaxLength(30);
+        b.Property(c => c.AlternatePhone).HasMaxLength(30);
+        b.Property(c => c.Address).HasMaxLength(300);
+        b.Property(c => c.Country).HasMaxLength(100);
+        b.Property(c => c.City).HasMaxLength(100);
+        b.Property(c => c.ZipCode).HasMaxLength(20);
+        b.Property(c => c.PanVatNumber).HasMaxLength(30);
+    }
+
+    public static void IgnoreEvents<T>(this EntityTypeBuilder<T> b) where T : AggregateRoot => b.Ignore(e => e.DomainEvents);
+}
+
+public class CodeSequenceConfig : IEntityTypeConfiguration<CodeSequence>
+{
+    public void Configure(EntityTypeBuilder<CodeSequence> b)
+    {
+        b.ToTable("code_sequences");
+        b.HasKey(x => x.Prefix);
+        b.Property(x => x.Prefix).HasColumnName("prefix").HasMaxLength(10);
+        b.Property(x => x.LastValue).HasColumnName("last_value");
+    }
+}
+
+public class RoomTypeConfig : IEntityTypeConfiguration<RoomType>
+{
+    public void Configure(EntityTypeBuilder<RoomType> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => x.Code).IsUnique();
+    }
+}
+
+public class RoomConfig : IEntityTypeConfiguration<Room>
+{
+    public void Configure(EntityTypeBuilder<Room> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => x.Code).IsUnique();
+        b.Property(x => x.Description).HasMaxLength(4000);
+        b.HasOne(x => x.RoomType).WithMany().HasForeignKey(x => x.RoomTypeId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Units).WithOne().HasForeignKey(u => u.RoomId).OnDelete(DeleteBehavior.Cascade);
+        b.Navigation(x => x.Units).UsePropertyAccessMode(PropertyAccessMode.Field);
+        b.Ignore(x => x.MaxGuests);
+        b.Ignore(x => x.CoverImage);
+    }
+}
+
+public class RoomUnitConfig : IEntityTypeConfiguration<RoomUnit>
+{
+    public void Configure(EntityTypeBuilder<RoomUnit> b)
+    {
+        b.HasIndex(x => x.RoomNumber).IsUnique();
+        b.Property(x => x.Id).ValueGeneratedNever();
+    }
+}
+
+public class PackageConfig : IEntityTypeConfiguration<Package>
+{
+    public void Configure(EntityTypeBuilder<Package> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => x.Code).IsUnique();
+        b.Property(x => x.Description).HasMaxLength(6000);
+        b.Ignore(x => x.Duration);
+        b.Ignore(x => x.CoverImage);
+    }
+}
+
+public class AdditionalServiceConfig : IEntityTypeConfiguration<AdditionalService>
+{
+    public void Configure(EntityTypeBuilder<AdditionalService> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => x.Code).IsUnique();
+        b.Property(x => x.Description).HasMaxLength(3000);
+        b.Ignore(x => x.UnitLabel);
+    }
+}
+
+public class BookingConfig : IEntityTypeConfiguration<Booking>
+{
+    public void Configure(EntityTypeBuilder<Booking> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => x.Code).IsUnique();
+        b.HasIndex(x => x.CustomerUserId);
+        b.HasIndex(x => x.Status);
+        b.Property(x => x.SpecialRequest).HasMaxLength(2000);
+        b.Property(x => x.InternalNote).HasMaxLength(2000);
+        b.Property(x => x.CancellationRemarks).HasMaxLength(1000);
+        b.ComplexProperty(x => x.Guest, c => c.Contact<Booking>());
+        b.ComplexProperty(x => x.Stay, s =>
+        {
+            s.Property(p => p.CheckIn).HasColumnName("CheckIn");
+            s.Property(p => p.CheckOut).HasColumnName("CheckOut");
+        });
+        b.HasMany(x => x.Rooms).WithOne().HasForeignKey(r => r.BookingId).OnDelete(DeleteBehavior.Cascade);
+        b.HasMany(x => x.Services).WithOne().HasForeignKey(s => s.BookingId).OnDelete(DeleteBehavior.Cascade);
+        b.Navigation(x => x.Rooms).UsePropertyAccessMode(PropertyAccessMode.Field);
+        b.Navigation(x => x.Services).UsePropertyAccessMode(PropertyAccessMode.Field);
+        foreach (var name in new[] { nameof(Booking.Nights), nameof(Booking.TotalAdults), nameof(Booking.TotalChildren), nameof(Booking.TotalGuests),
+                     nameof(Booking.TotalRoomCount), nameof(Booking.RoomsTotal), nameof(Booking.PackageTotal), nameof(Booking.ServicesTotal),
+                     nameof(Booking.Subtotal), nameof(Booking.Price), nameof(Booking.GrandTotal), nameof(Booking.BalanceDue), nameof(Booking.IsActive) })
+            b.Ignore(name);
+        b.Property(x => x.ServiceChargeRate).HasPrecision(6, 4);
+        b.Property(x => x.VatRate).HasPrecision(6, 4);
+        b.Property(x => x.DiscountPercent).HasPrecision(6, 2);
+    }
+}
+
+public class BookingRoomConfig : IEntityTypeConfiguration<BookingRoom>
+{
+    public void Configure(EntityTypeBuilder<BookingRoom> b)
+    {
+        b.Property(x => x.Id).ValueGeneratedNever();
+        b.HasMany(x => x.Units).WithOne().HasForeignKey(u => u.BookingRoomId).OnDelete(DeleteBehavior.Cascade);
+        b.Navigation(x => x.Units).UsePropertyAccessMode(PropertyAccessMode.Field);
+        b.Ignore(x => x.RoomNumbers);
+        b.HasIndex(x => x.RoomId);
+    }
+}
+
+public class BookingRoomUnitConfig : IEntityTypeConfiguration<BookingRoomUnit>
+{
+    public void Configure(EntityTypeBuilder<BookingRoomUnit> b)
+    {
+        b.Property(x => x.Id).ValueGeneratedNever();
+        b.HasIndex(x => x.RoomUnitId);
+    }
+}
+
+public class BookingServiceLineConfig : IEntityTypeConfiguration<BookingServiceLine>
+{
+    public void Configure(EntityTypeBuilder<BookingServiceLine> b)
+    {
+        b.Property(x => x.Id).ValueGeneratedNever();
+        b.Ignore(x => x.LineTotal);
+    }
+}
+
+public class FoodCategoryConfig : IEntityTypeConfiguration<FoodCategory>
+{
+    public void Configure(EntityTypeBuilder<FoodCategory> b) { b.IgnoreEvents(); b.HasIndex(x => x.ShortCode).IsUnique(); }
+}
+
+public class DishConfig : IEntityTypeConfiguration<Dish>
+{
+    public void Configure(EntityTypeBuilder<Dish> b)
+    {
+        b.IgnoreEvents();
+        b.Property(x => x.Description).HasMaxLength(1000);
+        b.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class DiningTableConfig : IEntityTypeConfiguration<DiningTable>
+{
+    public void Configure(EntityTypeBuilder<DiningTable> b) { b.IgnoreEvents(); b.HasIndex(x => x.ShortCode).IsUnique(); }
+}
+
+public class TableReservationConfig : IEntityTypeConfiguration<TableReservation>
+{
+    public void Configure(EntityTypeBuilder<TableReservation> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => x.Code).IsUnique();
+        b.HasIndex(x => x.Date);
+        b.Property(x => x.SpecialRequest).HasMaxLength(2000);
+        b.ComplexProperty(x => x.Guest, c => c.Contact<TableReservation>());
+        b.Ignore(x => x.IsActive);
+    }
+}
+
+public class FoodOrderConfig : IEntityTypeConfiguration<FoodOrder>
+{
+    public void Configure(EntityTypeBuilder<FoodOrder> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => x.Code).IsUnique();
+        b.HasIndex(x => x.Status);
+        b.HasIndex(x => x.BookingId);
+        b.Property(x => x.Note).HasMaxLength(1000);
+        b.Property(x => x.CancellationRemarks).HasMaxLength(1000);
+        b.HasMany(x => x.Items).WithOne().HasForeignKey(i => i.FoodOrderId).OnDelete(DeleteBehavior.Cascade);
+        b.Navigation(x => x.Items).UsePropertyAccessMode(PropertyAccessMode.Field);
+        b.Ignore(x => x.Total);
+        b.Ignore(x => x.IsOpen);
+    }
+}
+
+public class FoodOrderItemConfig : IEntityTypeConfiguration<FoodOrderItem>
+{
+    public void Configure(EntityTypeBuilder<FoodOrderItem> b)
+    {
+        b.Property(x => x.Id).ValueGeneratedNever();
+        b.Ignore(x => x.LineTotal);
+    }
+}
+
+public class InvoiceConfig : IEntityTypeConfiguration<Invoice>
+{
+    public void Configure(EntityTypeBuilder<Invoice> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => x.InvoiceNumber).IsUnique();
+        b.HasIndex(x => x.IssuedAtUtc);
+        b.ComplexProperty(x => x.BillTo, c => c.Contact<Invoice>());
+        b.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.InvoiceId).OnDelete(DeleteBehavior.Cascade);
+        b.HasMany(x => x.Charges).WithOne().HasForeignKey(l => l.InvoiceId).OnDelete(DeleteBehavior.Cascade);
+        b.Navigation(x => x.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
+        b.Navigation(x => x.Charges).UsePropertyAccessMode(PropertyAccessMode.Field);
+        b.Ignore(x => x.AmountDue);
+        b.Property(x => x.ServiceChargeRate).HasPrecision(6, 4);
+        b.Property(x => x.VatRate).HasPrecision(6, 4);
+        b.Property(x => x.DiscountPercent).HasPrecision(6, 2);
+        b.Property(x => x.Remarks).HasMaxLength(1000);
+    }
+}
+
+public class InvoiceLineConfig : IEntityTypeConfiguration<InvoiceLine>
+{
+    public void Configure(EntityTypeBuilder<InvoiceLine> b) { b.Property(x => x.Id).ValueGeneratedNever(); b.Property(x => x.Quantity).HasPrecision(12, 3); }
+}
+
+public class InvoiceChargeConfig : IEntityTypeConfiguration<InvoiceCharge>
+{
+    public void Configure(EntityTypeBuilder<InvoiceCharge> b) => b.Property(x => x.Id).ValueGeneratedNever();
+}
+
+public class BranchConfig : IEntityTypeConfiguration<Branch> { public void Configure(EntityTypeBuilder<Branch> b) => b.IgnoreEvents(); }
+public class DepartmentConfig : IEntityTypeConfiguration<Department> { public void Configure(EntityTypeBuilder<Department> b) { b.IgnoreEvents(); b.HasIndex(x => x.Code).IsUnique(); } }
+public class DesignationConfig : IEntityTypeConfiguration<Designation> { public void Configure(EntityTypeBuilder<Designation> b) { b.IgnoreEvents(); b.HasIndex(x => x.Code).IsUnique(); } }
+
+public class StaffMemberConfig : IEntityTypeConfiguration<StaffMember>
+{
+    public void Configure(EntityTypeBuilder<StaffMember> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => x.Code).IsUnique();
+        b.HasIndex(x => x.Email).IsUnique();
+        b.HasIndex(x => x.UserId);
+        b.Property(x => x.Bio).HasMaxLength(4000);
+        b.HasOne(x => x.Branch).WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.SetNull);
+        b.HasOne(x => x.Department).WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.SetNull);
+        b.HasOne(x => x.Designation).WithMany().HasForeignKey(x => x.DesignationId).OnDelete(DeleteBehavior.SetNull);
+        b.Property(x => x.MonthlySalary).HasPrecision(14, 2);
+    }
+}
+
+public class WorkTaskConfig : IEntityTypeConfiguration<WorkTask>
+{
+    public void Configure(EntityTypeBuilder<WorkTask> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => x.Code).IsUnique();
+        b.Property(x => x.Details).HasMaxLength(4000);
+        // Task times are resort-local wall-clock times.
+        b.Property(x => x.StartAt).HasColumnType("timestamp without time zone");
+        b.Property(x => x.DueAt).HasColumnType("timestamp without time zone");
+    }
+}
+
+public class UnitConfig : IEntityTypeConfiguration<UnitOfMeasure> { public void Configure(EntityTypeBuilder<UnitOfMeasure> b) => b.IgnoreEvents(); }
+public class VendorConfig : IEntityTypeConfiguration<Vendor> { public void Configure(EntityTypeBuilder<Vendor> b) => b.IgnoreEvents(); }
+
+public class InventoryItemConfig : IEntityTypeConfiguration<InventoryItem>
+{
+    public void Configure(EntityTypeBuilder<InventoryItem> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => x.Code).IsUnique();
+        b.HasOne(x => x.Unit).WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Transactions).WithOne().HasForeignKey(t => t.InventoryItemId).OnDelete(DeleteBehavior.Cascade);
+        b.Navigation(x => x.Transactions).UsePropertyAccessMode(PropertyAccessMode.Field);
+        b.Ignore(x => x.IsLowStock);
+        b.Property(x => x.QuantityOnHand).HasPrecision(14, 3);
+        b.Property(x => x.ReorderLevel).HasPrecision(14, 3);
+    }
+}
+
+public class StockTransactionConfig : IEntityTypeConfiguration<StockTransaction>
+{
+    public void Configure(EntityTypeBuilder<StockTransaction> b)
+    {
+        b.Property(x => x.Id).ValueGeneratedNever();
+        b.Property(x => x.Quantity).HasPrecision(14, 3);
+        b.Ignore(x => x.Total);
+    }
+}
+
+public class ContentBlockConfig : IEntityTypeConfiguration<ContentBlock>
+{
+    public void Configure(EntityTypeBuilder<ContentBlock> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => new { x.Page, x.Key }).IsUnique();
+        b.Property(x => x.Body).HasMaxLength(8000);
+    }
+}
+
+public class GalleryImageConfig : IEntityTypeConfiguration<GalleryImage> { public void Configure(EntityTypeBuilder<GalleryImage> b) => b.IgnoreEvents(); }
+public class TestimonialConfig : IEntityTypeConfiguration<Testimonial> { public void Configure(EntityTypeBuilder<Testimonial> b) { b.IgnoreEvents(); b.Property(x => x.Quote).HasMaxLength(1500); } }
+public class SubscriberConfig : IEntityTypeConfiguration<NewsletterSubscriber> { public void Configure(EntityTypeBuilder<NewsletterSubscriber> b) { b.IgnoreEvents(); b.HasIndex(x => x.Email).IsUnique(); } }
+public class InquiryConfig : IEntityTypeConfiguration<Inquiry> { public void Configure(EntityTypeBuilder<Inquiry> b) { b.IgnoreEvents(); b.Property(x => x.Message).HasMaxLength(4000); b.Property(x => x.ResponseNote).HasMaxLength(2000); } }
+
+public class ResortProfileConfig : IEntityTypeConfiguration<ResortProfile>
+{
+    public void Configure(EntityTypeBuilder<ResortProfile> b)
+    {
+        b.IgnoreEvents();
+        b.Ignore(x => x.TaxPolicy);
+        b.Property(x => x.MapEmbedUrl).HasMaxLength(1000);
+        b.Property(x => x.ServiceChargeRate).HasPrecision(6, 4);
+        b.Property(x => x.VatRate).HasPrecision(6, 4);
+    }
+}
+
+public class CancellationReasonConfig : IEntityTypeConfiguration<CancellationReason>
+{
+    public void Configure(EntityTypeBuilder<CancellationReason> b) { b.IgnoreEvents(); b.HasIndex(x => x.Code).IsUnique(); }
+}

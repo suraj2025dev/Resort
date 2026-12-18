@@ -1,0 +1,93 @@
+@inject ServiceRunner Run
+
+<div class="table-responsive">
+    <table class="table table-hover align-middle">
+        <thead>
+            <tr>
+                <th>O. ID</th><th>Date</th><th>Guest Name</th><th>@(RoomService ? "Room No." : "Table No.")</th>@if (RoomService) { <th>Booking</th> }
+                <th>Particulars</th><th>Total Amount</th><th>Special Request</th><th>Order Status</th><th class="text-end">Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var o in Items)
+            {
+                var item = o;
+                <tr>
+                    <td>@item.Code</td>
+                    <td class="text-nowrap">@Fmt.DateTime(Clock.ToLocal(item.CreatedAtUtc))</td>
+                    <td>@(item.CustomerName ?? "N/A")</td>
+                    <td>@item.Where</td>
+                    @if (RoomService) { <td>@item.BookingCode</td> }
+                    <td class="position-relative">
+                        <button class="link-btn" @onclick="() => itemsFor = itemsFor == item.Id ? null : item.Id">Details</button>
+                        @if (itemsFor == item.Id)
+                        {
+                            <div class="popover-box" style="top:100%;left:0" @onclick="() => itemsFor = null">
+                                <table class="w-100"><tr><th>S.no.</th><th>Particulars</th><th>Qty</th><th class="text-end">Price</th></tr>
+                                    @{ var n = 1; }
+                                    @foreach (var i in item.Items) { <tr class="@(i.Status == FoodItemStatus.Cancelled ? "text-decoration-line-through" : "")"><td>@(n++)</td><td>@i.Title</td><td>@i.Quantity</td><td class="text-end">@Fmt.Npr(i.LineTotal)</td></tr> }
+                                </table>
+                            </div>
+                        }
+                    </td>
+                    <td class="text-nowrap">@Fmt.Npr(item.Total)</td>
+                    <td class="position-relative">
+                        <button class="link-btn" @onclick="() => noteFor = noteFor == item.Id ? null : item.Id">View Note</button>
+                        @if (noteFor == item.Id) { <div class="popover-box" style="top:100%;right:0" @onclick="() => noteFor = null">@(item.Note ?? "None")</div> }
+                    </td>
+                    <td><StatusBadge Text="@(item.Status == FoodOrderStatus.Open ? "Processing" : Fmt.Words(item.Status))" /></td>
+                    <td class="text-end text-nowrap">
+                        @if (item.Status == FoodOrderStatus.Open)
+                        {
+                            <a class="action-btn" title="Open order" href="admin/restaurant/orders/@item.Id"><i class="bi bi-pencil-square"></i></a>
+                            @if (item.Type == FoodOrderType.DineIn)
+                            {
+                                <a class="action-btn" title="Bill" href="admin/billing?order=@item.Id"><i class="bi bi-receipt"></i></a>
+                            }
+                            else
+                            {
+                                <button class="action-btn" title="Charge to room bill" @onclick="() => Act(s => s.ChargeToRoomAsync(item.Id))"><i class="bi bi-door-closed"></i></button>
+                            }
+                            <button class="action-btn danger" title="Cancel" @onclick="() => cancelTarget = item"><i class="bi bi-x-circle"></i></button>
+                        }
+                        else
+                        {
+                            <a class="action-btn" title="View" href="admin/restaurant/orders/@item.Id"><i class="bi bi-eye"></i></a>
+                        }
+                    </td>
+                </tr>
+            }
+            @if (Items.Count == 0) { <tr><td colspan="10" class="text-center text-muted-2 py-4">No orders found.</td></tr> }
+        </tbody>
+    </table>
+</div>
+@if (error is not null) { <div class="alert alert-danger py-2">@error</div> }
+
+<CancelDialog Show="cancelTarget is not null" ShowChanged="v => { if (!v) cancelTarget = null; }" Title="Cancel Order"
+              Subject="@cancelTarget?.Where" Scope="CancellationScope.FoodOrder" OnConfirm="Cancel" />
+
+@code {
+    [Parameter] public IReadOnlyList<FoodOrderRowDto> Items { get; set; } = [];
+    [Parameter] public bool RoomService { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Inject] private IClock Clock { get; set; } = default!;
+
+    private Guid? itemsFor;
+    private Guid? noteFor;
+    private FoodOrderRowDto? cancelTarget;
+    private string? error;
+
+    private async Task Act(Func<FoodOrderService, Task> action)
+    {
+        error = null;
+        try { await Run.Do(action); await OnChanged.InvokeAsync(); }
+        catch (DomainException ex) { error = ex.Message; }
+    }
+
+    private async Task Cancel((string Reason, string? Remarks) r)
+    {
+        var item = cancelTarget!;
+        cancelTarget = null;
+        await Act(s => s.CancelAsync(item.Id, r.Reason, r.Remarks));
+    }
+}

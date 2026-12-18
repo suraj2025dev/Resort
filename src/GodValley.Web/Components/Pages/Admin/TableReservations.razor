@@ -1,0 +1,42 @@
+@page "/admin/table-reservations"
+@using GodValley.Application.Features.Restaurant
+@using GodValley.Domain.Restaurant
+
+<PageTitle>Restaurant Reservations | God Valley Admin</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center">
+    <h1 class="admin-title">Restaurant Reservation List</h1>
+    <a class="btn btn-accent" href="admin/table-reservations/new"><i class="bi bi-plus-lg"></i> New Reservation</a>
+</div>
+<div class="panel">
+    <div class="row g-2 mb-3">
+        <div class="col-md-4"><input class="form-control" placeholder="Search by code, guest or phone" @bind="search" @bind:event="oninput" @bind:after="Reload" aria-label="Search" /></div>
+        <div class="col-md-3">
+            <select class="form-select" @bind="status" @bind:after="Reload" aria-label="Status">
+                <option value="">All statuses</option>
+                @foreach (var s in Enum.GetValues<TableReservationStatus>()) { <option value="@s">@Fmt.Words(s)</option> }
+            </select>
+        </div>
+        <div class="col-md-3"><input type="date" class="form-control" @bind="date" @bind:after="Reload" aria-label="Date" /></div>
+    </div>
+    <TableReservationsTable Items="result.Items" OnChanged="Load" />
+    <Pager Page="result.Page" TotalPages="result.TotalPages" TotalCount="result.TotalCount" PageChanged="Go" />
+</div>
+
+@code {
+    private string? search;
+    private string status = "";
+    private DateOnly? date;
+    private int page = 1;
+    private PagedResult<TableReservationRowDto> result = new([], 0, 1, 15);
+
+    protected override Task OnInitializedAsync() => Load();
+    private Task Reload() { page = 1; return Load(); }
+    private Task Go(int p) { page = p; return Load(); }
+
+    private async Task Load()
+    {
+        TableReservationStatus? st = Enum.TryParse<TableReservationStatus>(status, out var x) ? x : null;
+        result = await Run.Do((TableReservationService s) => s.ListAsync(search, st, date, page, 15));
+    }
+}

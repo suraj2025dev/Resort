@@ -1,0 +1,46 @@
+@page "/packages"
+@using GodValley.Application.Features.Cms
+@using GodValley.Application.Features.Packages
+@using GodValley.Domain.Cms
+@using GodValley.Domain.Packages
+
+<PageTitle>Packages | God Valley Resort</PageTitle>
+
+<section class="page-banner" style="background-image:url('@(intro?.Image ?? "images/packages/winter.jpg")')">
+    <div class="container inner">
+        <h1>@(intro?.Title ?? "Explore our Packages")</h1>
+        <a href="booking" class="btn btn-gv-outline bg-white">BOOK NOW</a>
+    </div>
+</section>
+
+<section class="container py-5">
+    @if (intro?.Body is not null) { <p class="text-center mx-auto mb-5" style="max-width:760px">@intro.Body</p> }
+    @foreach (var p in packages)
+    {
+        <div class="package-row row g-0">
+            <div class="col-md-5"><img src="@p.CoverImage" alt="@p.Title" loading="lazy" /></div>
+            <div class="col-md-7 p-4 d-flex flex-column">
+                <h2 class="h3 mb-0">@p.Title</h2>
+                <div class="d-flex justify-content-between flex-wrap gap-2 mb-2">
+                    <span class="text-muted">@p.Subtitle · @p.Duration</span>
+                    <span class="price">@Fmt.Npr(p.RatePerPerson) / Per Person</span>
+                </div>
+                <p class="flex-grow-1">@Shorten(p.Description)</p>
+                <div><a href="packages/@p.Id" class="btn btn-gv-outline">SEE DETAILS</a></div>
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    private List<Package> packages = [];
+    private ContentBlock? intro;
+
+    protected override async Task OnInitializedAsync()
+    {
+        packages = await Run.Do((PackageService s) => s.ListAsync(activeOnly: true));
+        intro = (await Run.Do((CmsService s) => s.GetPageAsync("PACKAGES"))).GetValueOrDefault("intro");
+    }
+
+    private static string? Shorten(string? text) => text is { Length: > 420 } ? text[..420].TrimEnd() + "…" : text;
+}

@@ -1,0 +1,54 @@
+@using GodValley.Application.Features.Rooms
+@inject NavigationManager Nav
+@inject IClock Clock
+
+<div class="booking-widget @Class">
+    <div class="row g-3 align-items-end">
+        <div class="col-6 col-md">
+            <label for="bw-in">Check In <span class="text-danger">*</span></label>
+            <input id="bw-in" type="date" class="form-control" @bind="checkIn" min="@Clock.Today.ToString("yyyy-MM-dd")" />
+        </div>
+        <div class="col-6 col-md">
+            <label for="bw-out">Check Out <span class="text-danger">*</span></label>
+            <input id="bw-out" type="date" class="form-control" @bind="checkOut" min="@checkIn.AddDays(1).ToString("yyyy-MM-dd")" />
+        </div>
+        <div class="col-auto">
+            <label class="d-block">Adults</label>
+            <Stepper @bind-Value="adults" Min="1" Max="20" />
+        </div>
+        <div class="col-auto">
+            <label class="d-block">Children</label>
+            <Stepper @bind-Value="children" Min="0" Max="20" />
+        </div>
+        <div class="col-12 col-md-auto">
+            <button class="btn btn-dark w-100 px-4" @onclick="Go">CHECK AVAILABILITY</button>
+        </div>
+    </div>
+    @if (error is not null) { <div class="text-danger small mt-2">@error</div> }
+</div>
+
+@code {
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public Guid? RoomId { get; set; }
+
+    private DateOnly checkIn;
+    private DateOnly checkOut;
+    private int adults = 2;
+    private int children;
+    private string? error;
+
+    protected override void OnInitialized()
+    {
+        checkIn = Clock.Today.AddDays(1);
+        checkOut = checkIn.AddDays(1);
+    }
+
+    private void Go()
+    {
+        if (checkOut <= checkIn) { error = "Check-out must be after check-in."; return; }
+        if (checkIn < Clock.Today) { error = "Check-in cannot be in the past."; return; }
+        var url = $"booking?checkIn={checkIn:yyyy-MM-dd}&checkOut={checkOut:yyyy-MM-dd}&adults={adults}&children={children}";
+        if (RoomId is not null) url += $"&room={RoomId}";
+        Nav.NavigateTo(url);
+    }
+}

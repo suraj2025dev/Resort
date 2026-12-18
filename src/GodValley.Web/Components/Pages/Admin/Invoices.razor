@@ -1,0 +1,64 @@
+@page "/admin/invoices"
+@using GodValley.Application.Features.Billing
+@using GodValley.Domain.Billing
+
+<PageTitle>Invoices | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Invoices</h1>
+<div class="panel">
+    <div class="row g-2 mb-3">
+        <div class="col-md-4"><input class="form-control" placeholder="Search invoice, reference or name" @bind="search" @bind:event="oninput" @bind:after="Reload" aria-label="Search" /></div>
+        <div class="col-md-2">
+            <select class="form-select" @bind="kind" @bind:after="Reload" aria-label="Type">
+                <option value="">All</option>
+                <option value="Resort">Resort</option>
+                <option value="Restaurant">Restaurant</option>
+            </select>
+        </div>
+        <div class="col-md-2"><input type="date" class="form-control" @bind="from" @bind:after="Reload" aria-label="From" /></div>
+        <div class="col-md-2"><input type="date" class="form-control" @bind="to" @bind:after="Reload" aria-label="To" /></div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Invoice</th><th>Date</th><th>Type</th><th>Reference</th><th>Bill to</th><th>Method</th><th class="text-end">Total</th><th>Status</th><th>Issued by</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var i in result.Items)
+                {
+                    <tr>
+                        <td>@i.InvoiceNumber</td>
+                        <td class="text-nowrap">@Fmt.DateTime(Clock.ToLocal(i.IssuedAtUtc))</td>
+                        <td>@i.Kind</td>
+                        <td>@i.Reference</td>
+                        <td>@i.BillTo</td>
+                        <td>@Fmt.Words(i.Method)</td>
+                        <td class="text-end text-nowrap">@Fmt.Npr(i.GrandTotal)</td>
+                        <td><StatusBadge Text="@i.Status.ToString()" /></td>
+                        <td>@i.IssuedBy</td>
+                        <td class="text-end"><a class="action-btn" title="View" href="admin/invoices/@i.Id"><i class="bi bi-eye"></i></a></td>
+                    </tr>
+                }
+                @if (result.Items.Count == 0) { <tr><td colspan="10" class="text-center text-muted-2 py-4">No invoices found.</td></tr> }
+            </tbody>
+        </table>
+    </div>
+    <Pager Page="result.Page" TotalPages="result.TotalPages" TotalCount="result.TotalCount" PageChanged="Go" />
+</div>
+
+@code {
+    private string? search;
+    private string kind = "";
+    private DateOnly? from;
+    private DateOnly? to;
+    private int page = 1;
+    private PagedResult<InvoiceRowDto> result = new([], 0, 1, 20);
+
+    protected override Task OnInitializedAsync() => Load();
+    private Task Reload() { page = 1; return Load(); }
+    private Task Go(int p) { page = p; return Load(); }
+
+    private async Task Load()
+    {
+        InvoiceKind? k = Enum.TryParse<InvoiceKind>(kind, out var x) ? x : null;
+        result = await Run.Do((BillingService s) => s.ListAsync(k, from, to, search, page, 20));
+    }
+}

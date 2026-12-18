@@ -1,0 +1,92 @@
+@page "/admin"
+@using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Restaurant
+@using GodValley.Domain.Restaurant
+
+<PageTitle>Dashboard | God Valley Admin</PageTitle>
+
+<StatCards @ref="cards" />
+
+<div class="panel">
+    <div class="d-flex flex-wrap align-items-center gap-3">
+        <div class="admin-tabs flex-grow-1 mb-0 border-0">
+            @foreach (var (key, label) in tabs)
+            {
+                var k = key;
+                <button class="@(tab == k ? "active" : "")" @onclick="() => SwitchTab(k)">@label</button>
+            }
+        </div>
+        <input class="form-control form-control-sm" style="max-width:240px" placeholder="Search" @bind="search" @bind:event="oninput" @bind:after="Load" aria-label="Search" />
+    </div>
+    <hr class="mt-2" />
+    @switch (tab)
+    {
+        case "bookings":
+            <BookingsTable Items="bookings.Items" OnChanged="Changed" />
+            <Pager Page="bookings.Page" TotalPages="bookings.TotalPages" TotalCount="bookings.TotalCount" PageChanged="Go" />
+            break;
+        case "orders":
+            <FoodOrdersTable Items="orders.Items" OnChanged="Changed" />
+            <Pager Page="orders.Page" TotalPages="orders.TotalPages" TotalCount="orders.TotalCount" PageChanged="Go" />
+            break;
+        case "roomservice":
+            <FoodOrdersTable Items="orders.Items" RoomService="true" OnChanged="Changed" />
+            <Pager Page="orders.Page" TotalPages="orders.TotalPages" TotalCount="orders.TotalCount" PageChanged="Go" />
+            break;
+        case "tables":
+            <TableReservationsTable Items="tables.Items" OnChanged="Changed" />
+            <Pager Page="tables.Page" TotalPages="tables.TotalPages" TotalCount="tables.TotalCount" PageChanged="Go" />
+            break;
+    }
+</div>
+
+@code {
+    private readonly (string, string)[] tabs = [("bookings", "Booking List"), ("orders", "Restaurant Orders"), ("roomservice", "Room Service Orders"), ("tables", "Restaurant Reservation")];
+    private string tab = "bookings";
+    private string? search;
+    private int page = 1;
+    private StatCards? cards;
+    private PagedResult<BookingListItemDto> bookings = new([], 0, 1, 10);
+    private PagedResult<FoodOrderRowDto> orders = new([], 0, 1, 10);
+    private PagedResult<TableReservationRowDto> tables = new([], 0, 1, 10);
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task SwitchTab(string k)
+    {
+        tab = k;
+        page = 1;
+        await Load();
+    }
+
+    private async Task Go(int p)
+    {
+        page = p;
+        await Load();
+    }
+
+    private async Task Changed()
+    {
+        await Load();
+        if (cards is not null) await cards.RefreshAsync();
+    }
+
+    private async Task Load()
+    {
+        switch (tab)
+        {
+            case "bookings":
+                bookings = await Run.Do((BookingService s) => s.ListAsync(new BookingFilter { Search = search, Page = page, PageSize = 10 }));
+                break;
+            case "orders":
+                orders = await Run.Do((FoodOrderService s) => s.ListAsync(FoodOrderType.DineIn, null, search, page, 10));
+                break;
+            case "roomservice":
+                orders = await Run.Do((FoodOrderService s) => s.ListAsync(FoodOrderType.RoomService, null, search, page, 10));
+                break;
+            case "tables":
+                tables = await Run.Do((TableReservationService s) => s.ListAsync(search, null, null, page, 10));
+                break;
+        }
+    }
+}

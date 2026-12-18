@@ -1,0 +1,162 @@
+@page "/admin/restaurant/orders/{Id:guid}"
+@using GodValley.Application.Features.Restaurant
+@using GodValley.Domain.Restaurant
+@using GodValley.Domain.Settings
+
+<PageTitle>Order @order?.Code | God Valley Admin</PageTitle>
+
+@if (order is null)
+{
+    <div class="panel text-center py-5">@(loaded ? "Order not found." : "Loading...")</div>
+}
+else
+{
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <h1 class="admin-title">Order #@order.Code</h1>
+        <div class="d-flex gap-2">
+            <a class="btn btn-ghost" href="@(order.Type == FoodOrderType.RoomService ? "admin/room-service" : "admin/restaurant/orders")"><i class="bi bi-arrow-left"></i> Back</a>
+            @if (IsOpen)
+            {
+                <button class="btn btn-ghost" @onclick="() => adding = !adding"><i class="bi bi-plus-lg"></i> Add items</button>
+                @if (order.Type == FoodOrderType.DineIn)
+                {
+                    <a class="btn btn-accent" href="admin/billing?order=@order.Id"><i class="bi bi-receipt"></i> Bill</a>
+                }
+                else
+                {
+                    <button class="btn btn-accent" @onclick="ChargeToRoom"><i class="bi bi-door-closed"></i> Charge to room</button>
+                }
+                <button class="btn btn-outline-danger" @onclick="() => cancelling = true">Cancel order</button>
+            }
+        </div>
+    </div>
+    <Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+    <div class="row g-3">
+        <div class="col-lg-8">
+            <div class="panel">
+                <table class="table align-middle">
+                    <thead><tr><th>#</th><th>Particulars</th><th>Qty</th><th>Rate</th><th class="text-end">Amount</th><th>Status</th><th></th></tr></thead>
+                    <tbody>
+                        @{ var n = 1; }
+                        @foreach (var i in order.Items)
+                        {
+                            var item = i;
+                            <tr class="@(item.Status == FoodItemStatus.Cancelled ? "text-decoration-line-through text-muted-2" : "")">
+                                <td>@(n++)</td>
+                                <td>@item.Title @if (item.Remarks is not null) { <div class="small text-muted-2">@item.Remarks</div> }</td>
+                                <td>@item.Quantity</td>
+                                <td>@Fmt.Npr(item.Rate)</td>
+                                <td class="text-end">@Fmt.Npr(item.LineTotal)</td>
+                                <td><StatusBadge Text="@Fmt.Words(item.Status)" /></td>
+                                <td class="text-end text-nowrap">
+                                    @if (IsOpen && item.Status == FoodItemStatus.Processing)
+                                    {
+                                        <button class="action-btn" title="Mark served" @onclick="() => SetStatus(item.Id, FoodItemStatus.Served)"><i class="bi bi-check2-circle"></i></button>
+                                        <button class="action-btn danger" title="Cancel item" @onclick="() => SetStatus(item.Id, FoodItemStatus.Cancelled)"><i class="bi bi-x-circle"></i></button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot><tr><th colspan="4">Total (before service charge and VAT)</th><th class="text-end">@Fmt.Npr(order.Total)</th><th colspan="2"></th></tr></tfoot>
+                </table>
+            </div>
+            @if (adding && IsOpen)
+            {
+                <div class="panel mt-3">
+                    <h2 class="h6 mb-3">Add items</h2>
+                    <input class="form-control mb-3" placeholder="Search dishes" @bind="search" @bind:event="oninput" aria-label="Search dishes" />
+                    <div class="row g-2">
+                        @foreach (var d in dishes.Where(d => d.IsAvailable && (string.IsNullOrWhiteSpace(search) || d.Title.Contains(search, StringComparison.OrdinalIgnoreCase))).Take(24))
+                        {
+                            var dish = d;
+                            <div class="col-md-6 d-flex justify-content-between align-items-center border-bottom border-secondary-subtle py-1">
+                                <span>@dish.Title <span class="text-muted-2 small">@Fmt.Npr(dish.Rate)</span></span>
+                                <Stepper Value="@Qty(dish.Id)" ValueChanged="v => cart[dish.Id] = v" Label="@dish.Title" />
+                            </div>
+                        }
+                    </div>
+                    <div class="text-end mt-3">
+                        <button class="btn btn-accent" disabled="@(Busy || cart.Values.Sum() == 0)" @onclick="AddItems">Add to order</button>
+                    </div>
+                </div>
+            }
+        </div>
+        <div class="col-lg-4">
+            <div class="panel">
+                <dl class="row mb-0 small">
+                    <dt class="col-5">Type</dt><dd class="col-7">@(order.Type == FoodOrderType.DineIn ? "Dine in" : "Room service")</dd>
+                    <dt class="col-5">@(order.Type == FoodOrderType.DineIn ? "Table" : "Room")</dt><dd class="col-7">@order.Where</dd>
+                    @if (order.BookingCode is not null) { <dt class="col-5">Booking</dt><dd class="col-7"><a href="admin/bookings/@order.BookingId">#@order.BookingCode</a></dd> }
+                    <dt class="col-5">Guest</dt><dd class="col-7">@(order.CustomerName ?? "Walk-in")</dd>
+                    <dt class="col-5">Ordered</dt><dd class="col-7">@Fmt.DateTime(Clock.ToLocal(order.CreatedAtUtc))</dd>
+                    <dt class="col-5">Status</dt><dd class="col-7"><StatusBadge Text="@(IsOpen ? "Processing" : Fmt.Words(order.Status))" /></dd>
+                </dl>
+                <label class="form-label mt-3" for="fo-note">Special request</label>
+                <textarea id="fo-note" class="form-control" rows="3" @bind="note" disabled="@(!IsOpen)"></textarea>
+                @if (IsOpen) { <button class="btn btn-ghost btn-sm mt-2" @onclick="SaveNote">Save note</button> }
+            </div>
+        </div>
+    </div>
+
+    <CancelDialog Show="cancelling" ShowChanged="v => cancelling = v" Title="Cancel Order" Subject="@order.Where"
+                  Scope="CancellationScope.FoodOrder" OnConfirm="Cancel" />
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private FoodOrderRowDto? order;
+    private bool loaded;
+    private bool adding;
+    private bool cancelling;
+    private string? note;
+    private string? search;
+    private IReadOnlyList<DishDto> dishes = [];
+    private readonly Dictionary<Guid, int> cart = [];
+
+    private bool IsOpen => order?.Status == FoodOrderStatus.Open;
+    private int Qty(Guid id) => cart.GetValueOrDefault(id);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await Load();
+        dishes = await Run.Do((MenuService s) => s.ListDishesAsync(true));
+    }
+
+    private async Task Load()
+    {
+        order = await Run.Do((FoodOrderService s) => s.GetAsync(Id));
+        note = order?.Note;
+        loaded = true;
+    }
+
+    private async Task SetStatus(Guid itemId, FoodItemStatus status)
+    {
+        if (await Attempt(() => Run.Do((FoodOrderService s) => s.SetItemStatusAsync(Id, itemId, status)))) await Load();
+    }
+
+    private async Task AddItems()
+    {
+        var items = cart.Where(c => c.Value > 0).Select(c => new OrderItemRequest(c.Key, c.Value)).ToList();
+        if (await Attempt(() => Run.Do((FoodOrderService s) => s.AddItemsAsync(Id, items)), "Items added to the order."))
+        {
+            cart.Clear();
+            adding = false;
+            await Load();
+        }
+    }
+
+    private Task SaveNote() => Attempt(() => Run.Do((FoodOrderService s) => s.UpdateNoteAsync(Id, note)), "Note saved.");
+
+    private async Task ChargeToRoom()
+    {
+        if (await Attempt(() => Run.Do((FoodOrderService s) => s.ChargeToRoomAsync(Id)), "Order added to the guest's room bill.")) await Load();
+    }
+
+    private async Task Cancel((string Reason, string? Remarks) r)
+    {
+        cancelling = false;
+        if (await Attempt(() => Run.Do((FoodOrderService s) => s.CancelAsync(Id, r.Reason, r.Remarks)), "Order cancelled.")) await Load();
+    }
+}

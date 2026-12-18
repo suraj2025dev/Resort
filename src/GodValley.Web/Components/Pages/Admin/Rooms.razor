@@ -1,0 +1,219 @@
+@page "/admin/rooms"
+@using GodValley.Application.Features.Rooms
+@using GodValley.Domain.Rooms
+
+<PageTitle>Rooms | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Rooms</h1>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<div class="panel">
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+        <button class="cat-pill @(view == "all" ? "active" : "")" @onclick='() => SetView("all")'>ALL ROOMS</button>
+        <button class="cat-pill @(view == "available" ? "active" : "")" @onclick='() => SetView("available")'>AVAILABLE ROOMS</button>
+        <button class="cat-pill @(view == "booked" ? "active" : "")" @onclick='() => SetView("booked")'>BOOKED ROOMS</button>
+        <button class="cat-pill @(view == "offerings" ? "active" : "")" @onclick='() => SetView("offerings")'>ROOM OFFERINGS</button>
+        <div class="ms-auto d-flex gap-2">
+            @if (view != "offerings")
+            {
+                <input class="form-control" style="max-width:220px" placeholder="Search" @bind="search" @bind:event="oninput" @bind:after="Load" aria-label="Search rooms" />
+                <button class="btn btn-accent text-nowrap" @onclick="OpenAddUnit"><i class="bi bi-plus-lg"></i> Add New Room</button>
+            }
+            else
+            {
+                <button class="btn btn-accent text-nowrap" @onclick="() => OpenEditor(null)"><i class="bi bi-plus-lg"></i> New Room Offering</button>
+            }
+        </div>
+    </div>
+
+    @if (view != "offerings")
+    {
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead><tr><th>Room No.</th><th>Room Name</th><th>Room Type</th><th>Capacity</th><th>Phone</th><th>Amenities</th><th>Rate</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+                <tbody>
+                    @foreach (var u in units)
+                    {
+                        var unit = u;
+                        <tr>
+                            <td class="fw-bold">@unit.RoomNumber</td>
+                            <td>@unit.RoomName</td>
+                            <td>@unit.RoomType</td>
+                            <td class="text-nowrap">@unit.MaxAdults Adults<br />@unit.MaxChildren Child</td>
+                            <td>@(unit.Phone ?? "-")</td>
+                            <td class="small" style="max-width:240px">@string.Join(", ", unit.Amenities)</td>
+                            <td class="text-nowrap">@Fmt.Npr(unit.Rate)/-</td>
+                            <td><StatusBadge Text="@unit.Occupancy" /></td>
+                            <td class="text-end text-nowrap">
+                                <select class="form-select form-select-sm d-inline-block w-auto" value="@unit.UnitStatus" aria-label="Room status"
+                                        @onchange="e => SetStatus(unit, e.Value?.ToString())">
+                                    @foreach (var s in Enum.GetValues<RoomUnitStatus>()) { <option value="@s">@Fmt.Words(s)</option> }
+                                </select>
+                                <button class="action-btn danger" title="Delete room" @onclick="() => deleteUnit = unit"><i class="bi bi-trash"></i></button>
+                            </td>
+                        </tr>
+                    }
+                    @if (units.Count == 0) { <tr><td colspan="9" class="text-center text-muted-2 py-4">No rooms found.</td></tr> }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead><tr><th></th><th>Code</th><th>Name</th><th>Type</th><th>Rate / night</th><th>Guests</th><th>Rooms</th><th>Website</th><th class="text-end">Actions</th></tr></thead>
+                <tbody>
+                    @foreach (var r in offerings)
+                    {
+                        var room = r;
+                        <tr>
+                            <td>@if (room.CoverImage is not null) { <img src="@room.CoverImage" alt="" style="width:64px;height:44px;object-fit:cover;border-radius:6px" /> }</td>
+                            <td>@room.Code</td>
+                            <td>@room.Name @if (room.IsFeatured) { <i class="bi bi-star-fill text-warning" title="Featured"></i> }</td>
+                            <td>@room.RoomType</td>
+                            <td>@Fmt.Npr(room.RatePerNight)</td>
+                            <td>@room.MaxAdults + @room.MaxChildren</td>
+                            <td>@room.UnitCount</td>
+                            <td>@(room.IsActive ? "Shown" : "Hidden")</td>
+                            <td class="text-end"><button class="action-btn" title="Edit" @onclick="() => OpenEditor(room.Id)"><i class="bi bi-pencil-square"></i></button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+<Modal Show="showAddUnit" ShowChanged="v => showAddUnit = v" Title="Add New Room">
+    <ChildContent>
+    <div class="mb-3">
+        <label class="form-label" for="au-room">Room offering</label>
+        <select id="au-room" class="form-select" @bind="newUnit.RoomId">
+            <option value="@Guid.Empty">Select</option>
+            @foreach (var r in offerings) { <option value="@r.Id">@r.Name (@r.RoomType)</option> }
+        </select>
+    </div>
+    <div class="row g-2">
+        <div class="col-4"><label class="form-label" for="au-no">Room No.</label><input id="au-no" class="form-control" @bind="newUnit.Number" /></div>
+        <div class="col-4"><label class="form-label" for="au-ph">Phone ext.</label><input id="au-ph" class="form-control" @bind="newUnit.Phone" /></div>
+        <div class="col-4"><label class="form-label" for="au-fl">Floor</label><input id="au-fl" class="form-control" @bind="newUnit.Floor" /></div>
+    </div>
+    <div class="small text-muted-2 mt-2">Rate, capacity and amenities come from the room offering. Edit them under Room Offerings.</div>
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-ghost" @onclick="() => showAddUnit = false">Cancel</button>
+        <button class="btn btn-accent" disabled="@Busy" @onclick="AddUnit">Create</button>
+    </Footer>
+</Modal>
+
+<Modal Show="editor is not null" ShowChanged='v => { if (!v) editor = null; }' Title="@(editor?.Id is null ? "New Room Offering" : "Edit Room Offering")" Size="lg">
+    <ChildContent>
+    @if (editor is not null)
+    {
+        <div class="row g-2">
+            <div class="col-md-3"><label class="form-label" for="ro-code">Code</label><input id="ro-code" class="form-control" @bind="editor.Code" /></div>
+            <div class="col-md-5"><label class="form-label" for="ro-name">Name</label><input id="ro-name" class="form-control" @bind="editor.Name" /></div>
+            <div class="col-md-4">
+                <label class="form-label" for="ro-type">Room type</label>
+                <select id="ro-type" class="form-select" @bind="editor.RoomTypeId">
+                    <option value="@Guid.Empty">Select</option>
+                    @foreach (var t in types) { <option value="@t.Id">@t.Title</option> }
+                </select>
+            </div>
+            <div class="col-md-4"><label class="form-label" for="ro-rate">Rate per night (NPR)</label><input id="ro-rate" type="number" class="form-control" @bind="editor.RatePerNight" /></div>
+            <div class="col-md-2"><label class="form-label" for="ro-ad">Adults</label><input id="ro-ad" type="number" class="form-control" @bind="editor.MaxAdults" /></div>
+            <div class="col-md-2"><label class="form-label" for="ro-ch">Children</label><input id="ro-ch" type="number" class="form-control" @bind="editor.MaxChildren" /></div>
+            <div class="col-md-2"><label class="form-label" for="ro-bed">Bed</label><input id="ro-bed" class="form-control" @bind="editor.BedInfo" /></div>
+            <div class="col-md-2"><label class="form-label" for="ro-size">Size</label><input id="ro-size" class="form-control" @bind="editor.Size" /></div>
+            <div class="col-12"><label class="form-label" for="ro-tag">Tagline</label><input id="ro-tag" class="form-control" @bind="editor.Tagline" /></div>
+            <div class="col-md-7"><label class="form-label" for="ro-desc">Description</label><textarea id="ro-desc" class="form-control" rows="5" @bind="editor.Description"></textarea></div>
+            <div class="col-md-5"><label class="form-label" for="ro-am">Amenities (one per line)</label><textarea id="ro-am" class="form-control" rows="5" @bind="editor.Amenities"></textarea></div>
+            <div class="col-12"><label class="form-label">Photos</label><ImageUpload @bind-Images="editor.Images" Max="8" Folder="rooms" /></div>
+            <div class="col-md-3"><label class="form-label" for="ro-ord">Display order</label><input id="ro-ord" type="number" class="form-control" @bind="editor.DisplayOrder" /></div>
+            <div class="col-md-9 d-flex align-items-end gap-4">
+                <label class="form-check"><input type="checkbox" class="form-check-input" @bind="editor.IsActive" /> Show on website</label>
+                <label class="form-check"><input type="checkbox" class="form-check-input" @bind="editor.IsFeatured" /> Featured on home page</label>
+            </div>
+        </div>
+        @if (ErrorMessage is not null) { <div class="alert alert-danger py-2 mt-3">@ErrorMessage</div> }
+    }
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-ghost" @onclick="() => editor = null">Cancel</button>
+        <button class="btn btn-accent" disabled="@Busy" @onclick="SaveOffering">Save</button>
+    </Footer>
+</Modal>
+
+<ConfirmDialog Show="deleteUnit is not null" ShowChanged='v => { if (!v) deleteUnit = null; }' Title="Delete room?"
+               Message="@($"Room {deleteUnit?.RoomNumber} will be removed. Rooms with bookings can't be deleted; set them to Maintenance instead.")"
+               ConfirmText="Delete" OnConfirm="DeleteUnit" />
+<SuccessDialog Show="created" ShowChanged="v => created = v">Room created successfully.</SuccessDialog>
+
+@code {
+    private string view = "all";
+    private string? search;
+    private IReadOnlyList<RoomUnitRowDto> units = [];
+    private IReadOnlyList<RoomCardDto> offerings = [];
+    private List<RoomType> types = [];
+    private bool showAddUnit;
+    private bool created;
+    private RoomInput? editor;
+    private RoomUnitRowDto? deleteUnit;
+    private NewUnit newUnit = new();
+
+    private sealed class NewUnit { public Guid RoomId { get; set; } public string Number { get; set; } = ""; public string? Phone { get; set; } public string? Floor { get; set; } }
+
+    protected override async Task OnInitializedAsync()
+    {
+        types = await Run.Do((RoomService s) => s.ListTypesAsync());
+        await Load();
+    }
+
+    private Task SetView(string v) { view = v; return Load(); }
+
+    private async Task Load()
+    {
+        offerings = await Run.Do((RoomService s) => s.ListAsync(false));
+        if (view != "offerings") units = await Run.Do((RoomService s) => s.ListUnitsAsync(view, search));
+    }
+
+    private void OpenAddUnit() { ClearMessages(); newUnit = new(); showAddUnit = true; }
+
+    private async Task AddUnit()
+    {
+        if (newUnit.RoomId == Guid.Empty || string.IsNullOrWhiteSpace(newUnit.Number)) { ErrorMessage = "Choose a room offering and enter a room number."; showAddUnit = false; return; }
+        var u = newUnit;
+        showAddUnit = false;
+        if (await Attempt(() => Run.Do((RoomService s) => s.AddUnitAsync(u.RoomId, u.Number, u.Phone, u.Floor)))) { created = true; await Load(); }
+    }
+
+    private async Task SetStatus(RoomUnitRowDto unit, string? value)
+    {
+        if (!Enum.TryParse<RoomUnitStatus>(value, out var status)) return;
+        if (await Attempt(() => Run.Do((RoomService s) => s.SetUnitStatusAsync(unit.RoomId, unit.UnitId, status)), $"Room {unit.RoomNumber} set to {Fmt.Words(status)}.")) await Load();
+    }
+
+    private async Task DeleteUnit()
+    {
+        var u = deleteUnit!;
+        deleteUnit = null;
+        if (await Attempt(() => Run.Do((RoomService s) => s.RemoveUnitAsync(u.RoomId, u.UnitId)), $"Room {u.RoomNumber} deleted.")) await Load();
+    }
+
+    private async Task OpenEditor(Guid? id)
+    {
+        ClearMessages();
+        editor = id is null ? new RoomInput() : await Run.Do((RoomService s) => s.GetInputAsync(id.Value));
+    }
+
+    private async Task SaveOffering()
+    {
+        var input = editor!;
+        if (input.RoomTypeId == Guid.Empty || string.IsNullOrWhiteSpace(input.Code) || string.IsNullOrWhiteSpace(input.Name))
+        {
+            ErrorMessage = "Code, name and room type are required.";
+            return;
+        }
+        if (await Attempt(() => Run.Do((RoomService s) => s.SaveAsync(input)), "Room offering saved.")) { editor = null; await Load(); }
+    }
+}

@@ -1,0 +1,7 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+src/GodValley.Web/wwwroot/uploads/
+appsettings.Production.json

@@ -1,0 +1,74 @@
+@using GodValley.Application.Features.Staff
+@using GodValley.Application.Features.Tasks
+@using GodValley.Domain.Staff
+@using GodValley.Domain.Tasks
+@inject ServiceRunner Run
+
+<Modal Show="Input is not null" ShowChanged="Close" Title="@(Input?.Id is null ? "Create Task / Event" : "Edit Task / Event")">
+    <ChildContent>
+        @if (Input is not null)
+        {
+            <div class="mb-2"><label class="form-label" for="te-title">Title</label><input id="te-title" class="form-control" @bind="Input.Title" /></div>
+            <div class="row g-2">
+                <div class="col-6"><label class="form-label" for="te-start">Start</label><input id="te-start" type="datetime-local" class="form-control" @bind="Input.StartAt" /></div>
+                <div class="col-6"><label class="form-label" for="te-due">End</label><input id="te-due" type="datetime-local" class="form-control" @bind="Input.DueAt" /></div>
+                <div class="col-6">
+                    <label class="form-label" for="te-cat">Type</label>
+                    <select id="te-cat" class="form-select" @bind="Input.Category">@foreach (var c in Enum.GetValues<TaskCategory>()) { <option value="@c">@c</option> }</select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label" for="te-pri">Priority</label>
+                    <select id="te-pri" class="form-select" @bind="Input.Priority">@foreach (var p in Enum.GetValues<TaskPriority>()) { <option value="@p">@p</option> }</select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label" for="te-asg">Assign to</label>
+                    <select id="te-asg" class="form-select" @bind="Input.AssignedToStaffId">
+                        <option value="">Nobody</option>
+                        @foreach (var s in staff) { <option value="@s.Id">@s.FullName</option> }
+                    </select>
+                </div>
+                <div class="col-12"><label class="form-label" for="te-det">Details</label><textarea id="te-det" class="form-control" rows="4" @bind="Input.Details"></textarea></div>
+            </div>
+            @if (error is not null) { <div class="alert alert-danger py-2 mt-3">@error</div> }
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-ghost" @onclick="() => Close(false)">Cancel</button>
+        <button class="btn btn-accent" disabled="@busy" @onclick="Save">Save</button>
+    </Footer>
+</Modal>
+
+@code {
+    [Parameter] public TaskInput? Input { get; set; }
+    [Parameter] public EventCallback<TaskInput?> InputChanged { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private List<StaffMember> staff = [];
+    private string? error;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync() => staff = await Run.Do((StaffService s) => s.ListActiveAsync());
+
+    private async Task Close(bool show)
+    {
+        if (show) return;
+        error = null;
+        await InputChanged.InvokeAsync(null);
+    }
+
+    private async Task Save()
+    {
+        var input = Input!;
+        if (string.IsNullOrWhiteSpace(input.Title)) { error = "Title is required."; return; }
+        busy = true;
+        error = null;
+        try
+        {
+            await Run.Do((TaskService s) => s.SaveAsync(input));
+            await InputChanged.InvokeAsync(null);
+            await OnSaved.InvokeAsync();
+        }
+        catch (DomainException ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+}

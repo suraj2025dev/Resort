@@ -1,0 +1,142 @@
+@page "/admin/cms/gallery"
+@using GodValley.Application.Features.Cms
+@using GodValley.Domain.Cms
+@inject IFileStorage Files
+
+<PageTitle>Gallery &amp; Reviews | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Gallery &amp; Reviews</h1>
+<div class="d-flex gap-2 mb-3">
+    <button class="cat-pill @(view == 0 ? "active" : "")" @onclick="() => view = 0">GALLERY</button>
+    <button class="cat-pill @(view == 1 ? "active" : "")" @onclick="() => view = 1">GUEST REVIEWS</button>
+</div>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+@if (view == 0)
+{
+    <div class="panel mb-3">
+        <h2 class="h6">Add photos</h2>
+        <div class="row g-2 align-items-end">
+            <div class="col-md-5"><ImageUpload @bind-Images="uploads" Max="10" Folder="gallery" /></div>
+            <div class="col-md-3"><label class="form-label" for="g-cat">Category</label><input id="g-cat" class="form-control" @bind="newCategory" list="g-cats" /><datalist id="g-cats">@foreach (var c in images.Select(i => i.Category).Distinct()) { <option value="@c"></option> }</datalist></div>
+            <div class="col-md-3"><label class="form-label" for="g-cap">Caption</label><input id="g-cap" class="form-control" @bind="newCaption" /></div>
+            <div class="col-md-1"><button class="btn btn-accent w-100" disabled="@(Busy || uploads.Count == 0)" @onclick="AddImages">Add</button></div>
+        </div>
+    </div>
+    <div class="row g-3">
+        @foreach (var i in images)
+        {
+            var img = i;
+            <div class="col-6 col-md-4 col-xl-3">
+                <div class="panel p-2 h-100 @(img.IsActive ? "" : "opacity-50")">
+                    <img src="@img.Url" alt="@img.Caption" style="width:100%;height:150px;object-fit:cover;border-radius:6px" loading="lazy" />
+                    <div class="small mt-2">@(img.Caption ?? "No caption") · <span class="text-muted-2">@img.Category</span></div>
+                    <div class="d-flex justify-content-between mt-1">
+                        <button class="btn btn-sm btn-ghost" @onclick="() => Toggle(img)">@(img.IsActive ? "Hide" : "Show")</button>
+                        <button class="action-btn danger" title="Delete" @onclick="() => deleting = img"><i class="bi bi-trash"></i></button>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+else
+{
+    <div class="panel">
+        <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => review = new ReviewForm()"><i class="bi bi-plus-lg"></i> Add review</button></div>
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Guest</th><th>Review</th><th>Rating</th><th>Website</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var t in reviews)
+                {
+                    var r = t;
+                    <tr><td>@r.AuthorName</td><td class="small">@r.Quote</td><td class="text-nowrap">@(new string('★', r.Rating))</td><td>@(r.IsActive ? "Shown" : "Hidden")</td>
+                        <td class="text-end text-nowrap">
+                            <button class="action-btn" title="Edit" @onclick="() => review = new ReviewForm { Id = r.Id, Author = r.AuthorName, Quote = r.Quote, Rating = r.Rating, Active = r.IsActive }"><i class="bi bi-pencil-square"></i></button>
+                            <button class="action-btn danger" title="Delete" @onclick="() => DeleteReview(r.Id)"><i class="bi bi-trash"></i></button>
+                        </td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+<Modal Show="review is not null" ShowChanged='v => { if (!v) review = null; }' Title="Guest review">
+    <ChildContent>
+        @if (review is not null)
+        {
+            <div class="mb-2"><label class="form-label" for="rv-a">Guest name</label><input id="rv-a" class="form-control" @bind="review.Author" /></div>
+            <div class="mb-2"><label class="form-label" for="rv-q">Review</label><textarea id="rv-q" class="form-control" rows="4" @bind="review.Quote"></textarea></div>
+            <div class="row g-2">
+                <div class="col-6"><label class="form-label" for="rv-r">Rating (1 to 5)</label><input id="rv-r" type="number" min="1" max="5" class="form-control" @bind="review.Rating" /></div>
+                <div class="col-6 d-flex align-items-end"><label class="form-check"><input type="checkbox" class="form-check-input" @bind="review.Active" /> Show on website</label></div>
+            </div>
+        }
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => review = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SaveReview">Save</button></Footer>
+</Modal>
+<ConfirmDialog Show="deleting is not null" ShowChanged='v => { if (!v) deleting = null; }' Title="Delete photo?" Message="The photo will be removed from the gallery." ConfirmText="Delete" OnConfirm="DeleteImage" />
+
+@code {
+    private int view;
+    private List<GalleryImage> images = [];
+    private List<Testimonial> reviews = [];
+    private List<string> uploads = [];
+    private string newCategory = "Resort";
+    private string? newCaption;
+    private GalleryImage? deleting;
+    private ReviewForm? review;
+
+    private sealed class ReviewForm { public Guid? Id; public string Author { get; set; } = ""; public string Quote { get; set; } = ""; public int Rating { get; set; } = 5; public bool Active { get; set; } = true; }
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        images = await Run.Do((CmsService s) => s.ListGalleryAsync(false));
+        reviews = await Run.Do((CmsService s) => s.ListTestimonialsAsync(false));
+    }
+
+    private async Task AddImages()
+    {
+        var list = uploads.ToList();
+        var cat = string.IsNullOrWhiteSpace(newCategory) ? "General" : newCategory.Trim();
+        var cap = newCaption;
+        if (await Attempt(async () => { foreach (var u in list) await Run.Do((CmsService s) => s.AddGalleryImageAsync(u, cap, cat)); }, $"{list.Count} photo(s) added."))
+        {
+            uploads = [];
+            newCaption = null;
+            await Load();
+        }
+    }
+
+    private async Task Toggle(GalleryImage img)
+    {
+        if (await Attempt(() => Run.Do((CmsService s) => s.UpdateGalleryImageAsync(img.Id, img.Caption, img.Category, img.DisplayOrder, !img.IsActive)))) await Load();
+    }
+
+    private async Task DeleteImage()
+    {
+        var img = deleting!;
+        deleting = null;
+        string? url = null;
+        if (await Attempt(async () => url = await Run.Do((CmsService s) => s.DeleteGalleryImageAsync(img.Id)), "Photo deleted."))
+        {
+            // Only files uploaded through the admin live under /uploads; bundled photos stay.
+            if (url?.StartsWith("/uploads/", StringComparison.OrdinalIgnoreCase) == true) await Files.DeleteAsync(url);
+            await Load();
+        }
+    }
+
+    private async Task SaveReview()
+    {
+        var r = review!;
+        review = null;
+        if (await Attempt(() => Run.Do((CmsService s) => s.SaveTestimonialAsync(r.Id, r.Author, r.Quote, Math.Clamp(r.Rating, 1, 5), r.Active)), "Review saved.")) await Load();
+        else review = r;
+    }
+
+    private async Task DeleteReview(Guid id)
+    {
+        if (await Attempt(() => Run.Do((CmsService s) => s.DeleteTestimonialAsync(id)), "Review deleted.")) await Load();
+    }
+}

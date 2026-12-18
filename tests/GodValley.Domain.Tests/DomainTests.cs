@@ -1,0 +1,159 @@
+using GodValley.Domain.Billing;
+using GodValley.Domain.Bookings;
+using GodValley.Domain.Common;
+using GodValley.Domain.Rooms;
+
+namespace GodValley.Domain.Tests;
+
+public class TaxPolicyTests
+{
+    [Fact]
+    public void Service_charge_then_vat_on_top()
+    {
+        var p = TaxPolicy.NepalDefault.Calculate(10_000m);
+        Assert.Equal(1_000m, p.ServiceCharge);
+        Assert.Equal(1_430m, p.Vat);
+        Assert.Equal(12_430m, p.GrandTotal);
+    }
+
+    [Fact]
+    public void Discount_applies_before_tax()
+    {
+        var p = TaxPolicy.NepalDefault.Calculate(10_000m, discountPercent: 10);
+        Assert.Equal(1_000m, p.Discount);
+        Assert.Equal(900m, p.ServiceCharge);
+        Assert.Equal(1_287m, p.Vat);
+        Assert.Equal(11_187m, p.GrandTotal);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(101)]
+    public void Discount_out_of_range_is_rejected(decimal percent) =>
+        Assert.Throws<DomainException>(() => TaxPolicy.NepalDefault.Calculate(100m, percent));
+}
+
+public class StayPeriodTests
+{
+    [Fact]
+    public void Check_out_must_follow_check_in() =>
+        Assert.Throws<DomainException>(() => StayPeriod.Create(new DateOnly(2026, 1, 2), new DateOnly(2026, 1, 2)));
+
+    [Fact]
+    public void Longer_than_sixty_nights_is_rejected() =>
+        Assert.Throws<DomainException>(() => StayPeriod.Create(new DateOnly(2026, 1, 1), new DateOnly(2026, 3, 15)));
+}
+
+public class BookingTests
+{
+    private static readonly DateOnly Today = new(2026, 12, 18);
+
+    private static (Booking Booking, Room Room) NewBooking(BookingSource source = BookingSource.Online)
+    {
+        var room = new Room("STD", "Standard Room", Guid.NewGuid(), 3_000m, 2, 1);
+        var unit = room.AddUnit("S101", null);
+        var booking = Booking.Create("GVR000001", source, ContactDetails.Create("Test Guest", "guest@example.com", "9800000000"),
+            StayPeriod.Create(Today, Today.AddDays(2)), TaxPolicy.NepalDefault, null, null, Today);
+        booking.AddRoom(room, 1, 2, 0, [unit]);
+        return (booking, room);
+    }
+
+    [Fact]
+    public void Online_bookings_start_pending_and_front_desk_bookings_confirmed()
+    {
+        Assert.Equal(BookingStatus.Pending, NewBooking().Booking.Status);
+        Assert.Equal(BookingStatus.Confirmed, NewBooking(BookingSource.FrontDesk).Booking.Status);
+    }
+
+    [Fact]
+    public void Total_includes_nights_service_charge_and_vat()
+    {
+        var (booking, _) = NewBooking();
+        Assert.Equal(2, booking.Nights);
+        Assert.Equal(7_458m, booking.GrandTotal); // 3,000 x 2 nights + 10% SC + 13% VAT
+        Assert.Equal(7_458m, booking.BalanceDue);
+    }
+
+    [Fact]
+    public void Past_check_in_is_rejected() =>
+        Assert.Throws<DomainException>(() => Booking.Create("X", BookingSource.Online, ContactDetails.Create("A", null, "1"),
+            StayPeriod.Create(Today.AddDays(-1), Today.AddDays(1)), TaxPolicy.NepalDefault, null, null, Today));
+
+    [Fact]
+    public void Too_many_guests_for_the_room_is_rejected()
+    {
+        var room = new Room("STD", "Standard Room", Guid.NewGuid(), 3_000m, 2, 1);
+        var unit = room.AddUnit("S101", null);
+        var booking = Booking.Create("X", BookingSource.Online, ContactDetails.Create("A", null, "1"),
+            StayPeriod.Create(Today, Today.AddDays(1)), TaxPolicy.NepalDefault, null, null, Today);
+        Assert.Throws<DomainException>(() => booking.AddRoom(room, 1, 3, 0, [unit]));
+    }
+
+    [Fact]
+    public void Cannot_check_out_with_a_balance_due()
+    {
+        var (booking, _) = NewBooking();
+        booking.CheckIn(DateTime.UtcNow);
+        Assert.Throws<DomainException>(() => booking.CheckOut(DateTime.UtcNow));
+        booking.RecordPayment(booking.BalanceDue, PaymentMethod.Cash);
+        booking.CheckOut(DateTime.UtcNow);
+        Assert.Equal(BookingStatus.CheckedOut, booking.Status);
+    }
+
+    [Fact]
+    public void Checked_in_booking_cannot_be_cancelled()
+    {
+        var (booking, _) = NewBooking();
+        booking.CheckIn(DateTime.UtcNow);
+        Assert.Throws<DomainException>(() => booking.Cancel("Guest request", null, DateTime.UtcNow));
+    }
+
+    [Fact]
+    public void Cancelled_booking_takes_no_payment()
+    {
+        var (booking, _) = NewBooking();
+        booking.Cancel("Guest request", null, DateTime.UtcNow);
+        Assert.Equal(BookingStatus.Cancelled, booking.Status);
+        Assert.Throws<DomainException>(() => booking.RecordPayment(100m, PaymentMethod.Cash));
+    }
+}
+
+public class InvoiceTests
+{
+    private static Invoice Draft()
+    {
+        var inv = Invoice.Draft("INV000001", InvoiceKind.Restaurant, "GVO000001", ContactDetails.Create("Walk-in", null, null), TaxPolicy.NepalDefault);
+        inv.AddLine("Restaurant", "MoMo", 2, 300m);
+        return inv;
+    }
+
+    [Fact]
+    public void Cash_payment_returns_change()
+    {
+        var inv = Draft();
+        Assert.Equal(745.8m, inv.GrandTotal);
+        inv.Pay(PaymentMethod.Cash, 1_000m, "Cashier", DateTime.UtcNow);
+        Assert.Equal(InvoiceStatus.Paid, inv.Status);
+        Assert.Equal(254.2m, inv.ChangeReturned);
+    }
+
+    [Fact]
+    public void Cash_short_of_the_total_is_rejected() =>
+        Assert.Throws<DomainException>(() => Draft().Pay(PaymentMethod.Cash, 500m, "Cashier", DateTime.UtcNow));
+
+    [Fact]
+    public void Advance_reduces_amount_due()
+    {
+        var inv = Draft();
+        inv.SetAdvancePaid(500m);
+        Assert.Equal(245.8m, inv.AmountDue);
+    }
+
+    [Fact]
+    public void Paid_invoice_cannot_be_changed()
+    {
+        var inv = Draft();
+        inv.Pay(PaymentMethod.Card, 0, "Cashier", DateTime.UtcNow);
+        Assert.Throws<DomainException>(() => inv.AddLine("Restaurant", "Tea", 1, 80m));
+    }
+}

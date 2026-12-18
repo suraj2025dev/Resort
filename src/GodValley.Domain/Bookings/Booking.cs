@@ -1,0 +1,305 @@
+using GodValley.Domain.Common;
+using GodValley.Domain.Packages;
+using GodValley.Domain.Rooms;
+
+namespace GodValley.Domain.Bookings;
+
+/// <summary>
+/// A resort reservation: one stay period, one or more rooms, an optional package and optional extra services.
+/// Pricing is snapshotted when the booking is made so later rate changes do not affect it.
+/// </summary>
+public class Booking : AggregateRoot
+{
+    private readonly List<BookingRoom> _rooms = [];
+    private readonly List<BookingServiceLine> _services = [];
+
+    public string Code { get; private set; } = "";
+    public BookingSource Source { get; private set; }
+    public string? CustomerUserId { get; private set; }
+    public ContactDetails Guest { get; private set; } = null!;
+    public StayPeriod Stay { get; private set; } = null!;
+    public string? SpecialRequest { get; private set; }
+
+    public Guid? PackageId { get; private set; }
+    public string? PackageTitle { get; private set; }
+    public decimal PackageRatePerPerson { get; private set; }
+    public int PackageGuests { get; private set; }
+
+    public BookingStatus Status { get; private set; } = BookingStatus.Pending;
+    public PaymentStatus PaymentStatus { get; private set; } = PaymentStatus.Unpaid;
+    public PaymentMethod PaymentMethod { get; private set; } = PaymentMethod.PayAtResort;
+    public decimal AmountPaid { get; private set; }
+    public decimal DiscountPercent { get; private set; }
+    public decimal ServiceChargeRate { get; private set; }
+    public decimal VatRate { get; private set; }
+
+    public string? CancellationReason { get; private set; }
+    public string? CancellationRemarks { get; private set; }
+    public DateTime? CancelledAtUtc { get; private set; }
+    public DateTime? CheckedInAtUtc { get; private set; }
+    public DateTime? CheckedOutAtUtc { get; private set; }
+    public string? InternalNote { get; private set; }
+
+    public IReadOnlyCollection<BookingRoom> Rooms => _rooms;
+    public IReadOnlyCollection<BookingServiceLine> Services => _services;
+
+    public int Nights => Stay.Nights;
+    public int TotalAdults => _rooms.Sum(r => r.Adults);
+    public int TotalChildren => _rooms.Sum(r => r.Children);
+    public int TotalGuests => TotalAdults + TotalChildren;
+    public int TotalRoomCount => _rooms.Sum(r => r.Quantity);
+    public decimal RoomsTotal => _rooms.Sum(r => r.LineTotal(Nights));
+    public decimal PackageTotal => PackageRatePerPerson * PackageGuests;
+    public decimal ServicesTotal => _services.Sum(s => s.LineTotal);
+    public decimal Subtotal => RoomsTotal + PackageTotal + ServicesTotal;
+    public PriceBreakdown Price => new TaxPolicy(ServiceChargeRate, VatRate).Calculate(Subtotal, DiscountPercent);
+    public decimal GrandTotal => Price.GrandTotal;
+    public decimal BalanceDue => Math.Max(0, GrandTotal - AmountPaid);
+    public bool IsActive => Status is BookingStatus.Pending or BookingStatus.Confirmed or BookingStatus.CheckedIn;
+
+    private Booking() { }
+
+    public static Booking Create(string code, BookingSource source, ContactDetails guest, StayPeriod stay,
+        TaxPolicy taxPolicy, string? customerUserId, string? specialRequest, DateOnly today)
+    {
+        if (stay.CheckIn < today) throw new DomainException("Check-in date cannot be in the past.");
+        var booking = new Booking
+        {
+            Code = Guard.NotEmpty(code, "Booking code", 30),
+            Source = source,
+            Guest = guest,
+            Stay = stay,
+            CustomerUserId = customerUserId,
+            SpecialRequest = Guard.Optional(specialRequest, "Special request", 2000),
+            ServiceChargeRate = taxPolicy.ServiceChargeRate,
+            VatRate = taxPolicy.VatRate,
+            Status = source == BookingSource.FrontDesk ? BookingStatus.Confirmed : BookingStatus.Pending,
+        };
+        booking.Raise(new BookingPlaced(booking.Id, booking.Code));
+        return booking;
+    }
+
+    public BookingRoom AddRoom(Room room, int quantity, int adults, int children, IReadOnlyList<RoomUnit> allocatedUnits)
+    {
+        EnsureEditable();
+        Guard.Positive(quantity, "Number of rooms");
+        if (adults < 1) throw new DomainException("At least one adult is required for each room line.");
+        Guard.NotNegative(children, "Children");
+        if (adults > room.MaxAdults * quantity || adults + children > room.MaxGuests * quantity)
+            throw new DomainException($"{room.Name} holds up to {room.MaxAdults} adults and {room.MaxGuests} guests per room. " +
+                                      $"Add more rooms or reduce the guests.");
+        if (allocatedUnits.Count != quantity)
+            throw new DomainException($"Only {allocatedUnits.Count} {room.Name} room(s) are free for these dates.");
+        if (allocatedUnits.Any(u => u.RoomId != room.Id))
+            throw new DomainException("Allocated rooms do not belong to the selected room offering.");
+
+        var line = new BookingRoom(Id, room.Id, room.Name, room.RatePerNight, quantity, adults, children, room.MaxAdults, room.MaxChildren);
+        foreach (var unit in allocatedUnits) line.AssignUnit(unit.Id, unit.RoomNumber);
+        _rooms.Add(line);
+        return line;
+    }
+
+    public void RemoveRoom(Guid bookingRoomId)
+    {
+        EnsureEditable();
+        var line = _rooms.FirstOrDefault(r => r.Id == bookingRoomId) ?? throw new DomainException("Room line not found.");
+        _rooms.Remove(line);
+    }
+
+    public void SetPackage(Package? package, int guests)
+    {
+        EnsureEditable();
+        if (package is null)
+        {
+            PackageId = null; PackageTitle = null; PackageRatePerPerson = 0; PackageGuests = 0;
+            return;
+        }
+        if (!package.IsActive) throw new DomainException($"{package.Title} is not available.");
+        PackageId = package.Id;
+        PackageTitle = package.Title;
+        PackageRatePerPerson = package.RatePerPerson;
+        PackageGuests = Guard.Positive(guests, "Package guests");
+    }
+
+    public void AddService(AdditionalService service, int quantity)
+    {
+        EnsureEditable();
+        if (!service.IsActive) throw new DomainException($"{service.Title} is not available.");
+        Guard.Positive(quantity, "Quantity");
+        var units = service.PricingUnit == ServicePricingUnit.PerGuestPerNight ? quantity * Nights : quantity;
+        var existing = _services.FirstOrDefault(s => s.ServiceId == service.Id);
+        if (existing is not null) _services.Remove(existing);
+        _services.Add(new BookingServiceLine(Id, service.Id, service.Title, service.Rate, quantity, units));
+    }
+
+    public void RemoveService(Guid serviceId)
+    {
+        EnsureEditable();
+        _services.RemoveAll(s => s.ServiceId == serviceId);
+    }
+
+    public void EnsureHasRooms()
+    {
+        if (_rooms.Count == 0) throw new DomainException("Select at least one room.");
+    }
+
+    public void ApplyDiscount(decimal percent)
+    {
+        if (percent is < 0 or > 100) throw new DomainException("Discount must be between 0 and 100 percent.");
+        if (Status is BookingStatus.Cancelled or BookingStatus.CheckedOut) throw new DomainException("This booking is closed.");
+        DiscountPercent = percent;
+        RefreshPaymentStatus();
+    }
+
+    public void SetInternalNote(string? note) => InternalNote = Guard.Optional(note, "Note", 2000);
+
+    public void Confirm()
+    {
+        if (Status != BookingStatus.Pending) throw new DomainException($"Only pending bookings can be confirmed (this one is {Status}).");
+        Status = BookingStatus.Confirmed;
+        Raise(new BookingConfirmed(Id, Code));
+    }
+
+    public void CheckIn(DateTime nowUtc)
+    {
+        if (Status is not (BookingStatus.Pending or BookingStatus.Confirmed))
+            throw new DomainException($"This booking cannot be checked in (it is {Status}).");
+        Status = BookingStatus.CheckedIn;
+        CheckedInAtUtc = nowUtc;
+    }
+
+    public void CheckOut(DateTime nowUtc)
+    {
+        if (Status != BookingStatus.CheckedIn) throw new DomainException("Only checked-in bookings can be checked out.");
+        if (BalanceDue > 0) throw new DomainException($"Settle the balance of NPR {BalanceDue:N2} before check-out.");
+        Status = BookingStatus.CheckedOut;
+        CheckedOutAtUtc = nowUtc;
+    }
+
+    public void Cancel(string reason, string? remarks, DateTime nowUtc)
+    {
+        if (Status is BookingStatus.Cancelled or BookingStatus.CheckedOut or BookingStatus.CheckedIn)
+            throw new DomainException($"This booking cannot be cancelled (it is {Status}).");
+        CancellationReason = Guard.NotEmpty(reason, "Reason", 200);
+        CancellationRemarks = Guard.Optional(remarks, "Remarks", 1000);
+        CancelledAtUtc = nowUtc;
+        Status = BookingStatus.Cancelled;
+        Raise(new BookingCancelled(Id, Code));
+    }
+
+    public void RecordPayment(decimal amount, PaymentMethod method)
+    {
+        if (amount <= 0) throw new DomainException("Payment amount must be greater than zero.");
+        if (Status == BookingStatus.Cancelled) throw new DomainException("Cannot take payment for a cancelled booking.");
+        AmountPaid += amount;
+        PaymentMethod = method;
+        RefreshPaymentStatus();
+    }
+
+    /// <summary>Marks the stay as fully paid after the final resort invoice is settled.</summary>
+    public void MarkSettled(PaymentMethod method)
+    {
+        if (Status == BookingStatus.Cancelled) throw new DomainException("Cannot settle a cancelled booking.");
+        AmountPaid = Math.Max(AmountPaid, GrandTotal);
+        PaymentMethod = method;
+        PaymentStatus = PaymentStatus.Paid;
+    }
+
+    private void RefreshPaymentStatus() =>
+        PaymentStatus = AmountPaid <= 0 ? PaymentStatus.Unpaid : AmountPaid >= GrandTotal ? PaymentStatus.Paid : PaymentStatus.Partial;
+
+    private void EnsureEditable()
+    {
+        if (Status is not (BookingStatus.Pending or BookingStatus.Confirmed))
+            throw new DomainException("This booking can no longer be changed.");
+    }
+}
+
+public class BookingRoom : Entity
+{
+    private readonly List<BookingRoomUnit> _units = [];
+
+    public Guid BookingId { get; private set; }
+    public Guid RoomId { get; private set; }
+    public string RoomName { get; private set; } = "";
+    public decimal RatePerNight { get; private set; }
+    public int Quantity { get; private set; }
+    public int Adults { get; private set; }
+    public int Children { get; private set; }
+    public int CapacityAdults { get; private set; }
+    public int CapacityChildren { get; private set; }
+    public IReadOnlyCollection<BookingRoomUnit> Units => _units;
+
+    public decimal LineTotal(int nights) => RatePerNight * nights * Quantity;
+    public string RoomNumbers => string.Join(", ", _units.Select(u => u.RoomNumber));
+
+    private BookingRoom() { }
+
+    internal BookingRoom(Guid bookingId, Guid roomId, string roomName, decimal rate, int quantity, int adults, int children,
+        int capacityAdults, int capacityChildren)
+    {
+        BookingId = bookingId;
+        RoomId = roomId;
+        RoomName = roomName;
+        RatePerNight = rate;
+        Quantity = quantity;
+        Adults = adults;
+        Children = children;
+        CapacityAdults = capacityAdults;
+        CapacityChildren = capacityChildren;
+    }
+
+    internal void AssignUnit(Guid roomUnitId, string roomNumber) => _units.Add(new BookingRoomUnit(Id, roomUnitId, roomNumber));
+}
+
+/// <summary>Links a booked room line to the physical room (room number) the guest will stay in.</summary>
+public class BookingRoomUnit : Entity
+{
+    public Guid BookingRoomId { get; private set; }
+    public Guid RoomUnitId { get; private set; }
+    public string RoomNumber { get; private set; } = "";
+
+    private BookingRoomUnit() { }
+
+    internal BookingRoomUnit(Guid bookingRoomId, Guid roomUnitId, string roomNumber)
+    {
+        BookingRoomId = bookingRoomId;
+        RoomUnitId = roomUnitId;
+        RoomNumber = roomNumber;
+    }
+}
+
+public class BookingServiceLine : Entity
+{
+    public Guid BookingId { get; private set; }
+    public Guid ServiceId { get; private set; }
+    public string Title { get; private set; } = "";
+    public decimal Rate { get; private set; }
+    public int Quantity { get; private set; }
+    public int BillableUnits { get; private set; }
+    public decimal LineTotal => Rate * BillableUnits;
+
+    private BookingServiceLine() { }
+
+    internal BookingServiceLine(Guid bookingId, Guid serviceId, string title, decimal rate, int quantity, int billableUnits)
+    {
+        BookingId = bookingId;
+        ServiceId = serviceId;
+        Title = title;
+        Rate = rate;
+        Quantity = quantity;
+        BillableUnits = billableUnits;
+    }
+}
+
+public enum BookingSource { Online = 0, FrontDesk = 1 }
+
+public enum BookingStatus { Pending = 0, Confirmed = 1, CheckedIn = 2, CheckedOut = 3, Cancelled = 4 }
+
+public enum PaymentStatus { Unpaid = 0, Partial = 1, Paid = 2 }
+
+public enum PaymentMethod { PayAtResort = 0, Cash = 1, Card = 2, ESewa = 3, Khalti = 4, BankTransfer = 5, RoomCharge = 6 }
+
+public sealed record BookingPlaced(Guid BookingId, string Code) : DomainEvent;
+public sealed record BookingConfirmed(Guid BookingId, string Code) : DomainEvent;
+public sealed record BookingCancelled(Guid BookingId, string Code) : DomainEvent;
