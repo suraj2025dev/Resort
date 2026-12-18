@@ -162,6 +162,14 @@ public class Booking : AggregateRoot
         Raise(new BookingConfirmed(Id, Code));
     }
 
+    /// <summary>Attaches a booking made without an account to the customer who proved they own it.</summary>
+    public void LinkToCustomer(string userId)
+    {
+        if (CustomerUserId is not null && CustomerUserId != userId)
+            throw new DomainException("This booking already belongs to another account.");
+        CustomerUserId = Guard.NotEmpty(userId, "Customer", 450);
+    }
+
     public void CheckIn(DateTime nowUtc)
     {
         if (Status is not (BookingStatus.Pending or BookingStatus.Confirmed))

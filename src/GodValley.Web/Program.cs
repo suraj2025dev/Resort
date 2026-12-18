@@ -8,6 +8,7 @@ using GodValley.Web.Components;
 using GodValley.Web.Components.Account;
 using GodValley.Web.Services;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -50,6 +51,10 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddScoped<ServiceRunner>();
 builder.Services.AddScoped<RecentBookings>();
+builder.Services.AddSingleton<IBookingLinks, BookingLinks>();
+// Keys sign login cookies and booking links. Keep them in a stable folder in production so links survive restarts.
+if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
+    builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(keysPath)).SetApplicationName("GodValleyResort");
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
 var app = builder.Build();

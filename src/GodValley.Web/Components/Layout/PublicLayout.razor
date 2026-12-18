@@ -19,6 +19,7 @@
             </div>
             <a href="/" class="brand" aria-label="God Valley Resort home"><img src="images/site/logo.png" alt="God Valley Resort logo" /></a>
             <div class="topbar-icons">
+                <a href="my-booking" title="My Booking"><i class="bi bi-journal-check"></i></a>
                 <AuthorizeView>
                     <Authorized>
                         <a href="@(context.User.IsInRole(Roles.Admin) || context.User.IsInRole(Roles.Staff) ? "admin" : "account/dashboard")" title="My account"><i class="bi bi-person-fill"></i></a>
@@ -87,6 +88,7 @@
                         <li><a href="">Home</a></li>
                         <li><a href="packages">Packages</a></li>
                         <li><a href="booking">Booking</a></li>
+                        <li><a href="my-booking">My Booking</a></li>
                         <li><a href="rooms">Rooms</a></li>
                         <li><a href="restaurant">Restaurant</a></li>
                         <li><a href="gallery">Gallery</a></li>

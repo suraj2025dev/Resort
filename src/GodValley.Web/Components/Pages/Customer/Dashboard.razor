@@ -49,6 +49,7 @@
                                     <div>@upcoming.Adults Adult, @upcoming.Children Child</div>
                                     <div>Room No.: @(string.Join(", ", upcoming.RoomLines.Select(r => r.RoomNumbers)))</div>
                                     <div>Status: <StatusBadge Text="@Fmt.Words(upcoming.Status)" /></div>
+                                    <a class="btn btn-sm btn-outline-dark mt-2" href="my-booking?code=@upcoming.Code">View details</a>
                                 </div>
                             }
                             <div class="row g-3 mt-2 text-center">
@@ -95,6 +96,7 @@
                             <div class="text-end">
                                 <StatusBadge Text="@Fmt.Words(item.Status)" /><br />
                                 <span class="small">Payment: @Fmt.Words(item.PaymentStatus)</span>
+                                <div><a class="btn btn-sm btn-outline-dark mt-2" href="my-booking?code=@item.Code">View details</a></div>
                                 @if (item.Status is BookingStatus.Pending or BookingStatus.Confirmed && item.CheckIn > Clock.Today)
                                 {
                                     <div><button class="btn btn-sm btn-outline-danger mt-2" @onclick="() => cancelId = item.Id">Cancel booking</button></div>
@@ -170,8 +172,8 @@
 
     private async Task LoadAsync()
     {
-        bookings = await Run.Do((BookingService s) => s.ListForCustomerAsync(userId!, profile?.Email));
-        tables = await Run.Do((TableReservationService s) => s.ListForCustomerAsync(userId!, profile?.Email));
+        bookings = await Run.Do((BookingService s) => s.ListForCustomerAsync(userId!));
+        tables = await Run.Do((TableReservationService s) => s.ListForCustomerAsync(userId!));
         upcoming = bookings.Where(b => b.CheckOut >= Clock.Today && b.Status is not (BookingStatus.Cancelled or BookingStatus.CheckedOut))
             .OrderBy(b => b.CheckIn).FirstOrDefault();
     }

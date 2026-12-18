@@ -16,6 +16,7 @@ public class BookingService(
     ICodeGenerator codes,
     IClock clock,
     IEmailService email,
+    IBookingLinks links,
     ILogger<BookingService> logger)
 {
     public const string CodePrefix = "GVR";
@@ -154,16 +155,20 @@ public class BookingService(
         return new PagedResult<BookingListItemDto>(items.Select(ToListItem).ToList(), total, filter.Page, filter.PageSize);
     }
 
-    public async Task<IReadOnlyList<BookingListItemDto>> ListForCustomerAsync(string userId, string? email, CancellationToken ct = default)
+    /// <summary>
+    /// Bookings that belong to the customer's account: made while signed in, or linked after the customer proved
+    /// ownership with the booking number and email. Bookings are not matched on email alone, because registration
+    /// does not verify the email address.
+    /// </summary>
+    public async Task<IReadOnlyList<BookingListItemDto>> ListForCustomerAsync(string userId, CancellationToken ct = default)
     {
         var items = await db.Bookings.AsNoTracking()
-            .Where(b => b.CustomerUserId == userId || (email != null && b.Guest.Email == email))
+            .Where(b => b.CustomerUserId == userId)
             .OrderByDescending(b => b.Stay.CheckIn)
             .Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services).Take(50).ToListAsync(ct);
         return items.Select(ToListItem).ToList();
     }
 
-    /// <summary>Bookings currently in the house, used to pick a room for room service.</summary>
     /// <summary>Guests who have checked in and not yet checked out (for room service).</summary>
     public async Task<IReadOnlyList<BookingListItemDto>> ListCheckedInAsync(CancellationToken ct = default)
     {
@@ -172,6 +177,7 @@ public class BookingService(
         return items.Select(ToListItem).OrderBy(b => b.GuestName).ToList();
     }
 
+    /// <summary>Bookings currently in the house (checked in, or arriving and not yet checked in), for billing.</summary>
     public async Task<IReadOnlyList<BookingListItemDto>> ListInHouseAsync(CancellationToken ct = default)
     {
         var today = clock.Today;
@@ -202,10 +208,50 @@ public class BookingService(
     {
         var booking = await db.Bookings.FirstOrDefaultAsync(b => b.Id == id && b.CustomerUserId == userId, ct)
                       ?? throw new NotFoundException("Booking");
-        if (booking.Stay.CheckIn <= clock.Today) throw new DomainException("Bookings can only be cancelled online before the check-in day. Please call the resort.");
-        booking.Cancel("Cancelled by guest online", null, clock.UtcNow);
+        CancelOnline(booking);
         await db.SaveChangesAsync(ct);
     }
+
+    /// <summary>Finds a booking for a guest who knows both its number and the email it was made with.</summary>
+    public async Task<Booking?> FindForGuestAsync(string code, string email, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(email)) return null;
+        var c = code.Trim().TrimStart('#').ToUpper();
+        var e = email.Trim().ToLower();
+        return await db.Bookings.AsNoTracking().Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services)
+            .FirstOrDefaultAsync(b => b.Code == c && b.Guest.Email != null && b.Guest.Email.ToLower() == e, ct);
+    }
+
+    /// <summary>Cancels a booking for a guest who proved ownership with its number and email.</summary>
+    public async Task CancelByGuestAsync(string code, string email, CancellationToken ct = default)
+    {
+        var found = await FindForGuestAsync(code, email, ct) ?? throw new NotFoundException("Booking");
+        var booking = await db.Bookings.FirstAsync(b => b.Id == found.Id, ct);
+        CancelOnline(booking);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Adds a booking to a signed-in customer's account after they proved ownership with its number and email.</summary>
+    public async Task<bool> LinkToCustomerAsync(string code, string email, string userId, CancellationToken ct = default)
+    {
+        var found = await FindForGuestAsync(code, email, ct) ?? throw new NotFoundException("Booking");
+        if (found.CustomerUserId == userId) return false;
+        if (found.CustomerUserId is not null) return false;
+        var booking = await db.Bookings.FirstAsync(b => b.Id == found.Id, ct);
+        booking.LinkToCustomer(userId);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    private void CancelOnline(Booking booking)
+    {
+        if (booking.Status is not (BookingStatus.Pending or BookingStatus.Confirmed))
+            throw new DomainException($"This booking is {Fmt(booking.Status)} and can no longer be cancelled online.");
+        if (booking.Stay.CheckIn <= clock.Today) throw new DomainException("Bookings can only be cancelled online before the check-in day. Please call the resort.");
+        booking.Cancel("Cancelled by guest online", null, clock.UtcNow);
+    }
+
+    private static string Fmt(BookingStatus s) => s switch { BookingStatus.CheckedIn => "checked in", BookingStatus.CheckedOut => "checked out", _ => s.ToString().ToLower() };
 
     private async Task MutateAsync(Guid id, Action<Booking> action, CancellationToken ct)
     {
@@ -232,6 +278,7 @@ public class BookingService(
                 {(b.PackageTitle is null ? "" : $"<p><strong>Package:</strong> {WebUtility.HtmlEncode(b.PackageTitle)}</p>")}
                 <p><strong>Grand total:</strong> NPR {b.GrandTotal:N2} (including service charge and VAT)</p>
                 <p>Payment is taken at the resort at check-in. Please show this email or your booking number on arrival.</p>
+                <p><a href="{WebUtility.HtmlEncode(links.ViewUrl(b.Code))}">View or manage your booking</a>. You can also open <em>My Booking</em> on our website and enter your booking number and this email address.</p>
                 <p>{WebUtility.HtmlEncode(profile.Address ?? "")}<br/>{WebUtility.HtmlEncode(profile.Phones ?? "")}</p>
                 """;
             await email.SendAsync(b.Guest.Email, $"Booking received #{b.Code}", html, ct);

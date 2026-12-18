@@ -61,6 +61,8 @@ public class SmtpEmailService(IOptions<SmtpOptions> options, ILogger<SmtpEmailSe
         if (string.IsNullOrWhiteSpace(o.Host))
         {
             logger.LogInformation("Email (SMTP not configured) to {To}: {Subject}", to, subject);
+            // The body can hold personal details, so it is only logged when Debug logging is switched on for testing.
+            logger.LogDebug("Email body: {Body}", htmlBody);
             return;
         }
         using var message = new MailMessage(new MailAddress(o.FromAddress, o.FromName), new MailAddress(to))

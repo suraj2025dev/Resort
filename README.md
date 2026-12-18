@@ -50,6 +50,8 @@ In Production nothing is created until you set `Seed:AdminPassword` (environment
 | `ConnectionStrings:DefaultConnection` | PostgreSQL connection string. |
 | `Seed:AdminUserName`, `Seed:AdminEmail`, `Seed:AdminPassword` | First administrator account. |
 | `Smtp:*` | Mail server for booking confirmations and password resets. While `Smtp:Host` is empty, emails are written to the log instead of being sent. |
+| `Site:BaseUrl` | Public address of the website, for example `https://godvalley.com.np`. Used for the "View or manage your booking" link in confirmation emails. |
+| `DataProtection:KeysPath` | Folder for the keys that sign login cookies and booking links. Set it in production so these survive restarts and redeploys. |
 
 Resort name, address, phones, PAN/VAT number, service charge, VAT and opening hours are edited in the admin under **Settings > General**.
 
@@ -93,6 +95,9 @@ Staff logins are created from **Staffs > Create Staff** by ticking *Create a log
 - Online bookings start as *Pending* and are paid at the resort. Front-desk bookings start as *Confirmed*.
 - A guest can only be checked out after the final bill is paid. Room-service orders charged to the room are added to that bill.
 - Room numbers are allocated automatically when a booking is placed, with a database lock so two people can't book the same last room.
+- Guests see their booking at **My Booking** (`/my-booking`) with the booking number and email, or straight from the signed link in the confirmation email. They can cancel there before the check-in day. Signed-in customers can add a looked-up booking to their account; bookings are never attached to an account by email alone, because sign-up doesn't verify the email address.
+- Room service can only be ordered for checked-in guests.
+- A package's nights are the minimum stay; guests can stay longer.
 - Dates are shown in AD (Gregorian). Times use Nepal time (Asia/Kathmandu).
 
 ## Not in this release

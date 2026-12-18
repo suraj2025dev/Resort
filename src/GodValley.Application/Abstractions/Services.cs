@@ -15,6 +15,14 @@ public interface ICodeGenerator
     Task<string> NextAsync(string prefix, int digits = 6, CancellationToken cancellationToken = default);
 }
 
+/// <summary>Creates and checks the private "view your booking" links sent to guests.</summary>
+public interface IBookingLinks
+{
+    /// <summary>Absolute link that opens the booking without asking for the email again.</summary>
+    string ViewUrl(string bookingCode);
+    bool IsValid(string bookingCode, string? token);
+}
+
 public interface IEmailService
 {
     Task SendAsync(string to, string subject, string htmlBody, CancellationToken cancellationToken = default);

@@ -1,0 +1,47 @@
+@using GodValley.Domain.Bookings
+
+<div class="bg-light p-4 rounded">
+    <h2 class="script-title text-center fs-2">@Title</h2>
+    <div class="row small">
+        <div class="col-md-6"><strong>Dates:</strong> From @Fmt.Ordinal(Booking.Stay.CheckIn) to @Fmt.Ordinal(Booking.Stay.CheckOut)</div>
+        <div class="col-md-3"><strong>Nights:</strong> @Booking.Nights</div>
+        <div class="col-md-3"><strong>Guests:</strong> @Booking.TotalAdults Adults, @Booking.TotalChildren Children</div>
+    </div>
+    <table class="table table-sm mt-3 small">
+        <thead><tr><th>Room</th><th>Rooms</th><th>Guests</th><th class="text-end">Amount</th></tr></thead>
+        <tbody>
+            @foreach (var r in Booking.Rooms)
+            {
+                <tr>
+                    <td>@r.RoomName @if (ShowRoomNumbers && r.RoomNumbers.Length > 0) { <span class="text-muted">(Room @r.RoomNumbers)</span> }</td>
+                    <td>@r.Quantity</td><td>@r.Adults Adult, @r.Children Child</td><td class="text-end">@Fmt.Npr(r.LineTotal(Booking.Nights))</td>
+                </tr>
+            }
+            @if (Booking.PackageTitle is not null)
+            {
+                <tr><td colspan="3">Package: @Booking.PackageTitle (@Booking.PackageGuests guests)</td><td class="text-end">@Fmt.Npr(Booking.PackageTotal)</td></tr>
+            }
+            @foreach (var s in Booking.Services)
+            {
+                <tr><td colspan="3">@s.Title (@s.BillableUnits)</td><td class="text-end">@Fmt.Npr(s.LineTotal)</td></tr>
+            }
+            @if (Booking.Price.Discount > 0) { <tr><td colspan="3">Discount</td><td class="text-end">- @Fmt.Npr(Booking.Price.Discount)</td></tr> }
+            <tr><td colspan="3">Service charge</td><td class="text-end">@Fmt.Npr(Booking.Price.ServiceCharge)</td></tr>
+            <tr><td colspan="3">VAT</td><td class="text-end">@Fmt.Npr(Booking.Price.Vat)</td></tr>
+            <tr class="fw-bold"><td colspan="3">Grand Total</td><td class="text-end">@Fmt.Npr(Booking.GrandTotal)</td></tr>
+            @if (Booking.AmountPaid > 0)
+            {
+                <tr><td colspan="3">Paid</td><td class="text-end">@Fmt.Npr(Booking.AmountPaid)</td></tr>
+                <tr class="fw-bold"><td colspan="3">Balance due</td><td class="text-end">@Fmt.Npr(Booking.BalanceDue)</td></tr>
+            }
+        </tbody>
+    </table>
+    @if (!string.IsNullOrWhiteSpace(Booking.SpecialRequest)) { <p class="small"><strong>Special request:</strong> @Booking.SpecialRequest</p> }
+    <p class="small mb-0">Payment: at the resort at check-in. Status: <StatusBadge Text="@Fmt.Words(Booking.Status)" /></p>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Booking Booking { get; set; } = default!;
+    [Parameter] public string Title { get; set; } = "Summary of your Selection";
+    [Parameter] public bool ShowRoomNumbers { get; set; }
+}

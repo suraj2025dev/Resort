@@ -188,3 +188,25 @@ public class PackageBookingTests
         Assert.Equal("Adventure Escape", booking.PackageTitle);
     }
 }
+
+public class BookingOwnershipTests
+{
+    private static Booking NewBooking() => Booking.Create("GVR9", BookingSource.Online, ContactDetails.Create("Guest", "g@example.com", "1"),
+        StayPeriod.Create(new DateOnly(2026, 12, 20), new DateOnly(2026, 12, 21)), TaxPolicy.NepalDefault, null, null, new DateOnly(2026, 12, 18));
+
+    [Fact]
+    public void Guest_booking_can_be_linked_to_an_account()
+    {
+        var b = NewBooking();
+        b.LinkToCustomer("user-1");
+        Assert.Equal("user-1", b.CustomerUserId);
+    }
+
+    [Fact]
+    public void Booking_owned_by_another_account_cannot_be_linked()
+    {
+        var b = NewBooking();
+        b.LinkToCustomer("user-1");
+        Assert.Throws<DomainException>(() => b.LinkToCustomer("user-2"));
+    }
+}

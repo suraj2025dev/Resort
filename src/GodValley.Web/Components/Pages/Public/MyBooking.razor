@@ -1,0 +1,169 @@
+@page "/my-booking"
+@using GodValley.Application.Features.Bookings
+@using GodValley.Domain.Bookings
+@inject IBookingLinks Links
+@inject AuthenticationStateProvider Auth
+
+<PageTitle>My Booking | God Valley Resort</PageTitle>
+
+<section class="page-banner" style="background-image:url('images/site/valley.jpg')">
+    <div class="container inner"><h1>My Booking</h1></div>
+</section>
+
+<section class="container py-5" style="max-width:860px">
+    <Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+    @if (booking is null)
+    {
+        <div class="mx-auto" style="max-width:460px">
+            <p class="text-center">Enter your booking number and the email address you booked with to see your booking.</p>
+            <EditForm Model="form" OnValidSubmit="Find" FormName="find-booking">
+                <DataAnnotationsValidator />
+                <div class="mb-3">
+                    <label class="form-label" for="mb-code">Booking number</label>
+                    <InputText id="mb-code" class="form-control" @bind-Value="form.Code" placeholder="e.g. GVR000123" autocomplete="off" />
+                    <ValidationMessage For="() => form.Code" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="mb-email">Email address</label>
+                    <InputText id="mb-email" type="email" class="form-control" @bind-Value="form.Email" autocomplete="email" />
+                    <ValidationMessage For="() => form.Email" />
+                </div>
+                <button type="submit" class="btn btn-gv w-100" disabled="@(Busy || Locked)">FIND MY BOOKING</button>
+            </EditForm>
+            <AuthorizeView>
+                <NotAuthorized><p class="small text-center mt-3 text-muted">Have an account? <a href="Account/Login?returnUrl=account/dashboard">Sign in</a> to see all your bookings.</p></NotAuthorized>
+                <Authorized><p class="small text-center mt-3"><a href="account/dashboard">See all my bookings</a></p></Authorized>
+            </AuthorizeView>
+        </div>
+    }
+    else
+    {
+        <div class="text-center mb-4">
+            <h2 class="h4 fw-bold mb-1">Booking #@booking.Code</h2>
+            <p class="mb-0">@booking.Guest.FullName · @booking.Guest.Email</p>
+        </div>
+        <BookingSummary Booking="booking" Title="Your Booking" ShowRoomNumbers="booking.Status is BookingStatus.CheckedIn or BookingStatus.CheckedOut" />
+        @if (booking.Status == BookingStatus.Cancelled)
+        {
+            <p class="small text-center mt-3">This booking was cancelled. Please contact the resort if this is a mistake.</p>
+        }
+        <div class="text-center mt-4 d-flex justify-content-center flex-wrap gap-2">
+            @if (CanCancel)
+            {
+                <button class="btn btn-outline-danger" @onclick="() => confirmCancel = true">Cancel booking</button>
+            }
+            @if (signedInUserId is not null && booking.CustomerUserId is null && proof is not null)
+            {
+                <button class="btn btn-gv" disabled="@Busy" @onclick="Link">Add to my account</button>
+            }
+            <button class="btn btn-outline-dark" @onclick="Reset">Look up another booking</button>
+        </div>
+        @if (booking.Status is BookingStatus.Pending or BookingStatus.Confirmed && booking.Stay.CheckIn <= Clock.Today)
+        {
+            <p class="small text-center text-muted mt-3">To change or cancel a booking on the day of arrival, please call the resort.</p>
+        }
+    }
+</section>
+
+<ConfirmDialog Show="confirmCancel" ShowChanged="v => confirmCancel = v" Dark="false" Title="Cancel this booking?"
+               Message="Your rooms will be released. This can't be undone online." ConfirmText="Yes, cancel" OnConfirm="Cancel" />
+
+@code {
+    [SupplyParameterFromQuery(Name = "code")] public string? QCode { get; set; }
+    [SupplyParameterFromQuery(Name = "t")] public string? QToken { get; set; }
+
+    private const int MaxFailedAttempts = 5;
+    private sealed class FindForm
+    {
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Enter your booking number.")] public string Code { get; set; } = "";
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Enter your email address."), System.ComponentModel.DataAnnotations.EmailAddress] public string Email { get; set; } = "";
+    }
+
+    private FindForm form = new();
+    private Booking? booking;
+    /// <summary>The booking number and email that proved ownership, kept for cancel and link.</summary>
+    private (string Code, string Email)? proof;
+    private string? signedInUserId;
+    private bool isOwner;
+    private bool confirmCancel;
+    private int failedAttempts;
+    private bool Locked => failedAttempts >= MaxFailedAttempts;
+
+    private bool CanCancel => booking is { Status: BookingStatus.Pending or BookingStatus.Confirmed } b && b.Stay.CheckIn > Clock.Today
+                              && (proof is not null || isOwner);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        signedInUserId = user.Identity?.IsAuthenticated == true ? user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value : null;
+        if (string.IsNullOrWhiteSpace(QCode)) return;
+        form.Code = QCode.Trim().ToUpperInvariant();
+
+        // Open straight away for a signed link from the confirmation email, or for the account that owns the booking.
+        var found = await Run.Do((BookingService s) => s.GetByCodeAsync(form.Code));
+        if (found is null) return;
+        if (Links.IsValid(found.Code, QToken) && found.Guest.Email is not null)
+        {
+            Show(found, (found.Code, found.Guest.Email));
+        }
+        else if (signedInUserId is not null && found.CustomerUserId == signedInUserId)
+        {
+            isOwner = true;
+            Show(found, null);
+        }
+    }
+
+    private void Show(Booking b, (string, string)? ownership)
+    {
+        booking = b;
+        proof = ownership;
+        isOwner = isOwner || (signedInUserId is not null && b.CustomerUserId == signedInUserId);
+    }
+
+    private async Task Find()
+    {
+        if (Locked) { ErrorMessage = "Too many attempts. Please contact the resort for help with your booking."; return; }
+        Booking? found = null;
+        if (!await Attempt(async () => found = await Run.Do((BookingService s) => s.FindForGuestAsync(form.Code, form.Email)))) return;
+        if (found is null)
+        {
+            failedAttempts++;
+            ErrorMessage = Locked
+                ? "Too many attempts. Please contact the resort for help with your booking."
+                : "We couldn't find a booking with that number and email. Check both and try again.";
+            return;
+        }
+        failedAttempts = 0;
+        Show(found, (found.Code, form.Email));
+    }
+
+    private async Task Reload() => booking = await Run.Do((BookingService s) => s.GetByCodeAsync(booking!.Code));
+
+    private async Task Cancel()
+    {
+        confirmCancel = false;
+        var b = booking!;
+        var ok = proof is { } p
+            ? await Attempt(() => Run.Do((BookingService s) => s.CancelByGuestAsync(p.Code, p.Email)), "Your booking was cancelled.")
+            : await Attempt(() => Run.Do((BookingService s) => s.CancelByCustomerAsync(b.Id, signedInUserId!)), "Your booking was cancelled.");
+        if (ok) await Reload();
+    }
+
+    private async Task Link()
+    {
+        var (code, email) = proof!.Value;
+        var uid = signedInUserId!;
+        if (await Attempt(() => Run.Do((BookingService s) => s.LinkToCustomerAsync(code, email, uid)), "This booking is now in your account. You'll see it under Reservation in your dashboard."))
+            await Reload();
+    }
+
+    private void Reset()
+    {
+        booking = null;
+        proof = null;
+        isOwner = false;
+        form = new FindForm();
+        ClearMessages();
+        Nav.NavigateTo("my-booking");
+    }
+}
