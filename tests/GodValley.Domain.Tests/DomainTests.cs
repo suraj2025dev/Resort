@@ -157,3 +157,26 @@ public class InvoiceTests
         Assert.Throws<DomainException>(() => inv.AddLine("Restaurant", "Tea", 1, 80m));
     }
 }
+
+public class PackageBookingTests
+{
+    private static readonly DateOnly Today = new(2026, 12, 18);
+
+    private static Booking BookingFor(int nights) => Booking.Create("GVR1", BookingSource.Online, ContactDetails.Create("Guest", null, "1"),
+        StayPeriod.Create(Today, Today.AddDays(nights)), TaxPolicy.NepalDefault, null, null, Today);
+
+    private static GodValley.Domain.Packages.Package FourNightPackage() =>
+        new("P4", "Adventure Escape", 8_000m, durationDays: 5, durationNights: 4);
+
+    [Fact]
+    public void Package_requires_its_number_of_nights() =>
+        Assert.Throws<DomainException>(() => BookingFor(1).SetPackage(FourNightPackage(), 2));
+
+    [Fact]
+    public void Package_with_matching_nights_is_accepted()
+    {
+        var booking = BookingFor(4);
+        booking.SetPackage(FourNightPackage(), 2);
+        Assert.Equal("Adventure Escape", booking.PackageTitle);
+    }
+}
