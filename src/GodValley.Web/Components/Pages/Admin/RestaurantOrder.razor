@@ -18,7 +18,7 @@
                     <div class="col-md-6">
                         <label class="form-label" for="ro-booking">Guest staying (booking)</label>
                         <select id="ro-booking" class="form-select" value="@bookingId" @onchange="BookingChanged">
-                            <option value="">Select a guest</option>
+                            <option value="">@(inHouse.Count == 0 ? "No checked-in guests" : "Select a checked-in guest")</option>
                             @foreach (var b in inHouse) { <option value="@b.Id">@b.GuestName · #@b.Code · @string.Join(", ", b.RoomLines.Select(r => r.RoomNumbers))</option> }
                         </select>
                     </div>
@@ -146,7 +146,7 @@
         dishes = await Run.Do((MenuService s) => s.ListDishesAsync(availableOnly: true));
         if (RoomMode)
         {
-            inHouse = await Run.Do((BookingService s) => s.ListInHouseAsync());
+            inHouse = await Run.Do((BookingService s) => s.ListCheckedInAsync());
             if (QBooking is { } b && inHouse.Any(x => x.Id == b)) SelectBooking(b);
         }
         else

@@ -21,7 +21,7 @@
         <div class="booking-widget mb-4">
             <div class="row g-3 align-items-end">
                 <div class="col-6 col-md"><label for="b-in">Check In</label><input id="b-in" type="date" class="form-control" value="@checkIn.ToString("yyyy-MM-dd")" min="@Clock.Today.ToString("yyyy-MM-dd")" @onchange="e => SetDate(e, true)" /></div>
-                <div class="col-6 col-md"><label for="b-out">Check Out</label><input id="b-out" type="date" class="form-control" value="@checkOut.ToString("yyyy-MM-dd")" min="@checkIn.AddDays(1).ToString("yyyy-MM-dd")" disabled="@(SelectedPackage is not null)" @onchange="e => SetDate(e, false)" /></div>
+                <div class="col-6 col-md"><label for="b-out">Check Out</label><input id="b-out" type="date" class="form-control" value="@checkOut.ToString("yyyy-MM-dd")" min="@checkIn.AddDays(MinNights).ToString("yyyy-MM-dd")" @onchange="e => SetDate(e, false)" /></div>
                 <div class="col-auto"><label class="d-block">Guests</label><Stepper @bind-Value="adults" Label="Adults" Min="1" Max="40" /></div>
                 <div class="col-auto"><label class="d-block">&nbsp;</label><Stepper @bind-Value="children" Label="Child" Min="0" Max="40" /></div>
                 <div class="col-12 col-md-auto"><button class="btn btn-dark w-100" @onclick="Search" disabled="@Busy">CHECK AVAILABILITY</button></div>
@@ -53,7 +53,7 @@
                         </select>
                         @if (SelectedPackage is { } sp)
                         {
-                            <span class="small text-muted">@sp.Duration package: check-out is set to @Fmt.Date(checkOut). Change the check-in date to move the stay.</span>
+                            <span class="small text-muted">@sp.Duration package: stay at least @sp.DurationNights night(s). You can choose a later check-out to stay longer.</span>
                         }
                     </div>
                     @foreach (var a in availability)
@@ -257,17 +257,25 @@
     private void SetDate(ChangeEventArgs e, bool isCheckIn)
     {
         if (!DateOnly.TryParse(e.Value?.ToString(), out var d)) return;
-        if (isCheckIn) { checkIn = d; if (checkOut <= checkIn) checkOut = checkIn.AddDays(1); }
+        if (isCheckIn)
+        {
+            // Move the whole stay, keeping its length.
+            var nights = Math.Max(1, checkOut.DayNumber - checkIn.DayNumber);
+            checkIn = d;
+            checkOut = checkIn.AddDays(nights);
+        }
         else checkOut = d;
         ApplyPackageDates();
     }
 
+    private int MinNights => Math.Max(1, SelectedPackage?.DurationNights ?? 1);
+
     private Package? SelectedPackage => packages.FirstOrDefault(p => p.Id == packageId);
 
-    /// <summary>A package fixes the stay length: check-out is check-in plus the package's nights.</summary>
+    /// <summary>A package sets the shortest stay: check-out is at least check-in plus the package's nights.</summary>
     private void ApplyPackageDates()
     {
-        if (SelectedPackage is { } p) checkOut = checkIn.AddDays(Math.Max(1, p.DurationNights));
+        if (checkOut < checkIn.AddDays(MinNights)) checkOut = checkIn.AddDays(MinNights);
     }
 
     private async Task Search()

@@ -115,8 +115,8 @@ public class Booking : AggregateRoot
             return;
         }
         if (!package.IsActive) throw new DomainException($"{package.Title} is not available.");
-        if (package.DurationNights > 0 && Stay.Nights != package.DurationNights)
-            throw new DomainException($"{package.Title} is a {package.Duration} package. Check-out must be {package.DurationNights} night(s) after check-in.");
+        if (Stay.Nights < package.DurationNights)
+            throw new DomainException($"{package.Title} is a {package.Duration} package, so the stay must be at least {package.DurationNights} night(s).");
         PackageId = package.Id;
         PackageTitle = package.Title;
         PackageRatePerPerson = package.RatePerPerson;

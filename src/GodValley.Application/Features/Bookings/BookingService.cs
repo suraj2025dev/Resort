@@ -164,6 +164,14 @@ public class BookingService(
     }
 
     /// <summary>Bookings currently in the house, used to pick a room for room service.</summary>
+    /// <summary>Guests who have checked in and not yet checked out (for room service).</summary>
+    public async Task<IReadOnlyList<BookingListItemDto>> ListCheckedInAsync(CancellationToken ct = default)
+    {
+        var items = await db.Bookings.AsNoTracking().Where(b => b.Status == BookingStatus.CheckedIn)
+            .Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services).ToListAsync(ct);
+        return items.Select(ToListItem).OrderBy(b => b.GuestName).ToList();
+    }
+
     public async Task<IReadOnlyList<BookingListItemDto>> ListInHouseAsync(CancellationToken ct = default)
     {
         var today = clock.Today;

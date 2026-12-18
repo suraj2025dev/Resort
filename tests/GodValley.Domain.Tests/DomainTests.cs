@@ -169,8 +169,16 @@ public class PackageBookingTests
         new("P4", "Adventure Escape", 8_000m, durationDays: 5, durationNights: 4);
 
     [Fact]
-    public void Package_requires_its_number_of_nights() =>
+    public void Package_requires_at_least_its_number_of_nights() =>
         Assert.Throws<DomainException>(() => BookingFor(1).SetPackage(FourNightPackage(), 2));
+
+    [Fact]
+    public void Package_stay_can_be_longer_than_the_package()
+    {
+        var booking = BookingFor(6);
+        booking.SetPackage(FourNightPackage(), 2);
+        Assert.Equal(6, booking.Nights);
+    }
 
     [Fact]
     public void Package_with_matching_nights_is_accepted()

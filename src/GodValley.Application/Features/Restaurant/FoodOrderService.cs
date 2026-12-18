@@ -46,8 +46,11 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes)
     {
         if (items.Count == 0) throw new DomainException("Add at least one dish to the order.");
         var booking = await db.Bookings.AsNoTracking().FirstOrDefaultAsync(b => b.Id == bookingId, ct) ?? throw new NotFoundException("Booking");
-        if (booking.Status is BookingStatus.Cancelled or BookingStatus.CheckedOut)
-            throw new DomainException("Room service is only available for guests staying at the resort.");
+        if (booking.Status != BookingStatus.CheckedIn)
+            throw new DomainException("Room service can only be ordered after the guest has checked in.");
+        var assigned = await db.Bookings.AsNoTracking().Where(b => b.Id == bookingId)
+            .SelectMany(b => b.Rooms.SelectMany(r => r.Units.Select(u => u.RoomNumber))).ToListAsync(ct);
+        if (!assigned.Contains(roomNumber)) throw new DomainException($"Room {roomNumber} is not part of booking {booking.Code}.");
         var order = FoodOrder.ForRoom(await codes.NextAsync("GVO", 6, ct), booking.Id, booking.Code, roomNumber, booking.Guest.FullName,
             booking.Guest.Phone, note);
         db.FoodOrders.Add(order);

@@ -25,7 +25,7 @@
                     </div>
                 }
                 <div class="col-md-3"><label class="form-label" for="nb-in">Check In Date</label><input id="nb-in" type="date" class="form-control" value="@checkIn.ToString("yyyy-MM-dd")" @onchange="e => DateChanged(e, true)" /></div>
-                <div class="col-md-3"><label class="form-label" for="nb-out">Check Out Date</label><input id="nb-out" type="date" class="form-control" value="@checkOut.ToString("yyyy-MM-dd")" disabled="@(SelectedPackage is not null)" title="@(SelectedPackage is null ? null : $"Set by the package: {SelectedPackage.Duration}")" @onchange="e => DateChanged(e, false)" /></div>
+                <div class="col-md-3"><label class="form-label" for="nb-out">Check Out Date</label><input id="nb-out" type="date" class="form-control" value="@checkOut.ToString("yyyy-MM-dd")" min="@checkIn.AddDays(MinNights).ToString("yyyy-MM-dd")" title="@(SelectedPackage is null ? null : $"At least {SelectedPackage.DurationNights} night(s) for {SelectedPackage.Duration}")" @onchange="e => DateChanged(e, false)" /></div>
                 @if (!PackageMode)
                 {
                     <div class="col-md-3"><label class="form-label">Total Nights</label><input class="form-control" value="@(checkOut.DayNumber - checkIn.DayNumber)" disabled /></div>
@@ -230,11 +230,11 @@
         if (isCheckIn)
         {
             // Keep the stay length the user chose, or the package's length when a package is selected.
-            var nights = SelectedPackage is { } pkg ? Math.Max(1, pkg.DurationNights) : Math.Max(1, checkOut.DayNumber - checkIn.DayNumber);
+            var nights = Math.Max(MinNights, checkOut.DayNumber - checkIn.DayNumber);
             checkIn = d;
             checkOut = checkIn.AddDays(nights);
         }
-        else checkOut = d;
+        else checkOut = d < checkIn.AddDays(MinNights) ? checkIn.AddDays(MinNights) : d;
         await LoadAvailability();
     }
 
@@ -243,15 +243,16 @@
         packageId = Guid.TryParse(e.Value?.ToString(), out var id) ? id : null;
         var pkg = packages.FirstOrDefault(p => p.Id == packageId);
         packageTitle = pkg?.Title;
-        if (pkg is not null)
+        if (pkg is not null && checkOut < checkIn.AddDays(MinNights))
         {
-            checkOut = checkIn.AddDays(Math.Max(1, pkg.DurationNights));
+            checkOut = checkIn.AddDays(MinNights);
             await LoadAvailability();
         }
         else await Requote();
     }
 
     private Package? SelectedPackage => packages.FirstOrDefault(p => p.Id == packageId);
+    private int MinNights => Math.Max(1, SelectedPackage?.DurationNights ?? 1);
 
     private async Task AddLine(RoomAvailabilityDto a)
     {
