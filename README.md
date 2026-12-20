@@ -51,11 +51,12 @@ In Production nothing is created until you set `Seed:AdminPassword` (environment
 | `Seed:AdminUserName`, `Seed:AdminEmail`, `Seed:AdminPassword` | First administrator account. |
 | `Smtp:*` | Mail server for booking confirmations and password resets. While `Smtp:Host` is empty, emails are written to the log instead of being sent. |
 | `Site:BaseUrl` | Public address of the website, for example `https://godvalley.com.np`. Used for the "View or manage your booking" link in confirmation emails. |
+| `Storage:UploadsPath` | Folder for uploaded pictures. Defaults to `wwwroot/uploads`; set it in production to a folder outside the app so redeploys keep the pictures. |
 | `DataProtection:KeysPath` | Folder for the keys that sign login cookies and booking links. Set it in production so these survive restarts and redeploys. |
 
 Resort name, address, phones, PAN/VAT number, service charge, VAT and opening hours are edited in the admin under **Settings > General**.
 
-Uploaded pictures are stored in `src/GodValley.Web/wwwroot/uploads`. Back this folder up together with the database.
+Uploaded pictures are stored in `src/GodValley.Web/wwwroot/uploads` unless `Storage:UploadsPath` is set. Back this folder up together with the database.
 
 ## Deploying
 
@@ -63,6 +64,8 @@ Uploaded pictures are stored in `src/GodValley.Web/wwwroot/uploads`. Back this f
 dotnet publish src/GodValley.Web -c Release -o ./publish
 ```
 Run `publish/GodValley.Web` (or `dotnet GodValley.Web.dll`) behind Nginx, IIS or Azure App Service with `ASPNETCORE_ENVIRONMENT=Production`, the connection string and the SMTP settings as environment variables. Blazor Server needs WebSockets enabled on the proxy. Migrations run automatically on start.
+
+For an Ubuntu VPS there is a ready-made setup (Nginx, PostgreSQL, systemd, HTTPS) and a one-click GitHub Action: see [deploy/README.md](deploy/README.md).
 
 ## Database migrations
 

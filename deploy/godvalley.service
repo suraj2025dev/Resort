@@ -1,0 +1,24 @@
+[Unit]
+Description=God Valley Resort website and admin
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=godvalley
+Group=godvalley
+WorkingDirectory=/opt/godvalley/current
+ExecStart=/usr/bin/dotnet /opt/godvalley/current/GodValley.Web.dll
+EnvironmentFile=/etc/godvalley/godvalley.env
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=ASPNETCORE_URLS=http://127.0.0.1:5000
+Environment=ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
+Environment=DOTNET_NOLOGO=1
+Restart=always
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=30
+SyslogIdentifier=godvalley
+
+[Install]
+WantedBy=multi-user.target

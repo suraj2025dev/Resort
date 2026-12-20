@@ -18,9 +18,13 @@ builder.Services.AddRazorComponents()
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
+// Uploaded pictures. In production set Storage:UploadsPath to a folder outside the app so redeploys don't wipe it.
+var uploadsPath = builder.Configuration["Storage:UploadsPath"] is { Length: > 0 } configuredUploads
+    ? Path.GetFullPath(configuredUploads)
+    : Path.Combine(builder.Environment.WebRootPath, "uploads");
 builder.Services.Configure<FileStorageOptions>(o =>
 {
-    o.RootPath = Path.Combine(builder.Environment.WebRootPath, "uploads");
+    o.RootPath = uploadsPath;
     o.RequestPath = "/uploads";
 });
 
@@ -77,8 +81,16 @@ else
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
 
-Directory.CreateDirectory(Path.Combine(app.Environment.WebRootPath, "uploads"));
+Directory.CreateDirectory(uploadsPath);
 app.UseStaticFiles();
+if (!uploadsPath.StartsWith(Path.GetFullPath(app.Environment.WebRootPath)))
+{
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(uploadsPath),
+        RequestPath = "/uploads"
+    });
+}
 app.UseAntiforgery();
 
 app.MapStaticAssets();
