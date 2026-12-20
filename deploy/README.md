@@ -1,54 +1,53 @@
-# Deploying God Valley Resort to a VPS
+# Deploying God Valley Resort to the VPS
 
-Target: a fresh **Ubuntu 24.04** VPS (1 GB RAM is enough to start, 2 GB is comfortable), with a domain whose DNS A record points at the server.
+The site runs as a Docker container named `resort` in `/opt/apps/resort`, on the existing `shared-network`, with its own database on the `shared-postgres` container. It listens on `127.0.0.1:5080`; the reverse proxy sends `resort.nephoenix.com` there (a proxy container on `shared-network` can use `http://resort:8080` instead).
 
-The site runs as a systemd service (`godvalley`) on `127.0.0.1:5000`, behind Nginx with a free Let's Encrypt certificate. PostgreSQL runs on the same server.
-
-| Path on the server | What it holds |
+| Path on the VPS | What it holds |
 |---|---|
-| `/opt/godvalley/releases/<time>` | Each deployed build. The last 5 are kept. |
-| `/opt/godvalley/current` | Link to the live release. |
-| `/etc/godvalley/godvalley.env` | Settings: database password, SMTP, admin seed, site URL. |
-| `/var/lib/godvalley/uploads` | Uploaded pictures. Back up with the database. |
-| `/var/lib/godvalley/keys` | Keys for login cookies and booking links. |
+| `/opt/apps/resort/releases/<time>-<commit>` | Each deployed build. The last 5 are kept. |
+| `/opt/apps/resort/current` | Link to the live release. |
+| `/opt/apps/resort/compose.yml` | The container definition (copied from `deploy/compose.yml`). |
+| `/opt/apps/resort/resort.env` | Settings, written from GitHub secrets on each deploy. |
+| `/opt/apps/resort/data/uploads` | Uploaded pictures. Back up with the database. |
+| `/opt/apps/resort/data/keys` | Keys for login cookies and booking links. |
 
-## 1. Set up the server (once)
+## One-time setup
 
-On your computer, make a key the deploys will use:
-```bash
-ssh-keygen -t ed25519 -f ~/.ssh/godvalley_deploy -N "" -C godvalley-deploy
-scp -r deploy ~/.ssh/godvalley_deploy.pub root@<server-ip>:/root/
-```
-On the server:
-```bash
-sudo bash /root/deploy/setup-server.sh <domain> <your-email> '<first-admin-password>' /root/godvalley_deploy.pub
-```
-This installs the .NET 10 runtime, PostgreSQL, Nginx and Certbot, creates the database with a random password, the service, the Nginx site, the firewall rules and the HTTPS certificate.
+1. **SSH key for the deploy user.** On your computer:
+   ```bash
+   ssh-keygen -t ed25519 -f ~/.ssh/resort_deploy -N "" -C resort-github-deploy
+   ssh-copy-id -i ~/.ssh/resort_deploy.pub deploy@194.164.149.237
+   ```
+   The `deploy` user must be able to run `docker` and write to `/opt/apps/resort`:
+   ```bash
+   sudo mkdir -p /opt/apps/resort && sudo chown deploy: /opt/apps/resort
+   sudo usermod -aG docker deploy
+   ```
+2. **GitHub secrets** (repository *Settings > Secrets and variables > Actions*):
+   - `VPS_SSH_KEY`: contents of `~/.ssh/resort_deploy` (the private key)
+   - `RESORT_DB_PASSWORD`: a new password for the site's own database user. The first deploy creates the `resort` user and database on `shared-postgres`.
+   - `RESORT_ADMIN_PASSWORD`: password for the first `admin` login
+   - Optional: `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD` for booking emails
 
-## 2. Deploy
+   Passwords can't contain quote characters (`'` or `"`).
+3. **Reverse proxy and HTTPS.** Point the DNS A record for `resort.nephoenix.com` at the VPS. If Nginx runs on the host, use `deploy/nginx-resort.conf`:
+   ```bash
+   sudo cp nginx-resort.conf /etc/nginx/sites-available/resort
+   sudo ln -s /etc/nginx/sites-available/resort /etc/nginx/sites-enabled/resort
+   sudo nginx -t && sudo systemctl reload nginx
+   sudo certbot --nginx -d resort.nephoenix.com --redirect
+   ```
+   Blazor needs WebSockets, so any proxy must pass `Upgrade`/`Connection` headers.
 
-**From GitHub (recommended).** In the repository, open *Settings > Secrets and variables > Actions* and add:
-- `VPS_HOST`: the server's IP or hostname
-- `VPS_SSH_KEY`: the contents of `~/.ssh/godvalley_deploy` (the private key)
-- `VPS_PORT`: only if SSH isn't on port 22
+## Deploy
 
-Then *Actions > Deploy to VPS > Run workflow*. It runs the tests, builds, uploads, restarts and checks the site answers. If the new build doesn't start, it switches back to the previous one.
+*Actions > Deploy to VPS > Run workflow.* It runs the tests, builds, uploads a new release, creates the database the first time, restarts the container and checks the site answers. If the new build doesn't start, it switches back to the previous one and the run fails with the container log.
 
-**From your computer** (needs the .NET 10 SDK and rsync):
-```bash
-ssh-add ~/.ssh/godvalley_deploy
-deploy/deploy.sh godvalley@<server-ip>
-```
-
-## 3. After the first deploy
-
-1. Open `https://<domain>/Account/Login` and sign in as `admin` with the password from step 1. Change it from *Profile*.
-2. Remove the seed password: `sudo sed -i 's/^Seed__AdminPassword=.*/Seed__AdminPassword=/' /etc/godvalley/godvalley.env`
-3. Fill in the `Smtp__*` lines in `/etc/godvalley/godvalley.env` so booking emails are sent, then `sudo systemctl restart godvalley`.
+After the first deploy, sign in at `https://resort.nephoenix.com/Account/Login` as `admin`, change the password from *Profile*, then delete the `RESORT_ADMIN_PASSWORD` secret.
 
 ## Day to day
 
-- Logs: `sudo journalctl -u godvalley -f`
-- Restart: `sudo systemctl restart godvalley`
-- Database backup: `sudo -u postgres pg_dump godvalley | gzip > godvalley-$(date +%F).sql.gz`
-- Pictures backup: `sudo tar czf uploads-$(date +%F).tgz -C /var/lib/godvalley uploads`
+- Logs: `cd /opt/apps/resort && docker compose logs -f`
+- Restart: `cd /opt/apps/resort && docker compose restart`
+- Database backup: `docker exec shared-postgres pg_dump -U <postgres-user> resort | gzip > resort-$(date +%F).sql.gz`
+- Pictures backup: `tar czf uploads-$(date +%F).tgz -C /opt/apps/resort/data uploads`

@@ -65,7 +65,7 @@ dotnet publish src/GodValley.Web -c Release -o ./publish
 ```
 Run `publish/GodValley.Web` (or `dotnet GodValley.Web.dll`) behind Nginx, IIS or Azure App Service with `ASPNETCORE_ENVIRONMENT=Production`, the connection string and the SMTP settings as environment variables. Blazor Server needs WebSockets enabled on the proxy. Migrations run automatically on start.
 
-For an Ubuntu VPS there is a ready-made setup (Nginx, PostgreSQL, systemd, HTTPS) and a one-click GitHub Action: see [deploy/README.md](deploy/README.md).
+For the VPS (Docker on `shared-network` with `shared-postgres`) there is a one-click GitHub Action: see [deploy/README.md](deploy/README.md).
 
 ## Database migrations
 
