@@ -1,0 +1,49 @@
+name: Deploy to VPS
+
+# Runs the tests, builds the site and puts it live on the VPS.
+# Start it from the Actions tab ("Run workflow"). Needs these repository secrets:
+#   VPS_HOST     server IP or hostname
+#   VPS_SSH_KEY  private key whose public half is in /home/godvalley/.ssh/authorized_keys
+#   VPS_PORT     optional, SSH port (default 22)
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test
+        run: dotnet test GodValleyResort.slnx -c Release
+
+      - name: Publish
+        run: dotnet publish src/GodValley.Web -c Release -o publish --nologo
+
+      - name: Set up SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "${VPS_PORT:-22}" "$VPS_HOST" >> ~/.ssh/known_hosts
+          printf 'Host vps\n  HostName %s\n  Port %s\n  User godvalley\n  IdentityFile ~/.ssh/id_deploy\n' \
+            "$VPS_HOST" "${VPS_PORT:-22}" > ~/.ssh/config
+
+      - name: Upload and activate
+        run: |
+          RELEASE="$(date -u +%Y%m%d%H%M%S)-${GITHUB_SHA::7}"
+          rsync -az --delete --exclude 'wwwroot/uploads/' publish/ "vps:/opt/godvalley/releases/$RELEASE/"
+          ssh vps bash -s "$RELEASE" < deploy/activate-release.sh

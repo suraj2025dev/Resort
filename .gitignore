@@ -5,3 +5,4 @@ obj/
 *.user
 src/GodValley.Web/wwwroot/uploads/
 appsettings.Production.json
+publish/
