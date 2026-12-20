@@ -1,16 +1,29 @@
 name: Deploy to VPS
 
-# Runs the tests, builds the site and puts it live on the VPS.
-# Start it from the Actions tab ("Run workflow"). Needs these repository secrets:
-#   VPS_HOST     server IP or hostname
-#   VPS_SSH_KEY  private key whose public half is in /home/godvalley/.ssh/authorized_keys
-#   VPS_PORT     optional, SSH port (default 22)
+# Runs the tests, builds the site and puts it live in /opt/apps/resort on the VPS (Docker, shared-network).
+# Start it from the Actions tab ("Run workflow").
+#
+# Repository secrets:
+#   VPS_SSH_KEY            private key that can log in as the deploy user        (required)
+#   RESORT_DB_PASSWORD     password for the site's own Postgres user             (required)
+#   RESORT_ADMIN_PASSWORD  first admin's password; can be removed after sign-in  (optional)
+#   SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD                                      (optional)
+# Repository variables (optional, defaults below): VPS_HOST, VPS_USER, VPS_PORT, SITE_DOMAIN
 on:
   workflow_dispatch:
 
 concurrency:
   group: deploy-vps
   cancel-in-progress: false
+
+env:
+  VPS_HOST: ${{ vars.VPS_HOST || '194.164.149.237' }}
+  VPS_USER: ${{ vars.VPS_USER || 'deploy' }}
+  VPS_PORT: ${{ vars.VPS_PORT || '22' }}
+  SITE_DOMAIN: ${{ vars.SITE_DOMAIN || 'resort.nephoenix.com' }}
+  APP_DIR: /opt/apps/resort
+  DB_NAME: resort
+  DB_USER: resort
 
 jobs:
   deploy:
@@ -31,19 +44,46 @@ jobs:
 
       - name: Set up SSH
         env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_PORT }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
         run: |
+          test -n "$VPS_SSH_KEY" || { echo "::error::Add the VPS_SSH_KEY repository secret"; exit 1; }
           install -d -m 700 ~/.ssh
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -p "${VPS_PORT:-22}" "$VPS_HOST" >> ~/.ssh/known_hosts
-          printf 'Host vps\n  HostName %s\n  Port %s\n  User godvalley\n  IdentityFile ~/.ssh/id_deploy\n' \
-            "$VPS_HOST" "${VPS_PORT:-22}" > ~/.ssh/config
+          ssh-keyscan -p "$VPS_PORT" "$VPS_HOST" >> ~/.ssh/known_hosts
+          printf 'Host vps\n  HostName %s\n  Port %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n' \
+            "$VPS_HOST" "$VPS_PORT" "$VPS_USER" > ~/.ssh/config
+
+      - name: Write settings
+        env:
+          DB_PASSWORD: ${{ secrets.RESORT_DB_PASSWORD }}
+          ADMIN_PASSWORD: ${{ secrets.RESORT_ADMIN_PASSWORD }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+        run: |
+          test -n "$DB_PASSWORD" || { echo "::error::Add the RESORT_DB_PASSWORD repository secret"; exit 1; }
+          for v in "$DB_PASSWORD" "$ADMIN_PASSWORD" "$SMTP_PASSWORD"; do
+            case "$v" in *"'"*|*'"'*) echo "::error::Passwords can't contain quote characters (' or \")"; exit 1;; esac
+          done
+          ssh vps "mkdir -p '$APP_DIR/releases'"
+          {
+            echo "ConnectionStrings__DefaultConnection='Host=shared-postgres;Port=5432;Database=$DB_NAME;Username=$DB_USER;Password=\"$DB_PASSWORD\"'"
+            echo "Site__BaseUrl='https://$SITE_DOMAIN'"
+            echo "Seed__AdminUserName='admin'"
+            echo "Seed__AdminEmail='admin@$SITE_DOMAIN'"
+            echo "Seed__AdminPassword='$ADMIN_PASSWORD'"
+            echo "Smtp__Host='$SMTP_HOST'"
+            echo "Smtp__UserName='$SMTP_USERNAME'"
+            echo "Smtp__Password='$SMTP_PASSWORD'"
+          } | ssh vps "umask 077 && cat > '$APP_DIR/resort.env'"
 
       - name: Upload and activate
+        env:
+          DB_PASSWORD: ${{ secrets.RESORT_DB_PASSWORD }}
         run: |
           RELEASE="$(date -u +%Y%m%d%H%M%S)-${GITHUB_SHA::7}"
-          rsync -az --delete --exclude 'wwwroot/uploads/' publish/ "vps:/opt/godvalley/releases/$RELEASE/"
-          ssh vps bash -s "$RELEASE" < deploy/activate-release.sh
+          rsync -az --delete --exclude 'wwwroot/uploads/' publish/ "vps:$APP_DIR/releases/$RELEASE/"
+          scp -q deploy/compose.yml "vps:$APP_DIR/compose.yml"
+          printf 'export DB_NAME=%q DB_USER=%q DB_PASSWORD=%q APP_DIR=%q\n' "$DB_NAME" "$DB_USER" "$DB_PASSWORD" "$APP_DIR" \
+            | cat - deploy/activate-release.sh | ssh vps bash -s "$RELEASE"

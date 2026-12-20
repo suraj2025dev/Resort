@@ -1,0 +1,34 @@
+# God Valley Resort on the VPS. Lives at /opt/apps/resort/compose.yml (copied there by the deploy).
+# Runs the published build from ./current with the stock ASP.NET runtime image, on the existing
+# shared-network next to the shared-postgres container.
+name: resort
+
+services:
+  resort:
+    image: mcr.microsoft.com/dotnet/aspnet:10.0
+    container_name: resort
+    restart: unless-stopped
+    user: "${RESORT_UID:-1000}:${RESORT_GID:-1000}"
+    working_dir: /app
+    entrypoint: ["dotnet", "GodValley.Web.dll"]
+    env_file: resort.env
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      DataProtection__KeysPath: /data/keys
+      Storage__UploadsPath: /data/uploads
+      HOME: /tmp
+      TZ: Asia/Kathmandu
+    volumes:
+      - ./current:/app:ro
+      - ./data:/data
+    ports:
+      # Reachable from the host only; the reverse proxy forwards resort.nephoenix.com here.
+      - "127.0.0.1:${RESORT_PORT:-5080}:8080"
+    networks:
+      - shared-network
+
+networks:
+  shared-network:
+    external: true
