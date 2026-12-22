@@ -1,8 +1,10 @@
 @page "/contact"
 @using System.ComponentModel.DataAnnotations
+@using GodValley.Application.Features.Branches
 @using GodValley.Application.Features.Cms
 @using GodValley.Application.Features.Settings
 @using GodValley.Domain.Settings
+@using GodValley.Domain.Staff
 
 <PageTitle>Contact Us | God Valley Resort</PageTitle>
 
@@ -21,6 +23,8 @@
                     @foreach (var p in about.Paragraphs) { <p>@p</p> }
                 </div>
             }
+            @if (branches.Count < 2)
+            {
             <div class="contact-details">
                 <h3>Contact Details</h3>
                 @if (!string.IsNullOrWhiteSpace(profile?.Address)) { <p>@profile.Address</p> }
@@ -33,11 +37,18 @@
                     <p><a href="mailto:@mail">@mail</a></p>
                 }
             </div>
+            }
         </div>
         <img src="@about.Image" alt="" />
     </section>
 
-    @if (cms["map"] is { IsHidden: false } map)
+    @if (branches.Count > 1)
+    {
+        <BranchContacts Branches="branches" RoomBranches="roomBranches" TableBranches="tableBranches" />
+    }
+
+    @* Branches with their own map don't need the general one. *@
+    @if (cms["map"] is { IsHidden: false } map && !(branches.Count > 1 && branches.Any(b => b.MapEmbedUrl is not null)))
     {
         <section class="contact-map" data-cms="@map.Path">
             <h2>@map.Title</h2>
@@ -88,12 +99,21 @@
     private ResortProfile? profile;
     private ContactForm form = new();
     private bool sent;
+    private IReadOnlyList<Branch> branches = [];
+    private List<Guid> roomBranches = [];
+    private List<Guid> tableBranches = [];
 
     private string? MapUrl => profile?.MapEmbedUrl is { } u && u.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? u : null;
 
     protected override async Task OnInitializedAsync()
     {
         profile = await Run.Do((SettingsService s) => s.GetProfileAsync());
+        branches = await Run.Do((BranchService s) => s.ListPublicAsync());
+        if (branches.Count > 1)
+        {
+            roomBranches = (await Run.Do((BranchService s) => s.ListForRoomsAsync())).Select(l => l.Id).ToList();
+            tableBranches = (await Run.Do((BranchService s) => s.ListForTablesAsync())).Select(l => l.Id).ToList();
+        }
         cms = await Run.Do((CmsService s) => s.GetPageAsync("CONTACT"));
     }
 

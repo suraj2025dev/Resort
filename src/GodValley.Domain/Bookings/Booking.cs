@@ -20,6 +20,9 @@ public class Booking : AggregateRoot
     public ContactDetails Guest { get; private set; } = null!;
     public StayPeriod Stay { get; private set; } = null!;
     public string? SpecialRequest { get; private set; }
+    /// <summary>The branch and its name when it was booked. Empty while the resort has no branches.</summary>
+    public Guid? BranchId { get; private set; }
+    public string? BranchName { get; private set; }
 
     /// <summary>The catalogue package this started from. Null when the package was made up for this guest.</summary>
     public Guid? PackageId { get; private set; }
@@ -115,6 +118,12 @@ public class Booking : AggregateRoot
         _rooms.Add(line);
         CoverPackageRooms();
         return line;
+    }
+
+    public void SetBranch(Guid branchId, string branchName)
+    {
+        BranchId = branchId;
+        BranchName = Guard.NotEmpty(branchName, "Branch", 100);
     }
 
     public void RemoveRoom(Guid bookingRoomId)

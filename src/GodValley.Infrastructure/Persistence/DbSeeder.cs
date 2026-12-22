@@ -258,7 +258,12 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleM
     private async Task SeedOrganisationAsync(CancellationToken ct)
     {
         if (await db.Departments.AnyAsync(ct)) return;
-        db.Branches.Add(new Branch("Dharan", "Vedetar-5, Dharan, Sunsari"));
+        var branch = new Branch("Dharan", "Vedetar-5, Dharan, Sunsari, Nepal");
+        branch.UpdateContact("+977 9842491807, 025 523988", "info@godvalley.com.np", "reservation@godvalley.com.np", null);
+        db.Branches.Add(branch);
+        // The sample rooms and tables added above are all at this branch.
+        foreach (var room in db.Rooms.Local) room.PlaceUnassignedUnits(branch.Id);
+        foreach (var table in db.DiningTables.Local.Where(t => t.BranchId is null)) table.SetBranch(branch.Id);
         foreach (var (t, c) in new[] { ("Management", "MGMT"), ("Front Office", "FO"), ("House Keeping", "HK"), ("Kitchen", "KCHN"),
                      ("Restaurant", "REST"), ("Accounts", "ACC"), ("Storage", "STG") })
             db.Departments.Add(new Department(t, c));

@@ -1,0 +1,42 @@
+@using GodValley.Domain.Staff
+
+@* One section of contact details for each branch. Used on the contact page when there is more than one. *@
+<section class="branch-contacts" aria-label="Our locations">
+    <h2>Our Locations</h2>
+    @foreach (var b in Branches)
+    {
+        <article class="branch-contact @(b.MapEmbedUrl is null ? "no-map" : "")" id="branch-@b.Id">
+            <div class="contact-details">
+                <h3>@b.Title</h3>
+                @if (b.Address is not null) { <p>@b.Address</p> }
+                @foreach (var phone in (b.Phones ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    <p><a href="tel:@phone.Replace(" ", "")">@phone</a></p>
+                }
+                @foreach (var mail in new[] { b.InfoEmail, b.ReservationEmail }.OfType<string>().Distinct())
+                {
+                    <p><a href="mailto:@mail">@mail</a></p>
+                }
+                @if (RoomBranches.Contains(b.Id) || TableBranches.Contains(b.Id))
+                {
+                    <div class="branch-links">
+                        @if (RoomBranches.Contains(b.Id)) { <a class="green-btn" href="booking?location=@b.Id">BOOK A ROOM</a> }
+                        @if (TableBranches.Contains(b.Id)) { <a class="btn-line" href="restaurant/reserve?location=@b.Id">RESERVE A TABLE</a> }
+                    </div>
+                }
+            </div>
+            @if (b.MapEmbedUrl is not null)
+            {
+                <iframe src="@b.MapEmbedUrl" title="Map of @b.Title" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+            }
+        </article>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Branch> Branches { get; set; } = [];
+    /// <summary>Branches where rooms can be booked online.</summary>
+    [Parameter] public IReadOnlyCollection<Guid> RoomBranches { get; set; } = [];
+    /// <summary>Branches where tables can be reserved online.</summary>
+    [Parameter] public IReadOnlyCollection<Guid> TableBranches { get; set; } = [];
+}

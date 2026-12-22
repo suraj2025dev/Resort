@@ -66,6 +66,8 @@ public class PlaceBookingCommand
 {
     public BookingSource Source { get; set; } = BookingSource.Online;
     public string? CustomerUserId { get; set; }
+    /// <summary>The location the guest chose. All rooms must be there.</summary>
+    public Guid? BranchId { get; set; }
     public GuestInput Guest { get; set; } = new();
     public DateOnly CheckIn { get; set; }
     public DateOnly CheckOut { get; set; }
@@ -90,7 +92,10 @@ public sealed record BookingQuoteDto(DateOnly CheckIn, DateOnly CheckOut, int Ni
 public sealed record BookingListItemDto(Guid Id, string Code, string GuestName, string? Phone, string? Email, DateOnly CheckIn,
     DateOnly CheckOut, int Nights, int Adults, int Children, int RoomCount, string RoomSummary, string? PackageTitle,
     string? SpecialRequest, BookingStatus Status, PaymentStatus PaymentStatus, decimal GrandTotal, decimal AmountPaid,
-    BookingSource Source, DateTime CreatedAtUtc, IReadOnlyList<BookingRoomLineDto> RoomLines);
+    BookingSource Source, DateTime CreatedAtUtc, IReadOnlyList<BookingRoomLineDto> RoomLines)
+{
+    public string? BranchName { get; init; }
+}
 
 public sealed record BookingRoomLineDto(string RoomName, int Quantity, string RoomNumbers, decimal RatePerNight, decimal LineTotal);
 
@@ -101,6 +106,7 @@ public class BookingFilter
     public DateOnly? From { get; set; }
     public DateOnly? To { get; set; }
     public bool PackageOnly { get; set; }
+    public Guid? BranchId { get; set; }
     public int Page { get; set; } = 1;
     public int PageSize { get; set; } = 15;
 }

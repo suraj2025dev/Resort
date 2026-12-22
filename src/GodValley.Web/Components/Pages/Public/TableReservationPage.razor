@@ -1,5 +1,6 @@
 @page "/restaurant/reserve"
 @using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Branches
 @using GodValley.Application.Features.Cms
 @using GodValley.Application.Features.Restaurant
 @inject AuthenticationStateProvider Auth
@@ -7,6 +8,14 @@
 <PageTitle>Restaurant Reservation | God Valley Resort</PageTitle>
 
 @if (cms is not null) { <PageHead Section="@cms["table"]" /> }
+
+@if (choosing)
+{
+    <LocationPicker Locations="locations" Text="We have more than one restaurant. Choose where you would like to eat." OnChoose="ChooseLocation" />
+}
+else
+{
+@if (Chosen is not null) { <ChosenLocation Location="Chosen" OnChange="() => choosing = true" /> }
 
 <div class="green-bar table-bar">
     <div><label for="t-date">Date</label><input id="t-date" type="date" @bind="date" @bind:after="Reset" min="@Clock.Today.ToString("yyyy-MM-dd")" /></div>
@@ -69,14 +78,22 @@
     }
     <Ornament />
 </section>
+}
 
 <SuccessDialog @bind-Show="showDone" OnOk="@(() => Nav.NavigateTo("restaurant"))">
-    <h4>Table @tableName is reserved for you</h4>
+    <h4>Table @tableName@(Chosen is null ? "" : $" at {Chosen.Name}") is reserved for you</h4>
     <p class="mb-0">Reservation #@reservationCode for @guests on @Fmt.Date(date) at @Fmt.Time(time). Thank you!</p>
 </SuccessDialog>
 
 @code {
+    [SupplyParameterFromQuery(Name = "location")] public Guid? QLocation { get; set; }
+
     private SitePage? cms;
+    private IReadOnlyList<LocationDto> locations = [];
+    private Guid? locationId;
+    private bool choosing;
+    /// <summary>The chosen location, when there are several.</summary>
+    private LocationDto? Chosen => locations.Count > 1 ? locations.FirstOrDefault(l => l.Id == locationId) : null;
     private string? firstName;
     private string? lastName;
     private DateOnly date;
@@ -96,6 +113,9 @@
     protected override async Task OnInitializedAsync()
     {
         cms = await Run.Do((CmsService s) => s.GetPageAsync("BOOKING"));
+        locations = await Run.Do((BranchService s) => s.ListForTablesAsync());
+        locationId = locations.Count == 1 ? locations[0].Id : locations.FirstOrDefault(l => l.Id == QLocation)?.Id;
+        choosing = locations.Count > 1 && locationId is null;
         date = Clock.Today;
         var nowSlot = slots.FirstOrDefault(s => s > TimeOnly.FromDateTime(Clock.LocalNow).AddMinutes(30));
         if (nowSlot == default) date = date.AddDays(1); else time = nowSlot;
@@ -113,12 +133,19 @@
         guest.FullName = $"{firstName} {lastName}".Trim();
     }
 
+    private void ChooseLocation(Guid id)
+    {
+        if (id != locationId) Reset();
+        locationId = id;
+        choosing = false;
+    }
+
     private void Reset() => available = null;
 
     private async Task Check()
     {
         IReadOnlyList<GodValley.Domain.Restaurant.DiningTable> free = [];
-        var ok = await Attempt(async () => free = await Run.Do((TableReservationService s) => s.FindFreeTablesAsync(date, time, guests)));
+        var ok = await Attempt(async () => free = await Run.Do((TableReservationService s) => s.FindFreeTablesAsync(date, time, guests, locationId, online: true)));
         if (ok && free.Count == 0) ErrorMessage = "We are extremely sorry, there are no available tables for this time. Please try another time or date. Thank you.";
         freeTables = free;
         tableId = free.FirstOrDefault()?.Id;
@@ -127,7 +154,7 @@
 
     private async Task Confirm()
     {
-        var cmd = new TableReservationCommand { Guest = guest, Date = date, Time = time, Guests = guests, TableId = tableId, SpecialRequest = specialRequest, CustomerUserId = userId };
+        var cmd = new TableReservationCommand { Guest = guest, Date = date, Time = time, Guests = guests, TableId = tableId, BranchId = locationId, SpecialRequest = specialRequest, CustomerUserId = userId };
         if (await Attempt(async () =>
             {
                 var r = await Run.Do((TableReservationService s) => s.CreateAsync(cmd));

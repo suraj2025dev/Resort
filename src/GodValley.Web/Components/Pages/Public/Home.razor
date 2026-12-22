@@ -78,6 +78,7 @@
                         <span class="tile-price">@Fmt.Npr(room.RatePerNight)<small>/night</small></span>
                         <span class="tile-more">
                             <span class="tile-facts">
+                                @if (room.BranchName is not null) { <span>Location:</span><span>@room.BranchName</span> }
                                 @if (room.Size is not null) { <span>Size:</span><span>@room.Size</span> }
                                 <span>Capacity:</span><span>@room.MaxGuests Person Max</span>
                                 @if (room.BedInfo is not null) { <span>Bed:</span><span>@room.BedInfo</span> }

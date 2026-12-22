@@ -4,6 +4,7 @@
 @using GodValley.Application.Features.Bookings
 @using GodValley.Application.Features.Packages
 @using GodValley.Domain.Bookings
+@using GodValley.Domain.Staff
 @using GodValley.Domain.Packages
 
 <PageTitle>@(PackageMode ? "New Package Reservation" : "New Booking") | God Valley Admin</PageTitle>
@@ -15,6 +16,15 @@
     <div class="col-xl-8">
         <div class="panel mb-3">
             <div class="row g-3">
+                @if (branches.Count > 1)
+                {
+                    <div class="col-md-6">
+                        <label class="form-label" for="nb-br">Branch <span class="text-danger">*</span></label>
+                        <select id="nb-br" class="form-select" value="@branchId" @onchange="BranchChanged">
+                            @foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }
+                        </select>
+                    </div>
+                }
                 @if (PackageMode)
                 {
                     <div class="col-md-6">
@@ -200,6 +210,8 @@
     private DateOnly checkIn;
     private DateOnly checkOut;
     private BookingSource source = BookingSource.FrontDesk;
+    private IReadOnlyList<Branch> branches = [];
+    private Guid? branchId;
     private List<Package> packages = [];
     private List<AdditionalService> services = [];
     private IReadOnlyList<RoomAvailabilityDto> availability = [];
@@ -224,9 +236,18 @@
     {
         checkIn = Clock.Today;
         checkOut = checkIn.AddDays(1);
+        (branches, branchId) = await LoadBranchesAsync();
         packages = await Run.Do((PackageService s) => s.ListAsync(true));
         services = await Run.Do((PackageService s) => s.ListServicesAsync(true));
         choices = await Run.Do((PackageService s) => s.ListChoicesAsync());
+        await LoadAvailability();
+    }
+
+    private async Task BranchChanged(ChangeEventArgs e)
+    {
+        if (!Guid.TryParse(e.Value?.ToString(), out var id) || id == branchId) return;
+        branchId = id;
+        lines.Clear(); // a booking is for one branch
         await LoadAvailability();
     }
 
@@ -244,7 +265,7 @@
     {
         await Attempt(async () =>
         {
-            availability = await Run.Do((AvailabilityService s) => s.SearchAsync(checkIn, checkOut));
+            availability = await Run.Do((AvailabilityService s) => s.SearchAsync(checkIn, checkOut, branchId: branchId));
             drafts = availability.ToDictionary(a => a.Room.Id, a => new BookingRoomRequest { RoomId = a.Room.Id, Quantity = 1, Adults = a.Room.MaxAdults, Children = 0 });
             lines.RemoveAll(l => (availability.FirstOrDefault(a => a.Room.Id == l.RoomId)?.FreeRooms ?? 0) < l.Quantity);
             FitPackageRooms();
@@ -312,7 +333,7 @@
 
     private PlaceBookingCommand Command() => new()
     {
-        Source = source, Guest = guest, CheckIn = checkIn, CheckOut = checkOut, Rooms = lines.ToList(), PackageId = packageId, CustomPackage = custom,
+        Source = source, BranchId = branchId, Guest = guest, CheckIn = checkIn, CheckOut = checkOut, Rooms = lines.ToList(), PackageId = packageId, CustomPackage = custom,
         Services = chosenServices.ToList(), SpecialRequest = specialRequest, AdvancePayment = advance, AdvancePaymentMethod = advanceMethod,
     };
 

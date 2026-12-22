@@ -31,6 +31,7 @@ else
                     <dt>Email</dt><dd>@booking.Guest.Email</dd>
                     <dt>Country / City</dt><dd>@booking.Guest.Country @booking.Guest.City @booking.Guest.ZipCode</dd>
                     <dt>Address</dt><dd>@booking.Guest.Address</dd>
+                    @if (booking.BranchName is not null) { <dt>Location</dt><dd>@booking.BranchName</dd> }
                     <dt>Dates</dt><dd>From @Fmt.Ordinal(booking.Stay.CheckIn) to @Fmt.Ordinal(booking.Stay.CheckOut) (@booking.Nights nights)</dd>
                     <dt>Guests booked</dt><dd>@booking.TotalAdults adults, @booking.TotalChildren children</dd>
                     @if (booking.ArrivedAdults is not null)

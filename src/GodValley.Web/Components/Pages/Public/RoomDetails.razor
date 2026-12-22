@@ -20,6 +20,7 @@ else
             </div>
             <p class="room-text">@room.Description</p>
             <div class="room-facts">
+                @if (room.BranchName is not null) { <span><i class="bi bi-geo-alt" aria-hidden="true"></i> @room.BranchName</span> }
                 <span><img src="images/design/guests.png" alt="" /> Up to @room.MaxAdults adults and @room.MaxChildren children</span>
                 @if (room.BedInfo is not null) { <span><img src="images/design/bed.png" alt="" /> @room.BedInfo</span> }
                 @if (room.Size is not null) { <span><img src="images/design/size.png" alt="" /> @room.Size</span> }
@@ -48,6 +49,7 @@ else
                 <article>
                     <a href="rooms/@o.Id" class="more-photo"><img src="@o.CoverImage" alt="@o.Name" loading="lazy" /><span>From @Fmt.Npr(o.RatePerNight)</span></a>
                     <h3>@o.Name</h3>
+                    @if (o.BranchName is not null) { <p class="room-fact"><i class="bi bi-geo-alt" aria-hidden="true"></i> @o.BranchName</p> }
                     @if (o.BedInfo is not null) { <p class="room-fact"><img src="images/design/bed.png" alt="" /> @o.BedInfo</p> }
                     <p class="room-fact"><img src="images/design/guests.png" alt="" /> @o.MaxGuests Guests</p>
                     <a href="rooms/@o.Id" class="more-link">BOOK NOW <i class="bi bi-chevron-right"></i></a>

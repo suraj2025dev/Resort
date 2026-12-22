@@ -1,5 +1,6 @@
 using GodValley.Application.Features.Billing;
 using GodValley.Application.Features.Bookings;
+using GodValley.Application.Features.Branches;
 using GodValley.Application.Features.Cms;
 using GodValley.Application.Features.Dashboard;
 using GodValley.Application.Features.Inventory;
@@ -19,6 +20,7 @@ public static class DependencyInjection
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
         services.AddScoped<SettingsService>();
+        services.AddScoped<BranchService>();
         services.AddScoped<RoomService>();
         services.AddScoped<AvailabilityService>();
         services.AddScoped<BookingService>();

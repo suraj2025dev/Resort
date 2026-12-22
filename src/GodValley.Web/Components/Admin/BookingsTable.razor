@@ -13,7 +13,7 @@
             {
                 var item = b;
                 <tr>
-                    <td><a href="admin/bookings/@item.Id" class="text-reset">@item.Code</a></td>
+                    <td><a href="admin/bookings/@item.Id" class="text-reset">@item.Code</a>@if (item.BranchName is not null) { <div class="small text-muted-2">@item.BranchName</div> }</td>
                     <td>@item.GuestName<div class="small text-muted-2">@item.Phone</div></td>
                     <td class="text-nowrap">@Fmt.Date(item.CheckIn)</td>
                     <td class="text-nowrap">@Fmt.Date(item.CheckOut)</td>

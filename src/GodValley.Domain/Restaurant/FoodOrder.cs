@@ -14,6 +14,8 @@ public class FoodOrder : AggregateRoot
     public Guid? BookingId { get; private set; }
     public string? BookingCode { get; private set; }
     public string? RoomNumber { get; private set; }
+    /// <summary>Name of the branch the table or room is in, so tickets reach the right kitchen.</summary>
+    public string? BranchName { get; private set; }
     public string? CustomerName { get; private set; }
     public string? CustomerPhone { get; private set; }
     public string? Note { get; private set; }
@@ -73,6 +75,8 @@ public class FoodOrder : AggregateRoot
             PlacedByUserId = placedBy.UserId,
             PlacedByName = placedBy.Name,
         };
+
+    public void SetBranch(string? branchName) => BranchName = Guard.Optional(branchName, "Branch", 100);
 
     public void AddItem(Dish dish, int quantity, string? remarks, PrepStation station, Actor addedBy)
     {

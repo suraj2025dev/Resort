@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace GodValley.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222113437_WebsiteSections")]
-    partial class WebsiteSections
+    [Migration("20261222113424_Branches")]
+    partial class Branches
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -303,6 +303,13 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<int?>("ArrivedChildren")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BranchName")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<string>("CancellationReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -437,6 +444,8 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         });
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
 
                     b.HasIndex("Code")
                         .IsUnique();
@@ -607,26 +616,12 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<int>("DisplayOrder")
                         .HasColumnType("integer");
 
-                    b.Property<bool>("HasOwnItems")
-                        .HasColumnType("boolean");
-
                     b.Property<string>("Image")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
-                    b.Property<bool>("IsHidden")
-                        .HasColumnType("boolean");
-
                     b.Property<string>("Key")
                         .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<string>("LinkText")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)");
-
-                    b.Property<string>("LinkUrl")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
@@ -634,10 +629,6 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
-
-                    b.Property<string>("Section")
-                        .HasMaxLength(80)
-                        .HasColumnType("character varying(80)");
 
                     b.Property<string>("Subtitle")
                         .HasMaxLength(500)
@@ -1161,6 +1152,9 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Capacity")
                         .HasColumnType("integer");
 
@@ -1185,7 +1179,7 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ShortCode")
+                    b.HasIndex("BranchId", "ShortCode")
                         .IsUnique();
 
                     b.ToTable("DiningTables");
@@ -1281,6 +1275,10 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("BookingId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("BranchName")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<string>("CancellationReason")
                         .HasMaxLength(500)
@@ -1420,6 +1418,13 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BranchName")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<string>("CancellationReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -1506,6 +1511,8 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("BranchId");
+
                     b.HasIndex("Code")
                         .IsUnique();
 
@@ -1555,6 +1562,9 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<string>("BedInfo")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Description")
                         .HasMaxLength(4000)
@@ -1611,7 +1621,7 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("RoomId");
 
-                    b.HasIndex("RoomNumber")
+                    b.HasIndex("BranchId", "RoomNumber")
                         .IsUnique();
 
                     b.ToTable("RoomUnit");
@@ -1738,8 +1748,32 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("DisplayOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("InfoEmail")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("MapEmbedUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Phones")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ReservationEmail")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("ShowOnWebsite")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -2333,6 +2367,14 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GodValley.Domain.Bookings.Booking", b =>
+                {
+                    b.HasOne("GodValley.Domain.Staff.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
             modelBuilder.Entity("GodValley.Domain.Bookings.BookingPackageItem", b =>
                 {
                     b.HasOne("GodValley.Domain.Bookings.Booking", null)
@@ -2398,6 +2440,14 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GodValley.Domain.Restaurant.DiningTable", b =>
+                {
+                    b.HasOne("GodValley.Domain.Staff.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("GodValley.Domain.Restaurant.Dish", b =>
                 {
                     b.HasOne("GodValley.Domain.Restaurant.FoodCategory", "Category")
@@ -2418,8 +2468,21 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GodValley.Domain.Restaurant.TableReservation", b =>
+                {
+                    b.HasOne("GodValley.Domain.Staff.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
             modelBuilder.Entity("GodValley.Domain.Rooms.RoomUnit", b =>
                 {
+                    b.HasOne("GodValley.Domain.Staff.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("GodValley.Domain.Rooms.Room", null)
                         .WithMany("Units")
                         .HasForeignKey("RoomId")

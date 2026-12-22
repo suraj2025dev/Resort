@@ -1,6 +1,9 @@
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
+using GodValley.Application.Features.Branches;
+using GodValley.Application.Features.Staff;
 using GodValley.Domain.Common;
+using GodValley.Domain.Staff;
 using GodValley.Web.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -50,6 +53,16 @@ public abstract class AppComponentBase : ComponentBase
             Busy = false;
         }
         return false;
+    }
+
+    /// <summary>Active branches for a staff form, starting with the signed-in person's own branch when they have one.</summary>
+    protected async Task<(IReadOnlyList<Branch> Branches, Guid? Selected)> LoadBranchesAsync()
+    {
+        var branches = (await Run.Do((BranchService s) => s.ListAsync())).Where(b => b.IsActive).ToList();
+        if (branches.Count <= 1) return (branches, branches.FirstOrDefault()?.Id);
+        var userId = AuthState is null ? null : (await AuthState).User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        var own = userId is null ? null : (await Run.Do((StaffService s) => s.GetByUserIdAsync(userId)))?.BranchId;
+        return (branches, branches.Any(b => b.Id == own) ? own : branches[0].Id);
     }
 
     protected void ClearMessages()

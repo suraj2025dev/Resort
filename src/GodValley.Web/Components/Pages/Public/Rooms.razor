@@ -1,4 +1,5 @@
 @page "/rooms"
+@using GodValley.Application.Features.Branches
 @using GodValley.Application.Features.Cms
 @using GodValley.Application.Features.Rooms
 
@@ -14,30 +15,42 @@
     }
 
     <section class="rooms-list">
-        @if (rooms.Count > 1)
+        @if (locations.Count > 1)
+        {
+            <div class="tab-row spaced" role="group" aria-label="Locations">
+                <button type="button" class="@(at is null ? "on" : "")" @onclick="() => at = null">ALL LOCATIONS</button>
+                @foreach (var l in locations)
+                {
+                    var id = l.Id;
+                    <button type="button" class="@(at == id ? "on" : "")" @onclick="() => at = id">@l.Name</button>
+                }
+            </div>
+        }
+        @if (kinds.Count > 1)
         {
             <div class="tab-row spaced" role="group" aria-label="Kinds of rooms">
                 <button type="button" class="@(only is null ? "on" : "")" @onclick="() => only = null">ALL</button>
-                @foreach (var r in rooms)
+                @foreach (var kind in kinds)
                 {
-                    var id = r.Id;
-                    <button type="button" class="@(only == id ? "on" : "")" @onclick="() => only = id">@r.Name</button>
+                    <button type="button" class="@(only == kind ? "on" : "")" @onclick="() => only = kind">@kind</button>
                 }
             </div>
         }
         @if (rooms.Count == 0) { <p class="empty-note">Our rooms are being prepared for the website. Please contact us to book a stay.</p> }
         <div class="room-cards">
-            @{ var shown = rooms.Where(r => only is null || r.Id == only).ToList(); }
+            @{ var shown = rooms.Where(r => (only is null || r.Name == only) && (at is null || r.BranchId == at)).ToList(); }
+            @if (shown.Count == 0 && rooms.Count > 0) { <p class="empty-note">This location has no rooms of this kind.</p> }
             @for (var i = 0; i < shown.Count; i++)
             {
                 var room = shown[i];
                 // Two cards side by side, then one across the page. A card left alone in its row is wide as well.
                 var wide = i % 3 == 2 || (i % 3 == 0 && i == shown.Count - 1);
-                <article class="room-card @(wide ? "wide" : "")" @key="room.Id">
+                <article class="room-card @(wide ? "wide" : "") @(room.BranchName is null ? "" : "located")" @key="room.Id">
                     <img class="room-photo" src="@room.CoverImage" alt="@room.Name" loading="lazy" />
                     <div class="room-info">
                         <h2>@room.Name</h2>
                         <p class="room-price">@Fmt.Npr(room.RatePerNight)</p>
+                        @if (room.BranchName is not null) { <p class="room-fact"><i class="bi bi-geo-alt" aria-hidden="true"></i> @room.BranchName</p> }
                         @if (wide)
                         {
                             @if (room.Size is not null) { <p class="room-fact"><img src="images/design/size.png" alt="" /> @room.Size</p> }
@@ -72,11 +85,16 @@
 @code {
     private SitePage? cms;
     private IReadOnlyList<RoomCardDto> rooms = [];
-    private Guid? only;
+    private List<string> kinds = [];
+    private IReadOnlyList<LocationDto> locations = [];
+    private string? only;
+    private Guid? at;
 
     protected override async Task OnInitializedAsync()
     {
         rooms = await Run.Do((RoomService s) => s.ListOffersAsync());
+        kinds = rooms.Select(r => r.Name).Distinct().ToList();
+        locations = await Run.Do((BranchService s) => s.ListForRoomsAsync());
         cms = await Run.Do((CmsService s) => s.GetPageAsync("ROOMS"));
     }
 }

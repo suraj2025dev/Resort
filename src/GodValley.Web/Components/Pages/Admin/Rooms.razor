@@ -1,7 +1,9 @@
 @page "/admin/rooms"
 @attribute [Authorize(Policy = Permissions.RoomsView)]
 @using GodValley.Application.Features.Rooms
+@using GodValley.Application.Features.Branches
 @using GodValley.Domain.Rooms
+@using GodValley.Domain.Staff
 
 <PageTitle>Rooms | God Valley Admin</PageTitle>
 
@@ -29,7 +31,7 @@
                     var unit = u;
                     <tr>
                         <td>@if (unit.Photo is not null) { <img src="@unit.Photo" alt="" style="width:64px;height:44px;object-fit:cover;border-radius:6px" /> }</td>
-                        <td class="fw-bold">@unit.RoomNumber @if (unit.Floor is not null) { <div class="small text-muted-2 fw-normal">Floor @unit.Floor</div> }</td>
+                        <td class="fw-bold">@unit.RoomNumber @if (unit.Floor is not null) { <div class="small text-muted-2 fw-normal">Floor @unit.Floor</div> } @if (unit.BranchName is not null) { <div class="small text-muted-2 fw-normal">@unit.BranchName</div> }</td>
                         <td>@unit.RoomType @if (!unit.IsActive) { <div class="small text-warning">Not offered for booking</div> }</td>
                         <td class="text-nowrap">@unit.MaxAdults Adults<br />@unit.MaxChildren Child</td>
                         <td>@(unit.Phone ?? "-")</td>
@@ -86,10 +88,20 @@
                     <label class="form-label" for="ro-copy">Copy details from (optional)</label>
                     <select id="ro-copy" class="form-select" @onchange="CopyFrom">
                         <option value="">Start empty</option>
-                        @foreach (var u in allUnits) { <option value="@u.UnitId">Room @u.RoomNumber · @u.RoomType</option> }
+                        @foreach (var u in allUnits) { <option value="@u.UnitId">Room @u.RoomNumber · @u.RoomType@(u.BranchName is null ? "" : $" · {u.BranchName}")</option> }
                     </select>
                 }
             </div>
+            @if (branches.Count > 1)
+            {
+                <div class="col-12">
+                    <label class="form-label" for="ro-br">Branch *</label>
+                    <select id="ro-br" class="form-select" @bind="editor.BranchId">
+                        <option value="">Select</option>
+                        @foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }
+                    </select>
+                </div>
+            }
             <div class="col-md-4"><label class="form-label" for="ro-no">Room No. *</label><input id="ro-no" class="form-control" @bind="editor.RoomNumber" /></div>
             <div class="col-md-4"><label class="form-label" for="ro-ph">Phone ext.</label><input id="ro-ph" class="form-control" @bind="editor.Phone" /></div>
             <div class="col-md-4"><label class="form-label" for="ro-fl">Floor</label><input id="ro-fl" class="form-control" @bind="editor.Floor" /></div>
@@ -131,6 +143,7 @@
     private IReadOnlyList<RoomUnitRowDto> units = [];
     private IReadOnlyList<RoomUnitRowDto> allUnits = [];
     private IReadOnlyList<RoomTypeDto> types = [];
+    private List<Branch> branches = [];
     private bool created;
     private bool canManage;
     private bool canStatus;
@@ -160,6 +173,7 @@
     {
         ClearMessages();
         types = await Run.Do((RoomService s) => s.ListTypesAsync());
+        branches = await Run.Do((BranchService s) => s.ListAsync());
         allUnits = id is null ? await Run.Do((RoomService s) => s.ListUnitsAsync(null, null)) : [];
         await Attempt(async () => editor = id is null ? new RoomInput() : await Run.Do((RoomService s) => s.GetRoomInputAsync(id.Value)));
     }
@@ -171,7 +185,7 @@
         await Attempt(async () =>
         {
             var copy = await Run.Do((RoomService s) => s.GetRoomInputAsync(id));
-            (copy.Id, copy.RoomNumber, copy.Phone) = (null, form.RoomNumber, form.Phone);
+            (copy.Id, copy.RoomNumber, copy.Phone, copy.BranchId) = (null, form.RoomNumber, form.Phone, form.BranchId ?? copy.BranchId);
             editor = copy;
         });
     }

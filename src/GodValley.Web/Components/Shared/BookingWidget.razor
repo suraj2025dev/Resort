@@ -1,3 +1,4 @@
+@using GodValley.Application.Features.Branches
 @using GodValley.Application.Features.Rooms
 @inject ServiceRunner Run
 @inject NavigationManager Nav
@@ -5,6 +6,14 @@
 
 <div class="booking-widget style-@Style.ToString().ToLowerInvariant()">
     <div class="bw-fields">
+        @if (locations.Count > 1)
+        {
+            <div class="bw-field bw-location"><label for="@(id)-location">Location <em>*</em></label>
+                <select id="@(id)-location" class="gv-field" @bind="location" @bind:after="LocationChanged">
+                    <option value="">Choose a location</option>
+                    @foreach (var l in locations) { <option value="@l.Id">@l.Name</option> }
+                </select></div>
+        }
         <div class="bw-field bw-date">
             <label for="@(id)-in">Check In <em>*</em></label>
             <input id="@(id)-in" type="date" class="gv-field" @bind="checkIn" min="@Clock.Today.ToString("yyyy-MM-dd")" />
@@ -31,7 +40,7 @@
             <div class="bw-field bw-room"><label for="@(id)-room">Room</label>
                 <select id="@(id)-room" class="gv-field" @bind="room">
                     <option value="">Any room</option>
-                    @foreach (var r in rooms) { <option value="@r.Id">@r.Name</option> }
+                    @foreach (var r in rooms.Where(r => location is null || r.BranchId == location)) { <option value="@r.Id">@(r.Name)@(location is null && r.BranchName is not null ? $", {r.BranchName}" : "")</option> }
                 </select></div>
             <div class="bw-field bw-small"><label for="@(id)-no">No.</label>
                 <input id="@(id)-no" type="number" class="gv-field" min="1" max="20" @bind="roomCount" /></div>
@@ -57,21 +66,34 @@
     private int children;
     private int roomCount = 1;
     private string? error;
+    private IReadOnlyList<LocationDto> locations = [];
+    private Guid? location;
 
     protected override async Task OnInitializedAsync()
     {
         checkIn = Clock.Today.AddDays(1);
         checkOut = checkIn.AddDays(1);
         if (Style is WidgetStyle.Box or WidgetStyle.Bar) rooms = await Run.Do((RoomService s) => s.ListOffersAsync());
+        // A room is already at one location, so there is nothing to choose for it.
+        if (RoomId is null) locations = await Run.Do((BranchService s) => s.ListForRoomsAsync());
+    }
+
+    /// <summary>Forgets a room that is not at the new location.</summary>
+    private void LocationChanged()
+    {
+        error = null;
+        if (rooms.FirstOrDefault(r => r.Id == room)?.BranchId != location) room = null;
     }
 
     private void Go()
     {
+        if (locations.Count > 1 && location is null) { error = "Please choose a location."; return; }
         if (checkOut <= checkIn) { error = "Check-out must be after check-in."; return; }
         if (checkIn < Clock.Today) { error = "Check-in cannot be in the past."; return; }
         if (adults < 1 || roomCount < 1) { error = "Choose at least one guest and one room."; return; }
         var url = $"booking?checkIn={checkIn:yyyy-MM-dd}&checkOut={checkOut:yyyy-MM-dd}&adults={adults}&children={children}";
         if ((RoomId ?? room) is { } chosen) url += $"&room={chosen}&rooms={roomCount}";
+        if (location is not null) url += $"&location={location}";
         Nav.NavigateTo(url);
     }
 }

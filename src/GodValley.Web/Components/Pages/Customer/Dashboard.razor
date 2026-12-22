@@ -69,6 +69,7 @@
                         <div class="d-flex justify-content-between flex-wrap gap-2">
                             <div>
                                 <strong>#@item.Code</strong> · @Fmt.Date(item.CheckIn) to @Fmt.Date(item.CheckOut) (@item.Nights night@(item.Nights == 1 ? "" : "s"))
+                                @if (item.BranchName is not null) { <div class="small">Location: @item.BranchName</div> }
                                 <div class="small">@item.RoomSummary @(item.PackageTitle is null ? "" : " · " + item.PackageTitle)</div>
                                 <div class="small">@item.Adults Adult, @item.Children Child · @Fmt.Npr(item.GrandTotal)</div>
                             </div>
@@ -111,7 +112,7 @@
                                 {
                                     var row = t;
                                     <tr><td>#@row.Code</td><td>@Fmt.Date(row.Date) @Fmt.Time(row.Time)</td><td>@row.Guests</td>
-                                        <td class="fw-bold">@(row.TableTitle is null ? "To be assigned" : "Table " + row.TableTitle)</td>
+                                        <td class="fw-bold">@(row.TableTitle is null ? "To be assigned" : "Table " + row.TableTitle)@(row.BranchName is null ? "" : $", {row.BranchName}")</td>
                                         <td><StatusBadge Text="@Fmt.Words(row.Status)" /></td>
                                         <td class="text-end">@if (CanCancelTable(row)) { <button class="btn btn-sm btn-outline-danger" @onclick="() => cancelTableId = row.Id">Cancel</button> }</td></tr>
                                 }
@@ -252,6 +253,7 @@
     private RenderFragment Stay(BookingListItemDto b) =>
         @<a class="dash-stay" href="my-booking?code=@b.Code">
             <b>Date:</b><span>@Fmt.Date(b.CheckIn) to @Fmt.Date(b.CheckOut)</span>
+            @if (b.BranchName is not null) { <b>Location:</b><span>@b.BranchName</span> }
             <b>Details:</b><span>@(b.PackageTitle is null ? "" : b.PackageTitle + ", ")@b.RoomSummary<br />@b.Adults Adult @b.Children Child</span>
             <b>Status:</b><span>@Fmt.Words(b.Status)</span>
         </a>;

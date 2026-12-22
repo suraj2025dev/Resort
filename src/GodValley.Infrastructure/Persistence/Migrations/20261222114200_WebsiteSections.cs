@@ -59,7 +59,7 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                   AND EXISTS (SELECT 1 FROM "ContentBlocks" e WHERE e."Page" = 'SERVICES' AND e."UpdatedAtUtc" IS NOT NULL);
                 DELETE FROM "ContentBlocks" WHERE "Section" IS NULL AND "UpdatedAtUtc" IS NULL;
                 """);
-         }
+        }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)

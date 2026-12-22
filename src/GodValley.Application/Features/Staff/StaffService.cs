@@ -174,13 +174,6 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
     public Task<List<Department>> ListDepartmentsAsync(CancellationToken ct = default) => db.Departments.AsNoTracking().OrderBy(d => d.Title).ToListAsync(ct);
     public Task<List<Designation>> ListDesignationsAsync(CancellationToken ct = default) => db.Designations.AsNoTracking().OrderBy(d => d.Title).ToListAsync(ct);
 
-    public async Task SaveBranchAsync(Guid? id, string title, string? address, bool isActive, CancellationToken ct = default)
-    {
-        if (id is null) db.Branches.Add(new Branch(title, address, isActive));
-        else (await db.Branches.FirstAsync(b => b.Id == id, ct)).Update(title, address, isActive);
-        await db.SaveChangesAsync(ct);
-    }
-
     public async Task SaveDepartmentAsync(Guid? id, string title, string code, CancellationToken ct = default)
     {
         if (await db.Departments.AnyAsync(d => d.Code == code.Trim().ToUpper() && d.Id != id, ct)) throw new DomainException($"Code {code} is already used.");
@@ -195,13 +188,6 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
         if (id is null) db.Designations.Add(new Designation(title, code));
         else (await db.Designations.FirstAsync(d => d.Id == id, ct)).Update(title, code);
         await db.SaveChangesAsync(ct);
-    }
-
-    public async Task DeleteBranchAsync(Guid id, CancellationToken ct = default)
-    {
-        if (await db.StaffMembers.AnyAsync(s => s.BranchId == id, ct)) throw new DomainException("Staff are assigned to this branch.");
-        var b = await db.Branches.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (b is not null) { db.Branches.Remove(b); await db.SaveChangesAsync(ct); }
     }
 
     public async Task DeleteDepartmentAsync(Guid id, CancellationToken ct = default)
