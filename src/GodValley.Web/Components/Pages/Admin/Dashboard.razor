@@ -50,7 +50,19 @@
     private PagedResult<FoodOrderRowDto> orders = new([], 0, 1, 10);
     private PagedResult<TableReservationRowDto> tables = new([], 0, 1, 10);
 
-    protected override Task OnInitializedAsync() => Load();
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Kitchen and waiters work from the live order board, not the front-office dashboard.
+        var user = AuthState is null ? null : (await AuthState).User;
+        if (user is not null && !user.IsInRole(Roles.Admin) && !user.IsInRole(Roles.Staff) && !user.IsInRole(Roles.Cashier))
+        {
+            Nav.NavigateTo("admin/restaurant/current", replace: true);
+            return;
+        }
+        await Load();
+    }
 
     private async Task SwitchTab(string k)
     {

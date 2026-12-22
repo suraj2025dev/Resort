@@ -11,7 +11,7 @@
 <h1 class="admin-title">Resort / Package Settings</h1>
 <div class="d-flex flex-wrap gap-2 mb-3">
     <button class="cat-pill @(view == 0 ? "active" : "")" @onclick="() => view = 0">PACKAGES</button>
-    <button class="cat-pill @(view == 1 ? "active" : "")" @onclick="() => view = 1">ROOM TYPES</button>
+    <a class="cat-pill text-decoration-none" href="admin/rooms?tab=types" title="Room types are managed on the Rooms page">ROOM TYPES <i class="bi bi-box-arrow-up-right small"></i></a>
     <button class="cat-pill @(view == 2 ? "active" : "")" @onclick="() => view = 2">ADDITIONAL SERVICES</button>
     <button class="cat-pill @(view == 3 ? "active" : "")" @onclick="() => view = 3">CANCELLATION REASONS</button>
 </div>
@@ -38,24 +38,6 @@
             </tbody>
         </table>
     }
-    else if (view == 1)
-    {
-        <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => simple = new SimpleForm { Kind = 1 }"><i class="bi bi-plus-lg"></i> New room type</button></div>
-        <table class="table table-hover align-middle">
-            <thead><tr><th>Code</th><th>Title</th><th></th></tr></thead>
-            <tbody>
-                @foreach (var t in roomTypes)
-                {
-                    var rt = t;
-                    <tr><td>@rt.Code</td><td>@rt.Title</td>
-                        <td class="text-end text-nowrap">
-                            <button class="action-btn" title="Edit" @onclick="() => simple = new SimpleForm { Kind = 1, Id = rt.Id, Code = rt.Code, Title = rt.Title }"><i class="bi bi-pencil-square"></i></button>
-                            <button class="action-btn danger" title="Delete" @onclick='() => Confirm($"Delete room type {rt.Title}?", () => Run.Do((RoomService s) => s.DeleteTypeAsync(rt.Id)))'><i class="bi bi-trash"></i></button>
-                        </td></tr>
-                }
-            </tbody>
-        </table>
-    }
     else if (view == 2)
     {
         <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => service = new AdditionalServiceInput()"><i class="bi bi-plus-lg"></i> New service</button></div>
@@ -75,12 +57,12 @@
     {
         <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => simple = new SimpleForm { Kind = 3 }"><i class="bi bi-plus-lg"></i> New reason</button></div>
         <table class="table table-hover align-middle">
-            <thead><tr><th>Code</th><th>Reason</th><th>Used for</th><th></th></tr></thead>
+            <thead><tr><th>Code</th><th>Reason</th><th>Reason type</th><th></th></tr></thead>
             <tbody>
                 @foreach (var r in reasons)
                 {
                     var cr = r;
-                    <tr><td>@cr.Code</td><td>@cr.Reason</td><td>@Fmt.Words(cr.Scope)</td>
+                    <tr><td>@cr.Code</td><td>@cr.Reason</td><td>@ScopeName(cr.Scope)</td>
                         <td class="text-end text-nowrap">
                             <button class="action-btn" title="Edit" @onclick="() => simple = new SimpleForm { Kind = 3, Id = cr.Id, Code = cr.Code, Title = cr.Reason, Scope = cr.Scope }"><i class="bi bi-pencil-square"></i></button>
                             <button class="action-btn danger" title="Delete" @onclick='() => Confirm($"Delete reason {cr.Code}?", () => Run.Do((SettingsService s) => s.DeleteCancellationReasonAsync(cr.Id)))'><i class="bi bi-trash"></i></button>
@@ -103,7 +85,6 @@
                 <div class="col-md-4"><label class="form-label" for="pk-rate">Rate per person (NPR)</label><input id="pk-rate" type="number" class="form-control" @bind="package.RatePerPerson" /></div>
                 <div class="col-md-2"><label class="form-label" for="pk-d">Days</label><input id="pk-d" type="number" class="form-control" @bind="package.DurationDays" /></div>
                 <div class="col-md-2"><label class="form-label" for="pk-n">Nights</label><input id="pk-n" type="number" class="form-control" @bind="package.DurationNights" /></div>
-                <div class="col-md-2"><label class="form-label" for="pk-o">Order</label><input id="pk-o" type="number" class="form-control" @bind="package.DisplayOrder" /></div>
                 <div class="col-md-2 d-flex align-items-end"><label class="form-check"><input type="checkbox" class="form-check-input" @bind="package.IsActive" /> Shown</label></div>
                 <div class="col-md-7"><label class="form-label" for="pk-desc">Description</label><textarea id="pk-desc" class="form-control" rows="5" @bind="package.Description"></textarea></div>
                 <div class="col-md-5"><label class="form-label" for="pk-inc">Inclusions (one per line)</label><textarea id="pk-inc" class="form-control" rows="5" @bind="package.Inclusions"></textarea></div>
@@ -135,16 +116,17 @@
     <Footer><button class="btn btn-ghost" @onclick="() => service = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SaveService">Save</button></Footer>
 </Modal>
 
-<Modal Show="simple is not null" ShowChanged='v => { if (!v) simple = null; }' Title="@(simple?.Kind == 1 ? "Room type" : "Cancellation reason")">
+<Modal Show="simple is not null" ShowChanged='v => { if (!v) simple = null; }' Title="Cancellation reason">
     <ChildContent>
         @if (simple is not null)
         {
             <div class="row g-2">
                 <div class="col-4"><label class="form-label" for="sm-code">Code</label><input id="sm-code" class="form-control" @bind="simple.Code" /></div>
-                <div class="col-8"><label class="form-label" for="sm-title">@(simple.Kind == 1 ? "Title" : "Reason")</label><input id="sm-title" class="form-control" @bind="simple.Title" /></div>
+                <div class="col-8"><label class="form-label" for="sm-title">Reason</label><input id="sm-title" class="form-control" @bind="simple.Title" /></div>
                 @if (simple.Kind == 3)
                 {
-                    <div class="col-12"><label class="form-label" for="sm-scope">Used for</label><select id="sm-scope" class="form-select" @bind="simple.Scope">@foreach (var s in Enum.GetValues<CancellationScope>()) { <option value="@s">@Fmt.Words(s)</option> }</select></div>
+                    <div class="col-12"><label class="form-label" for="sm-scope">Reason type</label><select id="sm-scope" class="form-select" @bind="simple.Scope">@foreach (var s in Enum.GetValues<CancellationScope>()) { <option value="@s">@ScopeName(s)</option> }</select>
+                        <div class="form-text">Decides which cancel window offers this reason: room bookings, restaurant food orders, or table reservations. "All" shows it everywhere.</div></div>
                 }
             </div>
         }
@@ -157,7 +139,6 @@
 @code {
     private int view;
     private List<Package> packages = [];
-    private List<RoomType> roomTypes = [];
     private List<AdditionalService> services = [];
     private List<CancellationReason> reasons = [];
     private PackageInput? package;
@@ -166,6 +147,14 @@
     private Func<Task>? confirmAction;
     private string confirmText = "";
 
+    private static string ScopeName(CancellationScope s) => s switch
+    {
+        CancellationScope.Booking => "Room and package bookings",
+        CancellationScope.FoodOrder => "Food orders",
+        CancellationScope.TableReservation => "Table reservations",
+        _ => "All"
+    };
+
     private sealed class SimpleForm { public int Kind; public Guid? Id; public string Code { get; set; } = ""; public string Title { get; set; } = ""; public CancellationScope Scope { get; set; } }
 
     protected override Task OnInitializedAsync() => Load();
@@ -173,7 +162,6 @@
     private async Task Load()
     {
         packages = await Run.Do((PackageService s) => s.ListAsync(false));
-        roomTypes = await Run.Do((RoomService s) => s.ListTypesAsync());
         services = await Run.Do((PackageService s) => s.ListServicesAsync(false));
         reasons = await Run.Do((SettingsService s) => s.ListCancellationReasonsAsync());
     }
@@ -209,9 +197,7 @@
     {
         var f = simple!;
         simple = null;
-        var ok = f.Kind == 1
-            ? await Attempt(() => Run.Do((RoomService s) => s.SaveTypeAsync(f.Id, f.Code, f.Title)), "Room type saved.")
-            : await Attempt(() => Run.Do((SettingsService s) => s.SaveCancellationReasonAsync(f.Id, f.Code, f.Title, f.Scope)), "Reason saved.");
+        var ok = await Attempt(() => Run.Do((SettingsService s) => s.SaveCancellationReasonAsync(f.Id, f.Code, f.Title, f.Scope)), "Reason saved.");
         if (ok) await Load();
         else simple = f;
     }

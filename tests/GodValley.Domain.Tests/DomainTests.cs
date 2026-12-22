@@ -50,7 +50,7 @@ public class BookingTests
 
     private static (Booking Booking, Room Room) NewBooking(BookingSource source = BookingSource.Online)
     {
-        var room = new Room("STD", "Standard Room", Guid.NewGuid(), 3_000m, 2, 1);
+        var room = new Room("STD", "Standard Room", 3_000m, 2, 1);
         var unit = room.AddUnit("S101", null);
         var booking = Booking.Create("GVR000001", source, ContactDetails.Create("Test Guest", "guest@example.com", "9800000000"),
             StayPeriod.Create(Today, Today.AddDays(2)), TaxPolicy.NepalDefault, null, null, Today);
@@ -82,7 +82,7 @@ public class BookingTests
     [Fact]
     public void Too_many_guests_for_the_room_is_rejected()
     {
-        var room = new Room("STD", "Standard Room", Guid.NewGuid(), 3_000m, 2, 1);
+        var room = new Room("STD", "Standard Room", 3_000m, 2, 1);
         var unit = room.AddUnit("S101", null);
         var booking = Booking.Create("X", BookingSource.Online, ContactDetails.Create("A", null, "1"),
             StayPeriod.Create(Today, Today.AddDays(1)), TaxPolicy.NepalDefault, null, null, Today);
@@ -98,6 +98,23 @@ public class BookingTests
         booking.RecordPayment(booking.BalanceDue, PaymentMethod.Cash);
         booking.CheckOut(DateTime.UtcNow);
         Assert.Equal(BookingStatus.CheckedOut, booking.Status);
+    }
+
+    [Fact]
+    public void Check_in_records_the_guests_who_arrived()
+    {
+        var (booking, _) = NewBooking();
+        booking.CheckIn(DateTime.UtcNow, 1, 1);
+        Assert.Equal(1, booking.ArrivedAdults);
+        Assert.Equal(1, booking.ArrivedChildren);
+        Assert.Equal(BookingStatus.CheckedIn, booking.Status);
+    }
+
+    [Fact]
+    public void Check_in_needs_at_least_one_adult()
+    {
+        var (booking, _) = NewBooking();
+        Assert.Throws<DomainException>(() => booking.CheckIn(DateTime.UtcNow, 0, 2));
     }
 
     [Fact]

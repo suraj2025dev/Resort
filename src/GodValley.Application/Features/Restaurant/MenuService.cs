@@ -18,12 +18,12 @@ public class MenuService(IAppDbContext db, IClock clock)
     public Task<List<FoodCategory>> ListCategoriesAsync(CancellationToken ct = default) =>
         db.FoodCategories.AsNoTracking().OrderBy(c => c.DisplayOrder).ThenBy(c => c.Title).ToListAsync(ct);
 
-    public async Task SaveCategoryAsync(Guid? id, string title, string shortCode, int displayOrder, CancellationToken ct = default)
+    public async Task SaveCategoryAsync(Guid? id, string title, string shortCode, int displayOrder, PrepStation station = PrepStation.Kitchen, CancellationToken ct = default)
     {
         if (await db.FoodCategories.AnyAsync(c => c.ShortCode == shortCode.Trim().ToUpper() && c.Id != id, ct))
             throw new DomainException($"Short code {shortCode} is already used.");
-        if (id is null) db.FoodCategories.Add(new FoodCategory(title, shortCode, displayOrder));
-        else (await db.FoodCategories.FirstAsync(c => c.Id == id, ct)).Update(title, shortCode, displayOrder);
+        if (id is null) db.FoodCategories.Add(new FoodCategory(title, shortCode, displayOrder, station));
+        else (await db.FoodCategories.FirstAsync(c => c.Id == id, ct)).Update(title, shortCode, displayOrder, station);
         await db.SaveChangesAsync(ct);
     }
 

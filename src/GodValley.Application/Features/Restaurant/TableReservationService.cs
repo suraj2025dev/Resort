@@ -110,6 +110,16 @@ public class TableReservationService(IAppDbContext db, SettingsService settings,
     public Task MarkNoShowAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, r => r.MarkNoShow(), ct);
     public Task CancelAsync(Guid id, string reason, CancellationToken ct = default) => MutateAsync(id, r => r.Cancel(reason), ct);
 
+    /// <summary>A signed-in customer cancels one of their own reservations before its time.</summary>
+    public async Task CancelByCustomerAsync(Guid id, string userId, CancellationToken ct = default)
+    {
+        var r = await db.TableReservations.FirstOrDefaultAsync(x => x.Id == id && x.CustomerUserId == userId, ct)
+            ?? throw new NotFoundException("Reservation");
+        if (r.Date.ToDateTime(r.Time) <= clock.LocalNow) throw new DomainException("This reservation time has passed and can no longer be cancelled online.");
+        r.Cancel("Cancelled by guest online");
+        await db.SaveChangesAsync(ct);
+    }
+
     private async Task MutateAsync(Guid id, Action<TableReservation> action, CancellationToken ct)
     {
         var r = await db.TableReservations.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Reservation");

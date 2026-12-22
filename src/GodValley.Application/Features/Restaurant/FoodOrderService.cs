@@ -10,11 +10,25 @@ namespace GodValley.Application.Features.Restaurant;
 public sealed record OrderItemRequest(Guid DishId, int Quantity, string? Remarks = null);
 
 public sealed record FoodOrderRowDto(Guid Id, string Code, FoodOrderType Type, DateTime CreatedAtUtc, string? CustomerName, string? Where,
-    string? Note, FoodOrderStatus Status, decimal Total, IReadOnlyList<FoodOrderItemDto> Items, string? BookingCode, Guid? BookingId);
+    string? Note, FoodOrderStatus Status, decimal Total, IReadOnlyList<FoodOrderItemDto> Items, string? BookingCode, Guid? BookingId)
+{
+    /// <summary>Cooking, Served, Charged to room, Paid or Cancelled.</summary>
+    public string Stage => FoodOrder.StageOf(Status, Items.Select(i => i.Status));
+}
 
-public sealed record FoodOrderItemDto(Guid Id, string Title, int Quantity, decimal Rate, decimal LineTotal, FoodItemStatus Status, string? Remarks);
+public sealed record FoodOrderItemDto(Guid Id, string Title, int Quantity, decimal Rate, decimal LineTotal, FoodItemStatus Status, string? Remarks,
+    PrepStation Station = PrepStation.Kitchen, string? TicketCode = null);
 
-public class FoodOrderService(IAppDbContext db, ICodeGenerator codes)
+/// <summary>A Kitchen Order Ticket (KOT) or Bar Order Ticket (BOT) to print for the kitchen or bar.</summary>
+public sealed record OrderTicketDto(string Code, PrepStation Station, string OrderCode, FoodOrderType Type, string? Where, string? CustomerName,
+    string? Note, DateTime IssuedAtUtc, IReadOnlyList<OrderTicketLine> Lines, bool Reprint)
+{
+    public string Title => Station == PrepStation.Bar ? "BAR ORDER TICKET (BOT)" : "KITCHEN ORDER TICKET (KOT)";
+}
+
+public sealed record OrderTicketLine(string Title, int Quantity, string? Remarks, bool Cancelled);
+
+public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clock)
 {
     /// <summary>Starts an order for a table, or adds to the table's open order if there is one.</summary>
     public async Task<Guid> OrderForTableAsync(Guid tableId, string? customerName, string? phone, string? note,
@@ -69,16 +83,43 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes)
     private async Task AddItemsAsync(FoodOrder order, IReadOnlyList<OrderItemRequest> items, CancellationToken ct)
     {
         var ids = items.Select(i => i.DishId).Distinct().ToList();
-        var dishes = await db.Dishes.AsNoTracking().Where(d => ids.Contains(d.Id)).ToListAsync(ct);
+        var dishes = await db.Dishes.AsNoTracking().Include(d => d.Category).Where(d => ids.Contains(d.Id)).ToListAsync(ct);
         foreach (var item in items.Where(i => i.Quantity > 0))
         {
             var dish = dishes.FirstOrDefault(d => d.Id == item.DishId) ?? throw new DomainException("A selected dish is no longer on the menu.");
-            order.AddItem(dish, item.Quantity, item.Remarks);
+            order.AddItem(dish, item.Quantity, item.Remarks, dish.Category?.Station ?? PrepStation.Kitchen);
         }
     }
 
     public Task SetItemStatusAsync(Guid orderId, Guid itemId, FoodItemStatus status, CancellationToken ct = default) =>
         MutateAsync(orderId, o => o.SetItemStatus(itemId, status), ct);
+
+    /// <summary>Sends the order's new kitchen or bar items on a new KOT/BOT and returns the ticket to print.</summary>
+    public async Task<OrderTicketDto> IssueTicketAsync(Guid orderId, PrepStation station, CancellationToken ct = default)
+    {
+        var order = await LoadAsync(orderId, ct);
+        var code = await codes.NextAsync(station == PrepStation.Bar ? "BOT" : "KOT", 6, ct);
+        var items = order.IssueTicket(station, code, clock.UtcNow);
+        await db.SaveChangesAsync(ct);
+        return ToTicket(order, code, station, items, reprint: false);
+    }
+
+    /// <summary>An earlier ticket of this order, for reprinting.</summary>
+    public async Task<OrderTicketDto> GetTicketAsync(Guid orderId, string code, CancellationToken ct = default)
+    {
+        var order = await db.FoodOrders.AsNoTracking().Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == orderId, ct)
+            ?? throw new NotFoundException("Order");
+        var items = order.Items.Where(i => i.TicketCode == code).ToList();
+        if (items.Count == 0) throw new NotFoundException("Ticket");
+        return ToTicket(order, code, items[0].Station, items, reprint: true);
+    }
+
+    private static OrderTicketDto ToTicket(FoodOrder o, string code, PrepStation station, IEnumerable<FoodOrderItem> items, bool reprint) =>
+        new(code, station, o.Code, o.Type, o.Type == FoodOrderType.DineIn ? $"Table {o.TableTitle}" : $"Room {o.RoomNumber}", o.CustomerName,
+            o.Note, items.Max(i => i.TicketedAtUtc) ?? DateTime.UtcNow,
+            items.Select(i => new OrderTicketLine(i.Title, i.Quantity, i.Remarks, i.Status == FoodItemStatus.Cancelled)).ToList(), reprint);
+
+    public Task ServeAllAsync(Guid orderId, CancellationToken ct = default) => MutateAsync(orderId, o => o.ServeAll(), ct);
 
     public Task UpdateNoteAsync(Guid orderId, string? note, CancellationToken ct = default) => MutateAsync(orderId, o => o.UpdateNote(note), ct);
 
@@ -137,7 +178,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes)
 
     public static FoodOrderRowDto ToRow(FoodOrder o) => new(o.Id, o.Code, o.Type, o.CreatedAtUtc, o.CustomerName,
         o.Type == FoodOrderType.DineIn ? o.TableTitle : $"Room {o.RoomNumber}", o.Note, o.Status, o.Total,
-        o.Items.OrderBy(i => i.Title).Select(i => new FoodOrderItemDto(i.Id, i.Title, i.Quantity, i.Rate, i.LineTotal, i.Status, i.Remarks)).ToList(),
+        o.Items.OrderBy(i => i.Title).Select(i => new FoodOrderItemDto(i.Id, i.Title, i.Quantity, i.Rate, i.LineTotal, i.Status, i.Remarks, i.Station, i.TicketCode)).ToList(),
         o.BookingCode, o.BookingId);
 
     private async Task<FoodOrder> LoadAsync(Guid id, CancellationToken ct) =>

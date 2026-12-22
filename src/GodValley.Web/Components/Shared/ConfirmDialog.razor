@@ -21,8 +21,9 @@
 
     private async Task Confirm()
     {
-        await ShowChanged.InvokeAsync(false);
+        // Confirm first: closing clears the parent's pending item.
         await OnConfirm.InvokeAsync();
+        await ShowChanged.InvokeAsync(false);
     }
 
     private Task Cancel() => ShowChanged.InvokeAsync(false);

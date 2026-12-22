@@ -1,0 +1,52 @@
+@page "/admin/activity"
+@attribute [Authorize(Roles = Roles.Admin)]
+@using GodValley.Application.Features.Audit
+@using GodValley.Domain.Audit
+
+<PageTitle>Activity Log | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Activity Log</h1>
+<p class="small text-muted-2">Every change in the system with the user who made it: invoices paid or voided, bookings, orders, settings and more.</p>
+<div class="panel">
+    <div class="row g-2 mb-3">
+        <div class="col-md-4"><input class="form-control" placeholder="Search number, user or change" @bind="search" @bind:event="oninput" @bind:after="Reload" aria-label="Search" /></div>
+        <div class="col-md-3">
+            <select class="form-select" @bind="subject" @bind:after="Reload" aria-label="Record type">
+                <option value="">All records</option>
+                @foreach (var s in subjects) { <option value="@s">@s</option> }
+            </select>
+        </div>
+        <div class="col-md-2"><input type="date" class="form-control" @bind="from" @bind:after="Reload" aria-label="From" /></div>
+        <div class="col-md-2"><input type="date" class="form-control" @bind="to" @bind:after="Reload" aria-label="To" /></div>
+    </div>
+    <ActivityTable Items="result.Items" ShowRecord="true" />
+    <Pager Page="result.Page" TotalPages="result.TotalPages" TotalCount="result.TotalCount" PageChanged="Go" />
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "q")] public string? Query { get; set; }
+
+    private string? search;
+    private string subject = "";
+    private DateOnly? from;
+    private DateOnly? to;
+    private int page = 1;
+    private IReadOnlyList<string> subjects = [];
+    private PagedResult<ActivityLogEntry> result = new([], 0, 1, 50);
+
+    protected override async Task OnInitializedAsync()
+    {
+        search = Query;
+        subjects = await Run.Do((ActivityLogService s) => s.ListSubjectsAsync());
+        await Load();
+    }
+
+    private Task Reload() { page = 1; return Load(); }
+    private Task Go(int p) { page = p; return Load(); }
+
+    private async Task Load()
+    {
+        var (q, sub, f, t, p) = (search, subject, from, to, page);
+        result = await Run.Do((ActivityLogService s) => s.ListAsync(q, sub, f, t, p, 50));
+    }
+}

@@ -7,18 +7,25 @@ public class FoodCategory : AggregateRoot
     public string Title { get; private set; } = "";
     public string ShortCode { get; private set; } = "";
     public int DisplayOrder { get; private set; }
+    /// <summary>Where dishes of this category are prepared: the kitchen (KOT) or the bar (BOT).</summary>
+    public PrepStation Station { get; private set; } = PrepStation.Kitchen;
 
     private FoodCategory() { }
 
-    public FoodCategory(string title, string shortCode, int displayOrder = 0) => Update(title, shortCode, displayOrder);
+    public FoodCategory(string title, string shortCode, int displayOrder = 0, PrepStation station = PrepStation.Kitchen) =>
+        Update(title, shortCode, displayOrder, station);
 
-    public void Update(string title, string shortCode, int displayOrder)
+    public void Update(string title, string shortCode, int displayOrder, PrepStation station = PrepStation.Kitchen)
     {
         Title = Guard.NotEmpty(title, "Category title", 100);
         ShortCode = Guard.NotEmpty(shortCode, "Short code", 20).ToUpperInvariant();
         DisplayOrder = displayOrder;
+        Station = station;
     }
 }
+
+/// <summary>Kitchen gets Kitchen Order Tickets (KOT); the bar gets Bar Order Tickets (BOT).</summary>
+public enum PrepStation { Kitchen = 0, Bar = 1 }
 
 public class Dish : AggregateRoot
 {

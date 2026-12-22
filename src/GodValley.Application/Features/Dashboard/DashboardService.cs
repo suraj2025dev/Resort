@@ -18,7 +18,7 @@ public class DashboardService(IAppDbContext db, IClock clock)
         var tomorrow = today.AddDays(1);
         BookingStatus[] holding = [BookingStatus.Pending, BookingStatus.Confirmed, BookingStatus.CheckedIn];
 
-        var totalRooms = await db.Rooms.Where(r => r.IsActive).SelectMany(r => r.Units).CountAsync(u => u.Status == RoomUnitStatus.InService, ct);
+        var totalRooms = await db.Rooms.Where(r => r.IsActive).SelectMany(r => r.Units).CountAsync(u => (u.Status == RoomUnitStatus.InService || u.Status == RoomUnitStatus.Cleaning), ct);
         var busyTonight = await db.Bookings.Where(b => holding.Contains(b.Status) && b.Stay.CheckIn <= today && today < b.Stay.CheckOut)
             .SelectMany(b => b.Rooms.SelectMany(r => r.Units)).Select(u => u.RoomUnitId).Distinct().CountAsync(ct);
         var openOrders = await db.FoodOrders.CountAsync(o => o.Status == FoodOrderStatus.Open, ct);

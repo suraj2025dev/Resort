@@ -18,25 +18,14 @@
 </section>
 
 <section class="container pb-5">
-    <div class="d-flex justify-content-center flex-wrap gap-2 mb-4">
-        <button class="btn @(typeFilter is null ? "btn-gv" : "btn-outline-secondary")" @onclick="() => typeFilter = null">All</button>
-        @foreach (var t in rooms.Select(r => r.RoomType).Distinct())
-        {
-            var type = t;
-            <button class="btn @(typeFilter == type ? "btn-gv" : "btn-outline-secondary")" @onclick="() => typeFilter = type">@type</button>
-        }
-    </div>
     <div class="row g-4">
-        @foreach (var room in rooms.Where(r => typeFilter is null || r.RoomType == typeFilter))
+        @foreach (var room in rooms)
         {
             <div class="col-md-6 col-lg-4">
                 <div class="card room-card">
                     <img src="@room.CoverImage" class="card-img-top" alt="@room.Name" loading="lazy" />
                     <div class="card-body d-flex flex-column">
-                        <div class="d-flex justify-content-between align-items-start gap-2">
-                            <h3 class="h5 mb-1">@room.Name</h3>
-                            <span class="badge text-bg-light">@room.RoomType</span>
-                        </div>
+                        <h3 class="h5 mb-1">@room.Name</h3>
                         <div class="price mb-2">@Fmt.Npr(room.RatePerNight) <small class="fw-normal text-muted">/ night</small></div>
                         <p class="small text-muted mb-2">
                             <i class="bi bi-people"></i> @room.MaxGuests Guests
@@ -65,7 +54,6 @@
 @code {
     private IReadOnlyList<RoomCardDto> rooms = [];
     private ContentBlock? intro;
-    private string? typeFilter;
 
     protected override async Task OnInitializedAsync()
     {

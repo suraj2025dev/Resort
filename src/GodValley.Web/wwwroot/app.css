@@ -265,7 +265,8 @@ h1:focus { outline: none; }
 .table-tile.state-Open { background: #e8f7ec; color: #1c5b2c; }
 .table-tile.state-Occupied { background: #fde5e5; color: #8b1d1d; }
 .table-tile.state-Reserved { background: #fff1d6; color: #7a4b00; }
-.table-tile.selected { border-color: var(--ad-accent); }
+.table-tile.selected { border-color: var(--ad-accent); box-shadow: 0 0 0 3px rgba(0,0,0,.08); position: relative; }
+.table-tile.selected::after { content: "\2713"; position: absolute; top: 4px; right: 8px; font-size: 1rem; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); border-left: 1px solid var(--ad-border); border-top: 1px solid var(--ad-border); }
 .cal-head { text-align: center; font-weight: 800; padding: .5rem; border-right: 1px solid var(--ad-border); border-bottom: 1px solid var(--ad-border); background: var(--ad-panel-2); }
 .cal-cell { min-height: 112px; border-right: 1px solid var(--ad-border); border-bottom: 1px solid var(--ad-border); padding: .35rem; font-size: .75rem; }
@@ -282,10 +283,16 @@ h1:focus { outline: none; }
 .kv dt { color: var(--ad-muted); font-weight: 400; }
 .kv dd { margin: 0; }
 
+/* Kitchen and bar order tickets: sized for 80 mm receipt printers. */
+.ticket-sheet { background: #fff; color: #000; width: 80mm; max-width: 100%; margin: 0 auto; padding: 1rem; font-family: "Courier New", monospace; font-size: .9rem; border-radius: 4px; }
+.ticket-sheet hr { border-top: 1px dashed #000; opacity: 1; margin: .5rem 0; }
+.ticket-sheet td, .ticket-sheet th { padding: .15rem .25rem; }
+
 @media print {
     .admin-sidebar, .admin-topbar, .admin-skyline, .no-print, #blazor-error-ui { display: none !important; }
     .admin-shell, .admin-content { background: #fff !important; padding: 0 !important; color: #000; }
     .invoice-sheet { box-shadow: none; padding: 0; }
+    .ticket-sheet { width: 72mm; padding: 0; margin: 0; }
 }
 
 /* Blazor defaults ---------------------------------------------------------- */

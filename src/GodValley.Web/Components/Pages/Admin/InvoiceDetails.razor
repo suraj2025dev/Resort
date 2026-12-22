@@ -1,5 +1,8 @@
 @page "/admin/invoices/{Id:guid}"
+@attribute [Authorize(Roles = Roles.Billing)]
 @using GodValley.Application.Features.Billing
+@using GodValley.Application.Features.Bookings
+@using GodValley.Domain.Bookings
 @using GodValley.Application.Features.Settings
 @using GodValley.Domain.Billing
 @using GodValley.Domain.Settings
@@ -106,6 +109,28 @@ else
     </Modal>
 }
 
+@if (invoice is not null && IsAdmin)
+{
+    <div class="panel mt-3 no-print">
+        <h2 class="h6 fw-bold">History</h2>
+        <ActivityTable Items="history" />
+    </div>
+}
+
+<Modal Show="checkoutPrompt is not null" ShowChanged='v => { if (!v) checkoutPrompt = null; }' Title="Check out now?" Size="sm">
+    <ChildContent>
+        @if (checkoutPrompt is not null)
+        {
+            <p class="mb-2">The final bill for <strong>@checkoutPrompt.Guest.FullName</strong> (#@checkoutPrompt.Code) is settled.</p>
+            <p class="small text-muted-2 mb-0">Checking out releases room @string.Join(", ", checkoutPrompt.Rooms.SelectMany(r => r.Units).Select(u => u.RoomNumber)) and sends it to housekeeping as <strong>Cleaning</strong>.</p>
+        }
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-ghost" @onclick="() => checkoutPrompt = null">Later</button>
+        <button class="btn btn-accent" disabled="@Busy" @onclick="CheckOut"><i class="bi bi-box-arrow-right"></i> Check out</button>
+    </Footer>
+</Modal>
+
 @code {
     [Parameter] public Guid Id { get; set; }
     [SupplyParameterFromQuery(Name = "paid")] public int? PaidFlag { get; set; }
@@ -117,6 +142,8 @@ else
     private bool voiding;
     private string? voidReason;
     private bool IsAdmin;
+    private Booking? checkoutPrompt;
+    private IReadOnlyList<GodValley.Domain.Audit.ActivityLogEntry> history = [];
     private bool Paid => PaidFlag == 1 && invoice?.Status == InvoiceStatus.Paid;
 
     protected override async Task OnParametersSetAsync()
@@ -124,7 +151,22 @@ else
         profile = await Run.Do((SettingsService s) => s.GetProfileAsync());
         invoice = await Run.Do((BillingService s) => s.GetAsync(Id));
         if (AuthState is not null) IsAdmin = (await AuthState).User.IsInRole(Roles.Admin);
+        if (IsAdmin) history = await Run.Do((GodValley.Application.Features.Audit.ActivityLogService s) => s.ForRecordAsync(Id));
+        // Right after the final resort bill is paid, offer to check the guest out.
+        if (Paid && invoice!.BookingId is { } bookingId)
+        {
+            var booking = await Run.Do((BookingService s) => s.GetAsync(bookingId));
+            checkoutPrompt = booking?.Status == BookingStatus.CheckedIn && booking.BalanceDue <= 0 ? booking : null;
+        }
         loaded = true;
+    }
+
+    private async Task CheckOut()
+    {
+        if (checkoutPrompt is not { } b) return;
+        var rooms = string.Join(", ", b.Rooms.SelectMany(r => r.Units).Select(u => u.RoomNumber));
+        if (await Attempt(() => Run.Do((BookingService s) => s.CheckOutAsync(b.Id)), $"{b.Guest.FullName} checked out. Room {rooms} set to Cleaning."))
+            checkoutPrompt = null;
     }
 
     private async Task Print() => await JS.InvokeVoidAsync("gv.print");
@@ -134,6 +176,9 @@ else
         voiding = false;
         var reason = voidReason!;
         if (await Attempt(() => Run.Do((BillingService s) => s.VoidAsync(Id, reason)), "Invoice voided."))
+        {
             invoice = await Run.Do((BillingService s) => s.GetAsync(Id));
+            history = await Run.Do((GodValley.Application.Features.Audit.ActivityLogService s) => s.ForRecordAsync(Id));
+        }
     }
 }

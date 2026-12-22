@@ -5,7 +5,9 @@
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Bookings
 @using GodValley.Domain.Packages
+@using GodValley.Domain.Restaurant
 @inject AuthenticationStateProvider Auth
+@implements IDisposable
 
 <PageTitle>My Dashboard | God Valley Resort</PageTitle>
 
@@ -16,7 +18,7 @@
             @foreach (var (key, label) in tabs)
             {
                 var k = key;
-                <button class="@(tab == k ? "active" : "")" @onclick="() => tab = k">@label</button>
+                <button class="@(tab == k ? "active" : "")" @onclick="() => OpenTab(k)">@label</button>
             }
             <form action="Account/Logout" method="post" class="mt-3">
                 <AntiforgeryToken />
@@ -110,14 +112,24 @@
             {
                 <h1 class="h4 fw-bold">My Table Reservations</h1>
                 @if (tables.Count == 0) { <p class="text-muted">No table reservations yet. <a href="restaurant/reserve">Reserve a table</a></p> }
-                <table class="table">
-                    <tbody>
-                        @foreach (var t in tables)
-                        {
-                            <tr><td>#@t.Code</td><td>@Fmt.Date(t.Date) @Fmt.Time(t.Time)</td><td>@t.Guests guests</td><td>@t.TableTitle</td><td><StatusBadge Text="@Fmt.Words(t.Status)" /></td></tr>
-                        }
-                    </tbody>
-                </table>
+                @if (tables.Count > 0)
+                {
+                    <div class="table-responsive">
+                        <table class="table align-middle">
+                            <thead><tr><th>Reservation</th><th>Date and time</th><th>Guests</th><th>Table</th><th>Status</th><th></th></tr></thead>
+                            <tbody>
+                                @foreach (var t in tables)
+                                {
+                                    var row = t;
+                                    <tr><td>#@row.Code</td><td>@Fmt.Date(row.Date) @Fmt.Time(row.Time)</td><td>@row.Guests</td>
+                                        <td class="fw-bold">@(row.TableTitle is null ? "To be assigned" : "Table " + row.TableTitle)</td>
+                                        <td><StatusBadge Text="@Fmt.Words(row.Status)" /></td>
+                                        <td class="text-end">@if (CanCancelTable(row)) { <button class="btn btn-sm btn-outline-danger" @onclick="() => cancelTableId = row.Id">Cancel</button> }</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
             }
             else if (tab == "account" && profile is not null)
             {
@@ -145,6 +157,9 @@
 <ConfirmDialog Show="cancelId is not null" ShowChanged="v => { if (!v) cancelId = null; }" Dark="false" Title="Cancel this booking?"
                Message="Your rooms will be released. This cannot be undone." ConfirmText="Cancel booking" OnConfirm="CancelBooking" />
 
+<ConfirmDialog Show="cancelTableId is not null" ShowChanged="v => { if (!v) cancelTableId = null; }" Dark="false" Title="Cancel this table reservation?"
+               Message="Your table will be released. This cannot be undone." ConfirmText="Cancel reservation" OnConfirm="CancelTable" />
+
 @code {
     private readonly (string, string)[] tabs = [("home", "Home"), ("bookings", "Reservation"), ("tables", "Table bookings"), ("account", "Account")];
     private string tab = "home";
@@ -156,6 +171,7 @@
     private List<DishDto> specials = [];
     private BookingListItemDto? upcoming;
     private Guid? cancelId;
+    private Guid? cancelTableId;
     private string? profileName, profilePhone, profileAddress, profileCountry, profileCity, profileZip;
 
     protected override async Task OnInitializedAsync()
@@ -168,6 +184,37 @@
         packages = await Run.Do((PackageService s) => s.ListAsync(true));
         specials = (await Run.Do((MenuService s) => s.ListDishesAsync(true))).Where(d => d.IsChefSpecial).ToList();
         await LoadAsync();
+        _ = RefreshLoopAsync();
+    }
+
+    // Keep statuses in step with the resort: when staff confirm, check in or cancel, the change shows here within seconds.
+    private readonly CancellationTokenSource stop = new();
+
+    private async Task RefreshLoopAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(20));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stop.Token))
+            {
+                await LoadAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    private async Task OpenTab(string k)
+    {
+        tab = k;
+        if (userId is not null) await LoadAsync();
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        stop.Dispose();
     }
 
     private async Task LoadAsync()
@@ -180,9 +227,18 @@
 
     private async Task CancelBooking()
     {
-        var id = cancelId!.Value;
-        cancelId = null;
+        if (cancelId is not { } id) return;
         if (await Attempt(() => Run.Do((BookingService s) => s.CancelByCustomerAsync(id, userId!)), "Your booking was cancelled."))
+            await LoadAsync();
+    }
+
+    private bool CanCancelTable(TableReservationRowDto t) =>
+        t.Status is TableReservationStatus.Pending or TableReservationStatus.Confirmed && t.Date.ToDateTime(t.Time) > Clock.LocalNow;
+
+    private async Task CancelTable()
+    {
+        if (cancelTableId is not { } id) return;
+        if (await Attempt(() => Run.Do((TableReservationService s) => s.CancelByCustomerAsync(id, userId!)), "Your table reservation was cancelled."))
             await LoadAsync();
     }
 

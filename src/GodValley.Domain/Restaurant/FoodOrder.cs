@@ -26,6 +26,18 @@ public class FoodOrder : AggregateRoot
     public decimal Total => _items.Where(i => i.Status != FoodItemStatus.Cancelled).Sum(i => i.LineTotal);
     public bool IsOpen => Status == FoodOrderStatus.Open;
 
+    /// <summary>What staff see: Cooking, Served, Charged to room, Paid or Cancelled.</summary>
+    public string Stage => StageOf(Status, _items.Select(i => i.Status));
+
+    public static string StageOf(FoodOrderStatus status, IEnumerable<FoodItemStatus> items) => status switch
+    {
+        FoodOrderStatus.Cancelled => "Cancelled",
+        FoodOrderStatus.Paid => "Paid",
+        FoodOrderStatus.ChargedToRoom => "Charged to room",
+        _ => items.Any(i => i == FoodItemStatus.Cooking) ? "Cooking"
+            : items.Any(i => i == FoodItemStatus.Served) ? "Served" : "Open",
+    };
+
     private FoodOrder() { }
 
     public static FoodOrder ForTable(string code, DiningTable table, string? customerName, string? customerPhone, string? note) =>
@@ -53,19 +65,23 @@ public class FoodOrder : AggregateRoot
             Note = Guard.Optional(note, "Note", 1000),
         };
 
-    public void AddItem(Dish dish, int quantity, string? remarks = null)
+    public void AddItem(Dish dish, int quantity, string? remarks = null) => AddItem(dish, quantity, remarks, PrepStation.Kitchen);
+
+    public void AddItem(Dish dish, int quantity, string? remarks, PrepStation station)
     {
         EnsureOpen();
         if (!dish.IsAvailable) throw new DomainException($"{dish.Title} is not available right now.");
         Guard.Positive(quantity, "Quantity");
-        var pending = _items.FirstOrDefault(i => i.DishId == dish.Id && i.Status == FoodItemStatus.Processing && i.Remarks == remarks);
+        // Merge only into a line the kitchen hasn't had a ticket for yet, so every ticket shows exactly what to prepare.
+        var pending = _items.FirstOrDefault(i => i.DishId == dish.Id && i.Status == FoodItemStatus.Cooking && i.Remarks == remarks && i.TicketCode is null);
         if (pending is not null) pending.Increase(quantity);
-        else _items.Add(new FoodOrderItem(Id, dish.Id, dish.Title, dish.Rate, quantity, Guard.Optional(remarks, "Remarks", 300)));
+        else _items.Add(new FoodOrderItem(Id, dish.Id, dish.Title, dish.Rate, quantity, Guard.Optional(remarks, "Remarks", 300), station));
     }
 
     public void SetItemStatus(Guid itemId, FoodItemStatus status)
     {
         EnsureOpen();
+        if (status == FoodItemStatus.Completed) throw new DomainException("Items are completed when the order is paid or charged to the room.");
         var item = _items.FirstOrDefault(i => i.Id == itemId) ?? throw new DomainException("Order item not found.");
         item.SetStatus(status);
     }
@@ -90,6 +106,7 @@ public class FoodOrder : AggregateRoot
         EnsureHasItems();
         InvoiceId = invoiceId;
         Status = FoodOrderStatus.Paid;
+        CompleteItems();
     }
 
     /// <summary>Closes a room-service order by charging it to the guest's room bill.</summary>
@@ -99,6 +116,7 @@ public class FoodOrder : AggregateRoot
         if (Type != FoodOrderType.RoomService) throw new DomainException("Only room service orders can be charged to a room.");
         EnsureHasItems();
         Status = FoodOrderStatus.ChargedToRoom;
+        CompleteItems();
     }
 
     public void MarkSettledWithRoomBill(Guid invoiceId)
@@ -106,6 +124,34 @@ public class FoodOrder : AggregateRoot
         if (Status is FoodOrderStatus.Cancelled) return;
         InvoiceId = invoiceId;
         Status = FoodOrderStatus.Paid;
+        CompleteItems();
+    }
+
+    /// <summary>Items for a station that are not on any ticket yet.</summary>
+    public IReadOnlyList<FoodOrderItem> UnticketedItems(PrepStation station) =>
+        _items.Where(i => i.Station == station && i.TicketCode is null && i.Status == FoodItemStatus.Cooking).ToList();
+
+    /// <summary>Puts every new item for the station on a ticket (KOT or BOT) and returns them.</summary>
+    public IReadOnlyList<FoodOrderItem> IssueTicket(PrepStation station, string ticketCode, DateTime nowUtc)
+    {
+        EnsureOpen();
+        var items = UnticketedItems(station);
+        if (items.Count == 0) throw new DomainException($"There are no new {(station == PrepStation.Bar ? "bar" : "kitchen")} items to send.");
+        foreach (var i in items) i.SetTicket(ticketCode, nowUtc);
+        return items;
+    }
+
+    /// <summary>Marks every dish still cooking as served.</summary>
+    public void ServeAll()
+    {
+        EnsureOpen();
+        foreach (var i in _items.Where(i => i.Status == FoodItemStatus.Cooking)) i.SetStatus(FoodItemStatus.Served);
+    }
+
+    /// <summary>Once the order is closed (paid or charged to the room) no dish is left cooking or waiting.</summary>
+    private void CompleteItems()
+    {
+        foreach (var i in _items.Where(i => i.Status is FoodItemStatus.Cooking or FoodItemStatus.Served)) i.SetStatus(FoodItemStatus.Completed);
     }
 
     public void Cancel(string reason, string? remarks)
@@ -130,13 +176,18 @@ public class FoodOrderItem : Entity
     public decimal Rate { get; private set; }
     public int Quantity { get; private set; }
     public string? Remarks { get; private set; }
-    public FoodItemStatus Status { get; private set; } = FoodItemStatus.Processing;
+    public PrepStation Station { get; private set; }
+    /// <summary>The KOT or BOT number this item was sent on; null until sent.</summary>
+    public string? TicketCode { get; private set; }
+    public DateTime? TicketedAtUtc { get; private set; }
+    public FoodItemStatus Status { get; private set; } = FoodItemStatus.Cooking;
     public decimal LineTotal => Rate * Quantity;
 
     private FoodOrderItem() { }
 
-    internal FoodOrderItem(Guid orderId, Guid dishId, string title, decimal rate, int quantity, string? remarks)
+    internal FoodOrderItem(Guid orderId, Guid dishId, string title, decimal rate, int quantity, string? remarks, PrepStation station)
     {
+        Station = station;
         FoodOrderId = orderId;
         DishId = dishId;
         Title = title;
@@ -147,9 +198,16 @@ public class FoodOrderItem : Entity
 
     internal void Increase(int quantity) => Quantity += quantity;
 
+    internal void SetTicket(string code, DateTime nowUtc)
+    {
+        TicketCode = code;
+        TicketedAtUtc = nowUtc;
+    }
+
     internal void SetStatus(FoodItemStatus status)
     {
         if (Status == FoodItemStatus.Cancelled) throw new DomainException("A cancelled item cannot be changed.");
+        if (Status == FoodItemStatus.Completed) throw new DomainException("A completed item cannot be changed.");
         Status = status;
     }
 }
@@ -158,4 +216,5 @@ public enum FoodOrderType { DineIn = 0, RoomService = 1 }
 
 public enum FoodOrderStatus { Open = 0, ChargedToRoom = 1, Paid = 2, Cancelled = 3 }
 
-public enum FoodItemStatus { Processing = 0, Served = 1, Cancelled = 2 }
+/// <summary>Cooking (sent to kitchen or bar), Served (at the table or room), Completed (order paid or charged), Cancelled.</summary>
+public enum FoodItemStatus { Cooking = 0, Served = 1, Cancelled = 2, Completed = 3 }

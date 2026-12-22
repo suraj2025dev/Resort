@@ -18,7 +18,6 @@ namespace GodValley.Application.Abstractions;
 /// </summary>
 public interface IAppDbContext
 {
-    DbSet<RoomType> RoomTypes { get; }
     DbSet<Room> Rooms { get; }
     DbSet<Package> Packages { get; }
     DbSet<AdditionalService> AdditionalServices { get; }
@@ -44,6 +43,7 @@ public interface IAppDbContext
     DbSet<Inquiry> Inquiries { get; }
     DbSet<ResortProfile> ResortProfiles { get; }
     DbSet<CancellationReason> CancellationReasons { get; }
+    DbSet<GodValley.Domain.Audit.ActivityLogEntry> ActivityLog { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 

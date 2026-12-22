@@ -1,4 +1,5 @@
 using GodValley.Application.Abstractions;
+using GodValley.Domain.Audit;
 using GodValley.Domain.Billing;
 using GodValley.Domain.Bookings;
 using GodValley.Domain.Cms;
@@ -18,7 +19,6 @@ namespace GodValley.Infrastructure.Persistence;
 
 public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbContext<ApplicationUser>(options), IAppDbContext
 {
-    public DbSet<RoomType> RoomTypes => Set<RoomType>();
     public DbSet<Room> Rooms => Set<Room>();
     public DbSet<Package> Packages => Set<Package>();
     public DbSet<AdditionalService> AdditionalServices => Set<AdditionalService>();
@@ -45,6 +45,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<ResortProfile> ResortProfiles => Set<ResortProfile>();
     public DbSet<CancellationReason> CancellationReasons => Set<CancellationReason>();
     public DbSet<CodeSequence> CodeSequences => Set<CodeSequence>();
+    public DbSet<ActivityLogEntry> ActivityLog => Set<ActivityLogEntry>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

@@ -38,7 +38,7 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleM
 
     private async Task SeedIdentityAsync()
     {
-        foreach (var role in new[] { Roles.Admin, Roles.Staff, Roles.Customer })
+        foreach (var role in new[] { Roles.Admin, Roles.Staff, Roles.Waiter, Roles.Cashier, Roles.Kitchen, Roles.Customer })
             if (!await roles.RoleExistsAsync(role)) await roles.CreateAsync(new IdentityRole(role));
 
         var email = config["Seed:AdminEmail"] ?? "admin@godvalley.com.np";
@@ -85,48 +85,43 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleM
 
     private async Task SeedRoomsAsync(CancellationToken ct)
     {
-        if (await db.RoomTypes.AnyAsync(ct)) return;
-        var standard = new RoomType("STD", "Standard");
-        var deluxe = new RoomType("DLX", "Deluxe");
-        var family = new RoomType("FAM", "Family");
-        var suite = new RoomType("STE", "Suite");
-        db.RoomTypes.AddRange(standard, deluxe, family, suite);
+        if (await db.Rooms.AnyAsync(ct)) return;
 
         string[] common = ["Free Wi-Fi", "LED TV", "Hot shower", "Tea/coffee maker", "Towels & bathrobe", "Room service"];
 
-        Room Make(string code, string name, RoomType type, decimal rate, int adults, int children, string tagline, string bed, string size,
-            string description, string[] images, string[] extra, string prefix, int units, bool featured, int order)
+        Room Make(string code, string name, decimal rate, int adults, int children, string tagline, string bed, string size,
+            string description, string[] images, string[] extra, string prefix, int units, bool featured)
         {
-            var room = new Room(code, name, type.Id, rate, adults, children);
-            room.UpdateDetails(name, type.Id, rate, adults, children, tagline, description, bed, size);
+            var room = new Room(code, name, rate, adults, children);
+            room.UpdateDetails(name, rate, adults, children, tagline, description, bed, size);
             room.SetAmenities(common.Concat(extra));
             room.SetImages(images);
-            room.SetVisibility(true, featured, order);
+            room.SetVisibility(true, featured);
             for (var i = 1; i <= units; i++) room.AddUnit($"{prefix}{100 + i}", $"{prefix}{100 + i}");
             db.Rooms.Add(room);
             return room;
         }
 
-        Make("STD-BB", "Standard Room - Bed & Breakfast", standard, 3000, 2, 1, "Comfort with a view of the hills", "1 double bed", "20 sq. m",
+        Make("STD-BB", "Standard Room", 3000, 2, 1, "Comfort with a view of the hills", "1 double bed", "20 sq. m",
             "A cosy room with everything you need for a restful stay: a comfortable double bed, a work desk and a private bathroom with hot shower. Breakfast is included.",
-            ["/images/rooms/standard-1.jpg", "/images/rooms/standard-2.jpg"], ["AC", "Breakfast included"], "S", 6, false, 1);
-        Make("DLX-BB", "Deluxe Room - Bed & Breakfast", deluxe, 5000, 2, 1, "Misty Mount is truly a home away from home", "1 king bed", "28 sq. m",
+            ["/images/rooms/standard-1.jpg", "/images/rooms/standard-2.jpg"], ["AC", "Breakfast included"], "S", 6, false);
+        Make("DLX-BB", "Deluxe Room", 5000, 2, 1, "Misty Mount is truly a home away from home", "1 king bed", "28 sq. m",
             "Our deluxe rooms combine warm Nepali hospitality with modern comfort. Wake up to the mountains, enjoy a lounge corner and a spacious bathroom. Breakfast is included.",
-            ["/images/rooms/deluxe-1.jpg", "/images/rooms/deluxe-2.jpg"], ["AC", "Balcony", "Mini bar", "Breakfast included"], "D", 8, true, 2);
-        Make("DLX-TWN", "Deluxe Twin Room", deluxe, 5500, 3, 1, "Two beds, one great view", "2 double beds", "30 sq. m",
+            ["/images/rooms/deluxe-1.jpg", "/images/rooms/deluxe-2.jpg"], ["AC", "Balcony", "Mini bar", "Breakfast included"], "D", 8, true);
+        Make("DLX-TWN", "Deluxe Twin Room", 5500, 3, 1, "Two beds, one great view", "2 double beds", "30 sq. m",
             "Ideal for friends or a small family, with two double beds, a seating area and garden views.",
-            ["/images/rooms/twin-1.jpg", "/images/rooms/twin-2.jpg"], ["AC", "Garden view"], "T", 4, false, 3);
-        Make("FAM", "Family Room", family, 8000, 4, 2, "Space for the whole family", "2 double beds + sofa bed", "40 sq. m",
+            ["/images/rooms/twin-1.jpg", "/images/rooms/twin-2.jpg"], ["AC", "Garden view"], "T", 4, false);
+        Make("FAM", "Family Room", 8000, 4, 2, "Space for the whole family", "2 double beds + sofa bed", "40 sq. m",
             "A large room with space for everyone, two double beds, a sofa bed and a sit-out terrace.",
-            ["/images/rooms/family-1.jpg"], ["AC", "Sit-out terrace", "In-room refrigerator"], "F", 4, true, 4);
-        Make("KING", "King's Suite", suite, 12000, 4, 2, "Experience the luxury", "2 king beds", "30ft x 50ft",
+            ["/images/rooms/family-1.jpg"], ["AC", "Sit-out terrace", "In-room refrigerator"], "F", 4, true);
+        Make("KING", "King's Suite", 12000, 4, 2, "Experience the luxury", "2 king beds", "30ft x 50ft",
             "The King's Suite takes its inspiration from the private abodes of the Malla kings. It has an open-air terrace, a separate living area and an endless view of the valley from its private sun deck.",
             ["/images/rooms/king-1.jpg", "/images/rooms/suite-1.jpg"],
-            ["24-hour in-room dining", "Personal terrace with sun lounger", "Daily fruit platter", "Personal bar", "Home theatre", "Safe lock", "Mountain view"], "K", 2, true, 5);
-        Make("ROYAL", "Royal Suite", suite, 15000, 4, 2, "Set magnificently over three floors", "1 king bed + day beds", "250 sq. m",
+            ["24-hour in-room dining", "Personal terrace with sun lounger", "Daily fruit platter", "Personal bar", "Home theatre", "Safe lock", "Mountain view"], "K", 2, true);
+        Make("ROYAL", "Royal Suite", 15000, 4, 2, "Set magnificently over three floors", "1 king bed + day beds", "250 sq. m",
             "The Royal Suite is set over three floors with an entrance foyer, a living area with diwan day beds and a writing desk, a sky lounge overlooking the valley and a private sun deck.",
             ["/images/rooms/royal-1.jpg", "/images/rooms/royal-2.jpg"],
-            ["Bottle of wine or champagne", "24-hour personal host on request", "Natural Himalayan bathroom amenities", "Daily fresh flowers", "Sky lounge"], "R", 1, true, 6);
+            ["Bottle of wine or champagne", "24-hour personal host on request", "Natural Himalayan bathroom amenities", "Daily fresh flowers", "Sky lounge"], "R", 1, true);
     }
 
     private async Task SeedPackagesAsync(CancellationToken ct)
@@ -192,7 +187,7 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleM
         {
             var cats = new[] { ("Snacks", "SNK"), ("Nepali", "NEP"), ("Indian", "IND"), ("Chinese", "CHN"), ("MoMo's", "MOMO"), ("Continental", "CONT"),
                 ("Veg", "VEG"), ("Dessert", "DSRT"), ("Drinks", "DRNK") }
-                .Select((c, i) => new FoodCategory(c.Item1, c.Item2, i)).ToList();
+                .Select((c, i) => new FoodCategory(c.Item1, c.Item2, i, c.Item2 == "DRNK" ? PrepStation.Bar : PrepStation.Kitchen)).ToList();
             db.FoodCategories.AddRange(cats);
             FoodCategory C(string code) => cats.First(c => c.ShortCode == code);
 
@@ -245,7 +240,7 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleM
             db.Departments.Add(new Department(t, c));
         foreach (var (t, c) in new[] { ("Manager", "MGR"), ("Supervisor", "SPV"), ("Receptionist", "RCP"), ("Head Chef", "HC"), ("Waiter", "WT"),
                      ("Head Maid", "HM"), ("Cashier", "CSH") })
-            db.Designations.Add(new Designation(t, c, null, null));
+            db.Designations.Add(new Designation(t, c));
     }
 
     private async Task SeedInventoryAsync(CancellationToken ct)
