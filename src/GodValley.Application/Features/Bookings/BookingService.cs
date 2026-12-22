@@ -4,7 +4,9 @@ using GodValley.Application.Common;
 using GodValley.Application.Features.Notifications;
 using GodValley.Application.Features.Rooms;
 using GodValley.Application.Features.Settings;
+using GodValley.Domain.Billing;
 using GodValley.Domain.Bookings;
+using GodValley.Domain.Packages;
 using GodValley.Domain.Rooms;
 using GodValley.Domain.Common;
 using GodValley.Domain.Notifications;
@@ -45,10 +47,13 @@ public class BookingService(
 
         var lines = new List<QuoteLineDto>();
         foreach (var r in booking.Rooms)
-            lines.Add(new QuoteLineDto(r.RoomName, $"{r.Quantity} room(s) x {booking.Nights} night(s), {r.Adults} adult(s), {r.Children} child(ren)",
+            lines.Add(new QuoteLineDto(r.RoomName, $"{r.Quantity} room(s) x {booking.Nights} night(s), {r.Adults} adult(s), {r.Children} child(ren)"
+                + (r.PackageQuantity == 0 ? "" : r.ChargedQuantity == 0 ? ", included in the package" : $", {r.PackageQuantity} included in the package"),
                 r.LineTotal(booking.Nights)));
-        if (booking.PackageId is not null)
-            lines.Add(new QuoteLineDto(booking.PackageTitle!, $"{booking.PackageGuests} guest(s) x NPR {booking.PackageRatePerPerson:N0}", booking.PackageTotal));
+        if (booking.HasPackage)
+            lines.Add(new QuoteLineDto(booking.PackageTitle!, booking.PackageItems.Count == 0
+                ? $"{booking.PackageGuests} guest(s) x NPR {booking.PackageRatePerPerson:N0}"
+                : booking.PackageContents, booking.PackageTotal));
         foreach (var s in booking.Services)
             lines.Add(new QuoteLineDto(s.Title, $"{s.BillableUnits} x NPR {s.Rate:N0}", s.LineTotal));
 
@@ -113,12 +118,21 @@ public class BookingService(
             catch (DomainException ex) { problems.Add(ex.Message); }
         }
 
+        var guests = Math.Max(1, booking.TotalGuests);
         if (cmd.PackageId is { } packageId)
         {
             var package = await db.Packages.AsNoTracking().FirstOrDefaultAsync(p => p.Id == packageId, ct);
             if (package is null) problems.Add("The selected package is no longer offered.");
-            else booking.SetPackage(package, Math.Max(1, booking.TotalGuests));
+            else booking.SetPackage(package, guests);
         }
+        if (cmd.CustomPackage is { } custom)
+        {
+            // The guest-facing pages never send this: only staff can change what a package holds or costs.
+            user.Demand(Denied, Permissions.BookingsManage);
+            booking.CustomisePackage(booking.PackageId, custom.Title, custom.RatePerPerson, guests, custom.Items.Select(i => i.ToData()));
+        }
+        foreach (var (_, title, count) in booking.MissingPackageRooms())
+            problems.Add($"{booking.PackageTitle} includes {count} more {title}. Add it to the rooms of this booking.");
 
         var serviceIds = cmd.Services.Where(s => s.Quantity > 0).Select(s => s.ServiceId).ToList();
         if (serviceIds.Count > 0)
@@ -148,7 +162,7 @@ public class BookingService(
         if (filter.Status is { } status) q = q.Where(b => b.Status == status);
         if (filter.From is { } from) q = q.Where(b => b.Stay.CheckOut >= from);
         if (filter.To is { } to) q = q.Where(b => b.Stay.CheckIn <= to);
-        if (filter.PackageOnly) q = q.Where(b => b.PackageId != null);
+        if (filter.PackageOnly) q = q.Where(b => b.PackageTitle != null);
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
             var s = filter.Search.Trim().ToLower();
@@ -226,6 +240,107 @@ public class BookingService(
             $"{booking.Guest.FullName} checked out.", "admin/rooms?tab=housekeeping", ct: ct);
         await db.SaveChangesAsync(ct);
     }
+
+    /// <summary>What a booking would cost with the package changed this way. Nothing is saved.</summary>
+    public async Task<PackageChangeDto> PreviewPackageAsync(ChangePackageCommand cmd, CancellationToken ct = default)
+    {
+        user.Demand(Denied, Permissions.BookingsManage);
+        var b = await db.Bookings.AsNoTracking().Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services)
+            .FirstOrDefaultAsync(b => b.Id == cmd.BookingId, ct) ?? throw new NotFoundException("Booking");
+        await ApplyPackageAsync(b, cmd, ct);
+        return new PackageChangeDto(b.PackageTotal, b.RoomsTotal, b.ServicesTotal, b.Price, b.AmountPaid, b.Rooms
+            .Select(r => $"{r.Quantity} x {r.RoomName} ({r.RoomNumbers})" + (r.PackageQuantity == 0 ? "" : r.ChargedQuantity == 0 ? ", in the package" : $", {r.PackageQuantity} in the package"))
+            .ToList());
+    }
+
+    /// <summary>
+    /// Changes the package of a booking to what this guest asked for. Rooms the package now includes are allocated under the
+    /// same lock as new bookings.
+    /// </summary>
+    public Task ChangePackageAsync(ChangePackageCommand cmd, CancellationToken ct = default)
+    {
+        user.Demand(Denied, Permissions.BookingsManage);
+        return db.RunExclusiveAsync("room-allocation", async () =>
+        {
+            var b = await db.Bookings.Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services)
+                .FirstOrDefaultAsync(b => b.Id == cmd.BookingId, ct) ?? throw new NotFoundException("Booking");
+            await ApplyPackageAsync(b, cmd, ct);
+            await db.SaveChangesAsync(ct);
+            return true;
+        }, ct);
+    }
+
+    /// <summary>Takes the package off a booking. Its rooms stay and are charged at their own rate again.</summary>
+    public async Task RemovePackageAsync(Guid id, CancellationToken ct = default)
+    {
+        await EnsureNotBilledAsync(id, ct);
+        await MutateAsync(id, b => b.SetPackage(null, 0), ct);
+    }
+
+    private async Task EnsureNotBilledAsync(Guid bookingId, CancellationToken ct)
+    {
+        if (await db.Invoices.AnyAsync(i => i.BookingId == bookingId && i.Status == InvoiceStatus.Paid, ct))
+            throw new DomainException("The final bill of this booking is paid, so its package can no longer be changed.");
+    }
+
+    private async Task ApplyPackageAsync(Booking booking, ChangePackageCommand cmd, CancellationToken ct)
+    {
+        await EnsureNotBilledAsync(booking.Id, ct);
+        if (cmd.PackageId is { } packageId && packageId != booking.PackageId && !await db.Packages.AnyAsync(p => p.Id == packageId, ct))
+            throw new DomainException("The selected package no longer exists.");
+
+        foreach (var lineId in cmd.ReleaseRoomLineIds) booking.RemoveRoom(lineId);
+        void Customise() => booking.CustomisePackage(cmd.PackageId, cmd.Package.Title, cmd.Package.RatePerPerson, Math.Max(1, booking.TotalGuests),
+            cmd.Package.Items.Select(i => i.ToData()));
+        Customise();
+
+        var missing = booking.MissingPackageRooms();
+        if (missing.Count > 0)
+        {
+            if (booking.Status == BookingStatus.CheckedIn)
+                throw new DomainException("Rooms can't be added to a package after check-in. Make a new booking for the extra room.");
+            var busy = await availability.BusyUnitIdsAsync(booking.Stay.CheckIn, booking.Stay.CheckOut, booking.Id, ct);
+            busy.UnionWith(booking.RoomUnitIds);
+            foreach (var (typeId, title, count) in missing)
+            {
+                var type = await db.Rooms.AsNoTracking().Include(r => r.Units).FirstOrDefaultAsync(r => r.Id == typeId, ct)
+                           ?? throw new DomainException($"{title} is no longer a room type.");
+                var items = cmd.Package.Items.Where(i => i.Kind == PackageItemKind.Room && i.SourceId == typeId).ToList();
+                AddPackageRooms(booking, type, busy, count, items.Max(i => i.Adults), items.Max(i => i.Children));
+            }
+            // The added rooms changed the number of guests the package is priced for.
+            Customise();
+        }
+        booking.EnsureHasRooms();
+    }
+
+    /// <summary>Allocates free rooms of a type, cheapest first, and spreads the guests over them.</summary>
+    private static void AddPackageRooms(Booking booking, Room type, HashSet<Guid> busy, int count, int adults, int children)
+    {
+        var chosen = new List<List<RoomUnit>>();
+        foreach (var offer in RoomOffer.From([type]))
+        {
+            var units = AvailabilityService.Pick(offer.Units, busy, count - chosen.Sum(c => c.Count));
+            if (units.Count > 0) chosen.Add(units);
+        }
+        var found = chosen.Sum(c => c.Count);
+        if (found < count)
+            throw new DomainException(found == 0 ? $"{type.Name} is fully booked for these dates." : $"Only {found} more {type.Name} room(s) are free for these dates.");
+
+        for (var i = 0; i < chosen.Count; i++)
+        {
+            var units = chosen[i];
+            var last = i == chosen.Count - 1;
+            // The last line takes everyone left, so too many guests is reported instead of dropped.
+            var a = last ? Math.Max(1, adults) : Math.Clamp(adults - (chosen.Count - 1 - i), 1, units[0].MaxAdults * units.Count);
+            var c = last ? children : Math.Clamp(children, 0, units[0].MaxGuests * units.Count - a);
+            booking.AddRoom(type, units.Count, a, c, units);
+            adults -= a;
+            children -= c;
+            foreach (var u in units) busy.Add(u.Id);
+        }
+    }
+
     public Task CancelAsync(Guid id, string reason, string? remarks, CancellationToken ct = default) =>
         MutateAsync(id, b => b.Cancel(reason, remarks, clock.UtcNow), ct);
     public Task RecordPaymentAsync(Guid id, decimal amount, PaymentMethod method, CancellationToken ct = default) =>
@@ -313,7 +428,7 @@ public class BookingService(
                 <p>Dear {WebUtility.HtmlEncode(b.Guest.FullName)}, we have received your booking <strong>#{b.Code}</strong>.</p>
                 <p><strong>Dates:</strong> {b.Stay.CheckIn:dd MMM yyyy} to {b.Stay.CheckOut:dd MMM yyyy} ({b.Nights} night(s))</p>
                 <table border="1" cellpadding="6" cellspacing="0"><tr><th>Room</th><th>Rooms</th><th>Guests</th></tr>{rows}</table>
-                {(b.PackageTitle is null ? "" : $"<p><strong>Package:</strong> {WebUtility.HtmlEncode(b.PackageTitle)}</p>")}
+                {(b.PackageTitle is null ? "" : $"<p><strong>Package:</strong> {WebUtility.HtmlEncode(b.PackageTitle)}{(b.PackageContents.Length == 0 ? "" : ": " + WebUtility.HtmlEncode(b.PackageContents))}</p>")}
                 <p><strong>Grand total:</strong> NPR {b.GrandTotal:N2} (including service charge and VAT)</p>
                 <p>Payment is taken at the resort at check-in. Please show this email or your booking number on arrival.</p>
                 <p><a href="{WebUtility.HtmlEncode(links.ViewUrl(b.Code))}">View or manage your booking</a>. You can also open <em>My Booking</em> on our website and enter your booking number and this email address.</p>

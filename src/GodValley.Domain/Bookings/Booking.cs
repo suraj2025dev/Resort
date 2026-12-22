@@ -12,6 +12,7 @@ public class Booking : AggregateRoot
 {
     private readonly List<BookingRoom> _rooms = [];
     private readonly List<BookingServiceLine> _services = [];
+    private readonly List<BookingPackageItem> _packageItems = [];
 
     public string Code { get; private set; } = "";
     public BookingSource Source { get; private set; }
@@ -20,6 +21,7 @@ public class Booking : AggregateRoot
     public StayPeriod Stay { get; private set; } = null!;
     public string? SpecialRequest { get; private set; }
 
+    /// <summary>The catalogue package this started from. Null when the package was made up for this guest.</summary>
     public Guid? PackageId { get; private set; }
     public string? PackageTitle { get; private set; }
     public decimal PackageRatePerPerson { get; private set; }
@@ -46,6 +48,9 @@ public class Booking : AggregateRoot
 
     public IReadOnlyCollection<BookingRoom> Rooms => _rooms;
     public IReadOnlyCollection<BookingServiceLine> Services => _services;
+    /// <summary>What the package holds for this guest. A copy, so it can differ from the catalogue package.</summary>
+    public IReadOnlyCollection<BookingPackageItem> PackageItems => _packageItems;
+    public bool HasPackage => PackageTitle is not null;
 
     public int Nights => Stay.Nights;
     public int TotalAdults => _rooms.Sum(r => r.Adults);
@@ -55,7 +60,9 @@ public class Booking : AggregateRoot
     public IReadOnlyList<Guid> RoomUnitIds => _rooms.SelectMany(r => r.Units).Select(u => u.RoomUnitId).ToList();
     public int TotalRoomCount => _rooms.Sum(r => r.Quantity);
     public decimal RoomsTotal => _rooms.Sum(r => r.LineTotal(Nights));
-    public decimal PackageTotal => PackageRatePerPerson * PackageGuests;
+    public decimal PackageTotal => PackageRatePerPerson * PackageGuests + _packageItems.Sum(i => i.LineTotal(PackageGuests, Nights));
+    /// <summary>The package items in words, for example "1 x Deluxe Room, Breakfast".</summary>
+    public string PackageContents => string.Join(", ", _packageItems.OrderBy(i => i.DisplayOrder).Select(i => i.Label));
     public decimal ServicesTotal => _services.Sum(s => s.LineTotal);
     public decimal Subtotal => RoomsTotal + PackageTotal + ServicesTotal;
     public PriceBreakdown Price => new TaxPolicy(ServiceChargeRate, VatRate).Calculate(Subtotal, DiscountPercent);
@@ -106,6 +113,7 @@ public class Booking : AggregateRoot
         var line = new BookingRoom(Id, room.Id, room.Name, like.RatePerNight, quantity, adults, children, like.MaxAdults, like.MaxChildren);
         foreach (var unit in allocatedUnits) line.AssignUnit(unit.Id, unit.RoomNumber);
         _rooms.Add(line);
+        CoverPackageRooms();
         return line;
     }
 
@@ -114,6 +122,7 @@ public class Booking : AggregateRoot
         EnsureEditable();
         var line = _rooms.FirstOrDefault(r => r.Id == bookingRoomId) ?? throw new DomainException("Room line not found.");
         _rooms.Remove(line);
+        CoverPackageRooms();
     }
 
     public void SetPackage(Package? package, int guests)
@@ -122,15 +131,54 @@ public class Booking : AggregateRoot
         if (package is null)
         {
             PackageId = null; PackageTitle = null; PackageRatePerPerson = 0; PackageGuests = 0;
+            _packageItems.Clear();
+            CoverPackageRooms();
+            RefreshPaymentStatus();
             return;
         }
         if (!package.IsActive) throw new DomainException($"{package.Title} is not available.");
         if (Stay.Nights < package.DurationNights)
             throw new DomainException($"{package.Title} is a {package.Duration} package, so the stay must be at least {package.DurationNights} night(s).");
-        PackageId = package.Id;
-        PackageTitle = package.Title;
-        PackageRatePerPerson = package.RatePerPerson;
+        CustomisePackage(package.Id, package.Title, package.RatePerPerson, guests, package.Items.OrderBy(i => i.DisplayOrder)
+            .Select(i => new PackageLineData(null, i.Kind, i.SourceId, i.Title, i.Quantity, i.Price, i.Unit)));
+    }
+
+    /// <summary>
+    /// Changes what the package holds and costs for this guest only. The catalogue package, rooms and services keep their
+    /// own prices. Allowed until the guest checks out.
+    /// </summary>
+    public void CustomisePackage(Guid? packageId, string title, decimal ratePerPerson, int guests, IEnumerable<PackageLineData> items)
+    {
+        if (!IsActive) throw new DomainException("This booking can no longer be changed.");
+        PackageTitle = Guard.NotEmpty(title, "Package name", 150);
+        PackageId = packageId;
+        PackageRatePerPerson = Guard.NotNegative(ratePerPerson, "Package rate");
         PackageGuests = Guard.Positive(guests, "Package guests");
+        PackageLine.Sync(_packageItems, items, () => new BookingPackageItem(Id));
+        if (_packageItems.Count == 0 && PackageRatePerPerson == 0) throw new DomainException("Add at least one item or a price to the package.");
+        CoverPackageRooms();
+        RefreshPaymentStatus();
+    }
+
+    /// <summary>Rooms the package includes that are not in the booking yet, by room type.</summary>
+    public IReadOnlyList<(Guid RoomTypeId, string Title, int Count)> MissingPackageRooms() =>
+        _packageItems.Where(i => i.Kind == PackageItemKind.Room).GroupBy(i => i.SourceId!.Value)
+            .Select(g => (g.Key, g.First().Title, g.Sum(i => i.Quantity) - _rooms.Where(r => r.RoomId == g.Key).Sum(r => r.Quantity)))
+            .Where(x => x.Item3 > 0).ToList();
+
+    /// <summary>
+    /// Rooms that the package includes are paid for by the package price, so they are not charged at the room's own rate.
+    /// When there are more rooms of a type than the package includes, the dearest are covered first.
+    /// </summary>
+    private void CoverPackageRooms()
+    {
+        var left = _packageItems.Where(i => i.Kind == PackageItemKind.Room).GroupBy(i => i.SourceId!.Value).ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
+        foreach (var room in _rooms.OrderByDescending(r => r.RatePerNight))
+        {
+            var covered = Math.Min(left.GetValueOrDefault(room.RoomId), room.Quantity);
+            room.CoverByPackage(covered);
+            if (covered > 0) left[room.RoomId] -= covered;
+        }
     }
 
     public void AddService(AdditionalService service, int quantity)
@@ -253,11 +301,14 @@ public class BookingRoom : Entity
     public int Quantity { get; private set; }
     public int Adults { get; private set; }
     public int Children { get; private set; }
+    /// <summary>How many of these rooms are included in the package and so not charged here.</summary>
+    public int PackageQuantity { get; private set; }
+    public int ChargedQuantity => Quantity - PackageQuantity;
     public int CapacityAdults { get; private set; }
     public int CapacityChildren { get; private set; }
     public IReadOnlyCollection<BookingRoomUnit> Units => _units;
 
-    public decimal LineTotal(int nights) => RatePerNight * nights * Quantity;
+    public decimal LineTotal(int nights) => RatePerNight * nights * ChargedQuantity;
     public string RoomNumbers => string.Join(", ", _units.Select(u => u.RoomNumber));
 
     private BookingRoom() { }
@@ -275,6 +326,8 @@ public class BookingRoom : Entity
         CapacityAdults = capacityAdults;
         CapacityChildren = capacityChildren;
     }
+
+    internal void CoverByPackage(int quantity) => PackageQuantity = quantity;
 
     internal void AssignUnit(Guid roomUnitId, string roomNumber) => _units.Add(new BookingRoomUnit(Id, roomUnitId, roomNumber));
 }
@@ -317,6 +370,15 @@ public class BookingServiceLine : Entity
         Quantity = quantity;
         BillableUnits = billableUnits;
     }
+}
+
+/// <summary>An item of the package as agreed with this guest.</summary>
+public class BookingPackageItem : PackageLine
+{
+    public Guid BookingId { get; private set; }
+
+    private BookingPackageItem() { }
+    internal BookingPackageItem(Guid bookingId) => BookingId = bookingId;
 }
 
 public enum BookingSource { Online = 0, FrontDesk = 1 }

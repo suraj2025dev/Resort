@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using GodValley.Application.Features.Packages;
 using GodValley.Application.Features.Rooms;
 using GodValley.Domain.Bookings;
 using GodValley.Domain.Common;
@@ -25,6 +26,8 @@ public class BookingRoomRequest
     /// <summary>The room card chosen (<see cref="RoomCardDto.Id"/>): any free room of the same type, price and occupancy.</summary>
     public Guid RoomId { get; set; }
     public int Quantity { get; set; } = 1;
+    /// <summary>How many of the rooms were added by choosing a package. Only used by the booking forms.</summary>
+    public int FromPackage { get; set; }
     public int Adults { get; set; } = 2;
     public int Children { get; set; }
 }
@@ -35,6 +38,30 @@ public class BookingServiceRequest
     public int Quantity { get; set; } = 1;
 }
 
+/// <summary>The package as agreed with one guest, instead of the catalogue version. Only staff can set it.</summary>
+public class PackageCustomisation
+{
+    public string Title { get; set; } = "";
+    public decimal RatePerPerson { get; set; }
+    public List<PackageLineInput> Items { get; set; } = [];
+
+    public decimal Total(int guests, int nights) => RatePerPerson * guests + Items.Sum(i => i.Total(guests, nights));
+}
+
+/// <summary>Changes the package of a booking that already exists.</summary>
+public class ChangePackageCommand
+{
+    public Guid BookingId { get; set; }
+    /// <summary>The catalogue package it started from, if any.</summary>
+    public Guid? PackageId { get; set; }
+    public PackageCustomisation Package { get; set; } = new();
+    /// <summary>Room lines the guest no longer needs, for example after swapping to another room type.</summary>
+    public List<Guid> ReleaseRoomLineIds { get; set; } = [];
+}
+
+public sealed record PackageChangeDto(decimal PackageTotal, decimal RoomsTotal, decimal ServicesTotal, PriceBreakdown Price, decimal AmountPaid,
+    IReadOnlyList<string> Rooms);
+
 public class PlaceBookingCommand
 {
     public BookingSource Source { get; set; } = BookingSource.Online;
@@ -44,6 +71,8 @@ public class PlaceBookingCommand
     public DateOnly CheckOut { get; set; }
     public List<BookingRoomRequest> Rooms { get; set; } = [];
     public Guid? PackageId { get; set; }
+    /// <summary>Set by staff to change the package for this guest, or to make one up when <see cref="PackageId"/> is null.</summary>
+    public PackageCustomisation? CustomPackage { get; set; }
     public List<BookingServiceRequest> Services { get; set; } = [];
     [StringLength(2000)] public string? SpecialRequest { get; set; }
     public decimal AdvancePayment { get; set; }

@@ -23,7 +23,7 @@
                 <h2 class="h3 mb-0">@p.Title</h2>
                 <div class="d-flex justify-content-between flex-wrap gap-2 mb-2">
                     <span class="text-muted">@p.Subtitle · @p.Duration</span>
-                    <span class="price">@Fmt.Npr(p.RatePerPerson) / Per Person</span>
+                    <span class="price">@Fmt.Npr(p.PricePerPerson) / Per Person</span>
                 </div>
                 <p class="flex-grow-1">@Shorten(p.Description)</p>
                 <div><a href="packages/@p.Id" class="btn btn-gv-outline">SEE DETAILS</a></div>

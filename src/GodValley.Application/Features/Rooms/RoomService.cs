@@ -2,6 +2,7 @@ using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
 using GodValley.Domain.Bookings;
 using GodValley.Domain.Common;
+using GodValley.Domain.Packages;
 using GodValley.Domain.Rooms;
 using Microsoft.EntityFrameworkCore;
 
@@ -142,6 +143,8 @@ public class RoomService(IAppDbContext db, IClock clock, ICurrentUser user)
         if (type is null) return;
         if (type.Units.Count > 0)
             throw new DomainException($"{type.Units.Count} room(s) have the type {type.Name}. Delete them or change their type first.");
+        if (await db.Packages.AnyAsync(p => p.Items.Any(i => i.Kind == PackageItemKind.Room && i.SourceId == id), ct))
+            throw new DomainException($"A package includes {type.Name}. Take it out of the package first.");
         db.Rooms.Remove(type);
         await db.SaveChangesAsync(ct);
     }
