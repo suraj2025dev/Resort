@@ -32,14 +32,20 @@ else
             <div class="col-lg-7">
                 <h3 class="h5">This Package Includes:</h3>
                 <ul>
-                    @foreach (var i in package.Inclusions) { <li class="small">@i</li> }
+                    @foreach (var i in package.Contents) { <li class="small">@i</li> }
                 </ul>
             </div>
             <div class="col-lg-5">
                 <div class="d-flex justify-content-between align-items-center mb-3">
-                    <div><span class="fs-5 fw-bold">@Fmt.Npr(package.RatePerPerson)</span><br /><small>per person</small></div>
+                    <div><span class="fs-5 fw-bold">@Fmt.Npr(package.PricePerPerson)</span><br /><small>per person@(package.Items.Count > 0 ? $", for {package.PricedForGuests} guest(s)" : "")</small></div>
                     <a href="booking?package=@package.Id" class="btn btn-gv-outline px-4">BOOK THIS PACKAGE</a>
                 </div>
+                @if (package.IncludesRooms)
+                {
+                    <p class="small text-muted">The room is part of the package price. The price changes with the number of guests and nights you choose, and any other room you add is charged at its own rate.</p>
+                }
+                else
+                {
                 <h3 class="h6 fw-bold">Choice of Room</h3>
                 <table class="table table-sm small">
                     <thead><tr><th>Room category</th><th class="text-end">Per night</th><th class="text-end">Sleeps</th></tr></thead>
@@ -51,6 +57,7 @@ else
                     </tbody>
                 </table>
                 <p class="small text-muted">The package price is per guest and is added on top of the room you choose.</p>
+                }
             </div>
         </div>
     </section>

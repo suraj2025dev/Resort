@@ -1,0 +1,116 @@
+@using GodValley.Application.Features.Packages
+@using GodValley.Domain.Packages
+
+@* The rooms, services and other items of a package with the package's own prices. *@
+<div class="table-responsive">
+    <table class="table table-sm align-middle mb-2">
+        <thead><tr><th>Item</th><th style="width:80px">Qty</th><th style="width:130px">Package price</th><th style="width:170px">Charged</th><th class="text-end">Total</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var i in Items)
+            {
+                var line = i;
+                var usual = Choices.FirstOrDefault(c => c.Kind == line.Kind && c.SourceId == line.SourceId);
+                <tr @key="line">
+                    <td style="min-width:190px">
+                        @if (line.Kind == PackageItemKind.Other)
+                        {
+                            <input class="form-control form-control-sm" placeholder="e.g. Campfire and BBQ" aria-label="Item name" @bind="line.Title" @bind:after="Changed" />
+                        }
+                        else
+                        {
+                            <div><i class="bi @(line.Kind == PackageItemKind.Room ? "bi-door-open" : "bi-stars") me-1"></i>@line.Title</div>
+                            <div class="small text-muted-2">@(usual is null ? "Not sold on its own any more" : $"Sold on its own at {Fmt.Npr(usual.UsualPrice)} {UnitLabel(usual.Unit)}")</div>
+                        }
+                        @if (NeedsGuests?.Invoke(line) == true)
+                        {
+                            <div class="d-flex gap-2 align-items-center small mt-1">
+                                Guests in the added room(s):
+                                <input type="number" min="1" class="form-control form-control-sm" style="width:64px" aria-label="Adults" title="Adults" @bind="line.Adults" @bind:after="Changed" /> adults
+                                <input type="number" min="0" class="form-control form-control-sm" style="width:64px" aria-label="Children" title="Children" @bind="line.Children" @bind:after="Changed" /> children
+                            </div>
+                        }
+                    </td>
+                    <td><input type="number" min="1" class="form-control form-control-sm" aria-label="Quantity of @line.Title" @bind="line.Quantity" @bind:after="Changed" /></td>
+                    <td><input type="number" min="0" step="any" class="form-control form-control-sm" aria-label="Package price of @line.Title" @bind="line.Price" @bind:after="Changed" /></td>
+                    <td>
+                        <select class="form-select form-select-sm" aria-label="How @line.Title is charged" @bind="line.Unit" @bind:after="Changed">
+                            @foreach (var u in Units(line.Kind)) { <option value="@u">@UnitLabel(u)</option> }
+                        </select>
+                    </td>
+                    <td class="text-end text-nowrap">@Fmt.Npr(line.Total(Guests, Nights))</td>
+                    <td class="text-end"><button type="button" class="action-btn danger" title="Remove @line.Title" @onclick="() => Remove(line)"><i class="bi bi-trash"></i></button></td>
+                </tr>
+            }
+            <tr>
+                <td colspan="2">Base price per person<div class="small text-muted-2">For everything without its own price. Can be 0.</div></td>
+                <td><input type="number" min="0" step="any" class="form-control form-control-sm" aria-label="Base price per person" value="@RatePerPerson" @onchange="SetRate" /></td>
+                <td class="small">per guest</td>
+                <td class="text-end text-nowrap">@Fmt.Npr(RatePerPerson * Guests)</td><td></td>
+            </tr>
+            <tr class="fw-bold">
+                <td colspan="4">Package price for @Guests guest(s), @Nights night(s)</td>
+                <td class="text-end text-nowrap">@Fmt.Npr(Items.Sum(i => i.Total(Guests, Nights)) + RatePerPerson * Guests)</td><td></td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+<div class="d-flex flex-wrap gap-2">
+    <select class="form-select form-select-sm w-auto" aria-label="Add a room" value="" @key="@($"r{added}")" @onchange="Add">
+        <option value="">+ Add a room</option>
+        @foreach (var c in Choices.Where(c => c.Kind == PackageItemKind.Room)) { <option value="@c.SourceId">@c.Title</option> }
+    </select>
+    <select class="form-select form-select-sm w-auto" aria-label="Add a service" value="" @key="@($"s{added}")" @onchange="Add">
+        <option value="">+ Add a service</option>
+        @foreach (var c in Choices.Where(c => c.Kind == PackageItemKind.Service)) { <option value="@c.SourceId">@c.Title</option> }
+    </select>
+    <button type="button" class="btn btn-sm btn-ghost" @onclick="AddOther">+ Add something else</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public List<PackageLineInput> Items { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<PackageChoiceDto> Choices { get; set; } = [];
+    [Parameter] public decimal RatePerPerson { get; set; }
+    [Parameter] public EventCallback<decimal> RatePerPersonChanged { get; set; }
+    [Parameter] public int Guests { get; set; } = 2;
+    [Parameter] public int Nights { get; set; } = 1;
+    /// <summary>True for a room line that adds rooms to an existing booking, so the guests in them must be entered.</summary>
+    [Parameter] public Func<PackageLineInput, bool>? NeedsGuests { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+    // Changes after each add, so the "add" lists go back to their first entry.
+    private int added;
+
+    public static string UnitLabel(PackagePriceUnit u) => u switch
+    {
+        PackagePriceUnit.PerGuest => "per guest",
+        PackagePriceUnit.PerNight => "per night",
+        PackagePriceUnit.PerGuestPerNight => "per guest per night",
+        _ => "once",
+    };
+
+    private static PackagePriceUnit[] Units(PackageItemKind kind) => kind == PackageItemKind.Room
+        ? [PackagePriceUnit.PerNight, PackagePriceUnit.PerGuestPerNight] : Enum.GetValues<PackagePriceUnit>();
+
+    private Task Changed() => OnChanged.InvokeAsync();
+
+    private async Task SetRate(ChangeEventArgs e)
+    {
+        await RatePerPersonChanged.InvokeAsync(decimal.TryParse(e.Value?.ToString(), System.Globalization.CultureInfo.InvariantCulture, out var v) ? Math.Max(0, v) : 0);
+        await Changed();
+    }
+
+    private Task Add(ChangeEventArgs e)
+    {
+        if (Choices.FirstOrDefault(c => c.SourceId.ToString() == e.Value?.ToString()) is not { } c) return Task.CompletedTask;
+        added++;
+        Items.Add(new PackageLineInput { Kind = c.Kind, SourceId = c.SourceId, Title = c.Title, Price = c.UsualPrice, Unit = c.Unit });
+        return Changed();
+    }
+
+    private void AddOther() => Items.Add(new PackageLineInput { Kind = PackageItemKind.Other });
+
+    private Task Remove(PackageLineInput line)
+    {
+        Items.Remove(line);
+        return Changed();
+    }
+}

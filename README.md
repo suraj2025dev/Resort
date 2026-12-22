@@ -103,7 +103,9 @@ Features are defined in `src/GodValley.Application/Abstractions/Permissions.cs`.
 ## Business rules worth knowing
 
 - Prices: subtotal, minus discount, plus 10% service charge, then 13% VAT on the amount plus service charge (rates are editable).
-- Package price is per guest and is added on top of the rooms booked with it.
+- **Packages** are built from rooms, additional services and other items (Settings > Resort / Package > Packages). Every line has the package's own price, charged once, per guest, per night or per guest per night; it starts at the usual price and is not linked to it afterwards. A base price per person can be added on top. The website shows the price per person for the number of guests set on the package.
+- Rooms a package includes are paid for by the package price and picked automatically when the package is chosen. Extra rooms are charged at their own rate. A package without rooms is added on top of the rooms booked with it.
+- Staff can change a package for one guest, or make one up, while booking (*New Booking*, *Package Reservation*) and later with *Change package* on the booking, until the final bill is paid. The package on sale stays as it is. Rooms can only be swapped before check-in.
 - Online bookings start as *Pending* and are paid at the resort. Front-desk bookings start as *Confirmed*.
 - A guest can only be checked out after the final bill is paid. Room-service orders charged to the room are added to that bill.
 - Room numbers are allocated automatically when a booking is placed, with a database lock so two people can't book the same last room.

@@ -14,12 +14,12 @@
             {
                 <tr>
                     <td>@r.RoomName @if (ShowRoomNumbers && r.RoomNumbers.Length > 0) { <span class="text-muted">(Room @r.RoomNumbers)</span> }</td>
-                    <td>@r.Quantity</td><td>@r.Adults Adult, @r.Children Child</td><td class="text-end">@Fmt.Npr(r.LineTotal(Booking.Nights))</td>
+                    <td>@r.Quantity</td><td>@r.Adults Adult, @r.Children Child</td><td class="text-end">@(r.PackageQuantity > 0 && r.ChargedQuantity == 0 ? "In package" : Fmt.Npr(r.LineTotal(Booking.Nights)))</td>
                 </tr>
             }
             @if (Booking.PackageTitle is not null)
             {
-                <tr><td colspan="3">Package: @Booking.PackageTitle (@Booking.PackageGuests guests)</td><td class="text-end">@Fmt.Npr(Booking.PackageTotal)</td></tr>
+                <tr><td colspan="3">Package: @Booking.PackageTitle (@Booking.PackageGuests guests)@if (Booking.PackageItems.Count > 0) { <br /><span class="text-muted">Includes @Booking.PackageContents</span> }</td><td class="text-end">@Fmt.Npr(Booking.PackageTotal)</td></tr>
             }
             @foreach (var s in Booking.Services)
             {

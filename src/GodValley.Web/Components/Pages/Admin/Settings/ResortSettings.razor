@@ -19,16 +19,16 @@
 <div class="panel">
     @if (view == 0)
     {
-        <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => package = new PackageInput()"><i class="bi bi-plus-lg"></i> New package</button></div>
+        <div class="text-end mb-3"><button class="btn btn-accent" @onclick="NewPackage"><i class="bi bi-plus-lg"></i> New package</button></div>
         <table class="table table-hover align-middle">
-            <thead><tr><th></th><th>Code</th><th>Title</th><th>Duration</th><th>Rate / person</th><th>Website</th><th></th></tr></thead>
+            <thead><tr><th></th><th>Code</th><th>Title</th><th>Duration</th><th>Includes</th><th>Price / person</th><th>Website</th><th></th></tr></thead>
             <tbody>
                 @foreach (var p in packages)
                 {
                     var pk = p;
                     <tr>
                         <td>@if (pk.Images.FirstOrDefault() is { } img) { <img src="@img" alt="" style="width:64px;height:44px;object-fit:cover;border-radius:6px" /> }</td>
-                        <td>@pk.Code</td><td>@pk.Title</td><td>@pk.DurationDays days / @pk.DurationNights nights</td><td>@Fmt.Npr(pk.RatePerPerson)</td><td>@(pk.IsActive ? "Shown" : "Hidden")</td>
+                        <td>@pk.Code</td><td>@pk.Title</td><td>@pk.DurationDays days / @pk.DurationNights nights</td><td class="small">@(pk.Items.Count == 0 ? "–" : string.Join(", ", pk.Items.OrderBy(i => i.DisplayOrder).Select(i => i.Label)))</td><td>@Fmt.Npr(pk.PricePerPerson)</td><td>@(pk.IsActive ? "Shown" : "Hidden")</td>
                         <td class="text-end text-nowrap">
                             <button class="action-btn" title="Edit" @onclick="() => EditPackage(pk.Id)"><i class="bi bi-pencil-square"></i></button>
                             <button class="action-btn danger" title="Delete" @onclick='() => Confirm($"Delete package {pk.Title}?", () => Run.Do((PackageService s) => s.DeleteAsync(pk.Id)))'><i class="bi bi-trash"></i></button>
@@ -95,7 +95,7 @@
     }
 </div>
 
-<Modal Show="package is not null" ShowChanged='v => { if (!v) package = null; }' Title="@(package?.Id is null ? "New package" : "Edit package")" Size="lg">
+<Modal Show="package is not null" ShowChanged='v => { if (!v) package = null; }' Title="@(package?.Id is null ? "New package" : "Edit package")" Size="xl">
     <ChildContent>
         @if (package is not null)
         {
@@ -103,12 +103,18 @@
                 <div class="col-md-3"><label class="form-label" for="pk-code">Code</label><input id="pk-code" class="form-control" @bind="package.Code" /></div>
                 <div class="col-md-9"><label class="form-label" for="pk-title">Title</label><input id="pk-title" class="form-control" @bind="package.Title" /></div>
                 <div class="col-12"><label class="form-label" for="pk-sub">Subtitle</label><input id="pk-sub" class="form-control" @bind="package.Subtitle" /></div>
-                <div class="col-md-4"><label class="form-label" for="pk-rate">Rate per person (NPR)</label><input id="pk-rate" type="number" class="form-control" @bind="package.RatePerPerson" /></div>
                 <div class="col-md-2"><label class="form-label" for="pk-d">Days</label><input id="pk-d" type="number" class="form-control" @bind="package.DurationDays" /></div>
                 <div class="col-md-2"><label class="form-label" for="pk-n">Nights</label><input id="pk-n" type="number" class="form-control" @bind="package.DurationNights" /></div>
-                <div class="col-md-2 d-flex align-items-end"><label class="form-check"><input type="checkbox" class="form-check-input" @bind="package.IsActive" /> Shown</label></div>
+                <div class="col-md-3"><label class="form-label" for="pk-g">Price worked out for (guests)</label><input id="pk-g" type="number" min="1" class="form-control" @bind="package.PricedForGuests" /></div>
+                <div class="col-md-3 d-flex align-items-end"><label class="form-check"><input type="checkbox" class="form-check-input" @bind="package.IsActive" /> Shown on the website</label></div>
+                <div class="col-12">
+                    <h6 class="fw-bold mt-2 mb-1">What the package is made of</h6>
+                    <p class="small text-muted-2 mb-2">Prices here belong to this package only. A new line starts with the usual price; change it to anything you like. Later changes to room or service prices don't touch the package.</p>
+                    <PackageLinesEditor Items="package.Items" Choices="choices" @bind-RatePerPerson="package.RatePerPerson" Guests="Math.Max(1, package.PricedForGuests)" Nights="Math.Max(1, package.DurationNights)" OnChanged="StateHasChanged" />
+                    <p class="small mt-2 mb-0">The website shows <strong>@Fmt.Npr(PerPerson(package)) per person</strong>. Guests who come with more people or stay longer pay for the lines charged per guest or per night.</p>
+                </div>
                 <div class="col-md-7"><label class="form-label" for="pk-desc">Description</label><textarea id="pk-desc" class="form-control" rows="5" @bind="package.Description"></textarea></div>
-                <div class="col-md-5"><label class="form-label" for="pk-inc">Inclusions (one per line)</label><textarea id="pk-inc" class="form-control" rows="5" @bind="package.Inclusions"></textarea></div>
+                <div class="col-md-5"><label class="form-label" for="pk-inc">Also includes (one per line, no price)</label><textarea id="pk-inc" class="form-control" rows="5" @bind="package.Inclusions"></textarea></div>
                 <div class="col-12"><label class="form-label">Photos</label><ImageUpload @bind-Images="package.Images" Max="8" Folder="packages" /></div>
             </div>
         }
@@ -163,6 +169,7 @@
     private List<CancellationReason> reasons = [];
     private List<RoomTypeDto> roomTypes = [];
     private PackageInput? package;
+    private IReadOnlyList<PackageChoiceDto> choices = [];
     private AdditionalServiceInput? service;
     private SimpleForm? simple;
     private Func<Task>? confirmAction;
@@ -203,7 +210,23 @@
         if (await Attempt(action, "Deleted.")) await Load();
     }
 
-    private async Task EditPackage(Guid id) => package = await Run.Do((PackageService s) => s.GetInputAsync(id));
+    private async Task NewPackage()
+    {
+        choices = await Run.Do((PackageService s) => s.ListChoicesAsync());
+        package = new PackageInput();
+    }
+
+    private async Task EditPackage(Guid id)
+    {
+        choices = await Run.Do((PackageService s) => s.ListChoicesAsync());
+        package = await Run.Do((PackageService s) => s.GetInputAsync(id));
+    }
+
+    private static decimal PerPerson(PackageInput p)
+    {
+        var guests = Math.Max(1, p.PricedForGuests);
+        return Math.Round(p.RatePerPerson + p.Items.Sum(i => i.Total(guests, Math.Max(1, p.DurationNights))) / guests, 2, MidpointRounding.AwayFromZero);
+    }
 
     private async Task SavePackage()
     {
