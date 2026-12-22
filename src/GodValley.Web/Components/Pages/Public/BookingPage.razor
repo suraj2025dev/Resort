@@ -1,209 +1,263 @@
 @page "/booking"
 @using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Cms
 @using GodValley.Application.Features.Packages
+@using GodValley.Application.Features.Settings
 @using GodValley.Domain.Bookings
 @using GodValley.Domain.Packages
+@using GodValley.Domain.Settings
 @inject AuthenticationStateProvider Auth
 @inject RecentBookings Recent
+@inject IJSRuntime Js
 
 <PageTitle>Reservation &amp; Booking | God Valley Resort</PageTitle>
 
-<section class="container py-4">
-    <h1 class="text-center fw-bold h2 mb-3">@(step == 3 ? "FINALIZE YOUR BOOKING" : "RESERVATION & BOOKING")</h1>
-    <div class="step-pills">
-        <span class="@(step == 1 ? "on" : "")">1. Rooms</span>
-        <span class="@(step == 2 ? "on" : "")">2. Other services</span>
-        <span class="@(step == 3 ? "on" : "")">3. Your details</span>
-    </div>
+@if (cms is not null)
+{
+    <PageHead Section="@(step == 3 ? cms["finalize"] : cms["intro"])" />
+}
 
-    @if (step == 1)
+@if (step == 1)
+{
+    <div class="green-bar">
+        <div><label for="b-in">Check In</label><input id="b-in" type="date" value="@checkIn.ToString("yyyy-MM-dd")" min="@Clock.Today.ToString("yyyy-MM-dd")" @onchange="e => SetDate(e, true)" /></div>
+        <div><label for="b-out">Check Out</label><input id="b-out" type="date" value="@checkOut.ToString("yyyy-MM-dd")" min="@checkIn.AddDays(MinNights).ToString("yyyy-MM-dd")" @onchange="e => SetDate(e, false)" /></div>
+        <div><span class="bar-label">Guests</span><span class="bw-pair"><Stepper @bind-Value="adults" Label="Adults" Min="1" Max="40" /><Stepper @bind-Value="children" Label="Child" Min="0" Max="40" /></span></div>
+        <button type="button" @onclick="Search" disabled="@Busy">CHECK AVAILABILITY</button>
+    </div>
+    <hr class="head-line" />
+}
+
+<section class="booking-panel step-@step">
+    <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+    @if (step > 1)
     {
-        <div class="booking-widget mb-4">
-            <div class="row g-3 align-items-end">
-                <div class="col-6 col-md"><label for="b-in">Check In</label><input id="b-in" type="date" class="form-control" value="@checkIn.ToString("yyyy-MM-dd")" min="@Clock.Today.ToString("yyyy-MM-dd")" @onchange="e => SetDate(e, true)" /></div>
-                <div class="col-6 col-md"><label for="b-out">Check Out</label><input id="b-out" type="date" class="form-control" value="@checkOut.ToString("yyyy-MM-dd")" min="@checkIn.AddDays(MinNights).ToString("yyyy-MM-dd")" @onchange="e => SetDate(e, false)" /></div>
-                <div class="col-auto"><label class="d-block">Guests</label><Stepper @bind-Value="adults" Label="Adults" Min="1" Max="40" /></div>
-                <div class="col-auto"><label class="d-block">&nbsp;</label><Stepper @bind-Value="children" Label="Child" Min="0" Max="40" /></div>
-                <div class="col-12 col-md-auto"><button class="btn btn-dark w-100" @onclick="Search" disabled="@Busy">CHECK AVAILABILITY</button></div>
+        <div class="selection">
+            <h2 class="petemoss">Summary of your Selection</h2>
+            <div class="selection-resort">
+                <div>
+                    <span class="resort-name">@(profile?.Name ?? "God Valley Resort & Restaurant")</span> <span class="stars-4" aria-hidden="true">★★★★</span>
+                    @if (!string.IsNullOrWhiteSpace(profile?.Address)) { <p>@profile.Address</p> }
+                    @if (!string.IsNullOrWhiteSpace(profile?.Phones)) { <p>@profile.Phones</p> }
+                </div>
+                <div>
+                    @foreach (var mail in new[] { profile?.InfoEmail, profile?.ReservationEmail }.Where(m => !string.IsNullOrWhiteSpace(m)).Distinct()) { <p>@mail</p> }
+                </div>
             </div>
+            <div class="selection-stay">
+                <dl>
+                    <div><dt>Dates</dt><dd>From @Fmt.Ordinal(checkIn) to @Fmt.Ordinal(checkOut)</dd></div>
+                    <div><dt>Nights</dt><dd>@(checkOut.DayNumber - checkIn.DayNumber)</dd></div>
+                    <div><dt>No. of Guests:</dt><dd>@quote?.Adults Adults, @quote?.Children Children</dd></div>
+                    @if (SelectedPackage is not null) { <div><dt>Package</dt><dd>@SelectedPackage.Title</dd></div> }
+                    <div class="selection-rooms"><dt>Room</dt>
+                        @for (var i = 0; i < lines.Count; i++)
+                        {
+                            var l = lines[i];
+                            <dd><b>@(i + 1)</b><span>@RoomName(l.RoomId)<br />@l.Adults Adult, @l.Children Child and @l.Quantity Room</span></dd>
+                        }
+                    </div>
+                </dl>
+                <div class="selection-total">
+                    <strong>Grand Total <span>@Fmt.Npr(quote?.Price.GrandTotal ?? 0)</span></strong>
+                    <small>Including: Service charge and VAT</small>
+                </div>
+            </div>
+            @if (step == 3 && quote is not null)
+            {
+                <details class="selection-more">
+                    <summary>View All Details</summary>
+                    @foreach (var l in quote.Lines) { <div><span>@l.Description <small>@l.Detail</small></span><span>@Fmt.Npr(l.Amount)</span></div> }
+                    <div><span>Service charge</span><span>@Fmt.Npr(quote.Price.ServiceCharge)</span></div>
+                    <div><span>VAT</span><span>@Fmt.Npr(quote.Price.Vat)</span></div>
+                </details>
+            }
         </div>
     }
 
-    <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
-
-    <div class="row g-4">
-        <div class="col-lg-8">
-            @if (step == 1)
-            {
-                @if (!searched)
+    @if (step < 3)
+    {
+        <div class="booking-cols">
+            <div class="booking-list">
+                @if (step == 1)
                 {
-                    <p class="text-center text-muted py-5">Loading available rooms…</p>
-                }
-                else if (availability.Count == 0)
-                {
-                    <p class="text-center text-muted py-5">No rooms are set up yet.</p>
+                    @if (!searched)
+                    {
+                        <p class="empty-note">Loading available rooms…</p>
+                    }
+                    else if (availability.Count == 0)
+                    {
+                        <p class="empty-note">No rooms are set up yet. Please contact us to book your stay.</p>
+                    }
+                    @for (var i = 0; i < availability.Count; i++)
+                    {
+                        var item = availability[i];
+                        var line = lines.FirstOrDefault(l => l.RoomId == item.Room.Id);
+                        @if (i > 0) { <Ornament /> }
+                        <article class="choice" @key="item.Room.Id">
+                            <img src="@item.Room.CoverImage" alt="@item.Room.Name" loading="lazy" />
+                            <div class="choice-card">
+                                <div class="choice-main">
+                                    <div>
+                                        <h2>@item.Room.Name</h2>
+                                        <p>Room Capacity : @item.Room.MaxAdults Adult &amp; @item.Room.MaxChildren Child.</p>
+                                        <p>Room Rate: before service charge and VAT</p>
+                                        @if (packages.Count > 0)
+                                        {
+                                            <label class="choice-package">Include a package
+                                                <select value="@packageId" @onchange="SetPackage">
+                                                    <option value="">No package</option>
+                                                    @foreach (var p in packages) { <option value="@p.Id">@p.Title, @p.Duration (@Fmt.Npr(p.RatePerPerson) per person)</option> }
+                                                </select>
+                                            </label>
+                                        }
+                                        @if (SelectedPackage is { } sp && line is not null) { <p class="choice-hint">The package covers your whole booking: stay at least @sp.DurationNights night(s).</p> }
+                                    </div>
+                                    <div class="choice-price"><strong>@Fmt.Npr(item.Room.RatePerNight)</strong><small>per night</small></div>
+                                </div>
+                                <div class="choice-foot">
+                                    <a href="contact">SEND US YOUR ENQUIRY</a>
+                                    @if (item.Room.IsFeatured) { <span class="offer-tag"><img src="images/design/tag.png" alt="" /> OFFER</span> }
+                                    <span class="choice-free">@(item.FreeRooms == 0 ? "Fully booked" : $"{item.FreeRooms} Rooms Available")</span>
+                                    @if (line is null)
+                                    {
+                                        <button type="button" class="green-btn" disabled="@(item.FreeRooms == 0)" @onclick="() => AddRoom(item)">ADD ROOM</button>
+                                    }
+                                    else
+                                    {
+                                        <Stepper Class="boxed" Value="line.Quantity" ValueChanged="v => SetQuantity(line, v)" Min="0" Max="item.FreeRooms" />
+                                    }
+                                </div>
+                                @if (line is not null)
+                                {
+                                    <div class="choice-foot">
+                                        <b>Select the no. of Guests for @line.Quantity room(s)</b>
+                                        <span class="choice-guests">
+                                            <label>Adults <select value="@line.Adults" @onchange="e => SetGuests(line, e, true)">
+                                                @for (var n = 1; n <= item.Room.MaxAdults * line.Quantity; n++) { <option value="@n">@n</option> }
+                                            </select></label>
+                                            <label>Child <select value="@line.Children" @onchange="e => SetGuests(line, e, false)">
+                                                @for (var n = 0; n <= item.Room.MaxGuests * line.Quantity - line.Adults; n++) { <option value="@n">@n</option> }
+                                            </select></label>
+                                        </span>
+                                    </div>
+                                }
+                            </div>
+                        </article>
+                    }
                 }
                 else
                 {
-                    <div class="mb-3 d-flex flex-wrap gap-3 align-items-center bg-light p-3 rounded">
-                        <label for="b-pkg" class="fw-bold">Include a package</label>
-                        <select id="b-pkg" class="form-select w-auto" value="@packageId" @onchange="SetPackage">
-                            <option value="">No package</option>
-                            @foreach (var p in packages) { <option value="@p.Id">@p.Title, @p.Duration (@Fmt.Npr(p.RatePerPerson) per person)</option> }
-                        </select>
-                        @if (SelectedPackage is { } sp)
-                        {
-                            <span class="small text-muted">@sp.Duration package: stay at least @sp.DurationNights night(s). You can choose a later check-out to stay longer.</span>
-                        }
-                    </div>
-                    @foreach (var a in availability)
+                    @for (var i = 0; i < services.Count; i++)
                     {
-                        var item = a;
-                        var line = lines.FirstOrDefault(l => l.RoomId == item.Room.Id);
-                        <div class="avail-card mb-3">
-                            <div class="row g-2 p-2">
-                                <div class="col-md-4"><img src="@item.Room.CoverImage" alt="@item.Room.Name" loading="lazy" /></div>
-                                <div class="col-md-8">
-                                    <div class="avail-body h-100 d-flex flex-column">
-                                        <div class="d-flex justify-content-between gap-2">
-                                            <h2 class="h5 fw-bold mb-1">@item.Room.Name</h2>
-                                            <div class="text-end"><div class="fw-bold fs-5">@Fmt.Npr(item.Room.RatePerNight)</div><div class="small">per night</div></div>
-                                        </div>
-                                        <div class="small">Room capacity: @item.Room.MaxAdults Adult &amp; @item.Room.MaxChildren Child</div>
-                                        <div class="small mb-2">Room rate: before service charge and VAT</div>
-                                        <div class="small text-muted flex-grow-1">@item.Room.Tagline</div>
-                                    </div>
+                        var svc = services[i];
+                        var selected = chosenServices.FirstOrDefault(c => c.ServiceId == svc.Id);
+                        @if (i > 0) { <Ornament /> }
+                        <article class="choice" @key="svc.Id">
+                            <div class="choice-photo"><img src="@(svc.Image ?? "images/services/spa.jpg")" alt="@svc.Title" loading="lazy" />@if (svc.IsBestseller) { <span class="ribbon">Bestseller</span> }</div>
+                            <div class="choice-card">
+                                <div class="choice-main"><div><h2>@svc.Title</h2><p>@svc.Description</p></div></div>
+                                <div class="choice-foot">
+                                    @if (selected is not null) { <img class="mini" src="images/design/done.png" alt="Added" /> }
+                                    <img class="mini" src="images/design/@(svc.PricingUnit == ServicePricingUnit.PerVehicle ? "car" : "guests").png" alt="" />
+                                    <span>@(selected is null ? "" : $"For {selected.Quantity} ")@(svc.PricingUnit switch { ServicePricingUnit.PerVehicle => "Vehicle", ServicePricingUnit.PerBooking => "Booking", _ => "Guest" })</span>
+                                    <strong class="choice-free">@Fmt.Npr(svc.Rate) <small>@svc.UnitLabel</small></strong>
+                                    @if (selected is null)
+                                    {
+                                        <button type="button" class="green-btn" @onclick="() => AddService(svc)">ADD</button>
+                                    }
+                                    else
+                                    {
+                                        <Stepper Class="boxed" Value="selected.Quantity" ValueChanged="v => SetServiceQty(selected, v)" Min="0" Max="40" />
+                                    }
                                 </div>
                             </div>
-                            <div class="avail-foot">
-                                <a href="contact" class="text-success fw-bold">SEND US YOUR ENQUIRY</a>
-                                @if (item.Room.IsFeatured) { <span class="offer-tag">OFFER</span> }
-                                <span>@(item.FreeRooms == 0 ? "Fully booked" : $"{item.FreeRooms} Rooms Available")</span>
-                                @if (line is null)
-                                {
-                                    <button class="btn btn-sm btn-gv" disabled="@(item.FreeRooms == 0)" @onclick="() => AddRoom(item)">ADD ROOM</button>
-                                }
-                                else
-                                {
-                                    <Stepper Value="line.Quantity" ValueChanged="v => SetQuantity(line, v)" Min="0" Max="item.FreeRooms" />
-                                }
-                            </div>
-                            @if (line is not null)
-                            {
-                                <div class="avail-foot border-top">
-                                    <span class="fw-bold text-success">Guests for these @line.Quantity room(s)</span>
-                                    <span class="d-flex gap-2 align-items-center">
-                                        Adults <select class="form-select form-select-sm w-auto" value="@line.Adults" @onchange="e => SetGuests(line, e, true)">
-                                            @for (var n = 1; n <= item.Room.MaxAdults * line.Quantity; n++) { <option value="@n">@n</option> }
-                                        </select>
-                                        Child <select class="form-select form-select-sm w-auto" value="@line.Children" @onchange="e => SetGuests(line, e, false)">
-                                            @for (var n = 0; n <= item.Room.MaxGuests * line.Quantity - line.Adults; n++) { <option value="@n">@n</option> }
-                                        </select>
-                                    </span>
-                                </div>
-                            }
-                        </div>
+                        </article>
                     }
+                    @if (services.Count == 0) { <p class="empty-note">No extra services are offered right now. You can go on to the last step.</p> }
                 }
-            }
-            else if (step == 2)
-            {
-                <h2 class="h5 fw-bold">Add other services to your stay</h2>
-                @foreach (var s in services)
-                {
-                    var svc = s;
-                    var selected = chosenServices.FirstOrDefault(c => c.ServiceId == svc.Id);
-                    <div class="d-flex gap-3 bg-light p-3 mb-3 rounded align-items-center flex-wrap flex-md-nowrap">
-                        <img src="@(svc.Image ?? "images/services/spa.jpg")" alt="@svc.Title" style="width:150px;height:110px;object-fit:cover" class="rounded" loading="lazy" />
-                        <div class="flex-grow-1">
-                            <h3 class="h6 fw-bold mb-1">@svc.Title.ToUpperInvariant() @if (svc.IsBestseller) { <span class="badge text-bg-warning ms-1">Bestseller</span> }</h3>
-                            <p class="small mb-1">@svc.Description</p>
-                            <div class="small fw-bold">@Fmt.Npr(svc.Rate) @svc.UnitLabel</div>
-                        </div>
-                        <div class="text-nowrap">
-                            @if (selected is null)
-                            {
-                                <button class="btn btn-sm btn-gv" @onclick="() => AddService(svc)">ADD</button>
-                            }
-                            else
-                            {
-                                <div class="small mb-1 text-center">@(svc.PricingUnit switch { ServicePricingUnit.PerVehicle => "Vehicles", ServicePricingUnit.PerBooking => "Times", _ => "Guests" })</div>
-                                <Stepper Value="selected.Quantity" ValueChanged="v => SetServiceQty(selected, v)" Min="0" Max="40" />
-                            }
-                        </div>
-                    </div>
-                }
-                @if (services.Count == 0) { <p class="text-muted">No extra services are offered right now.</p> }
-            }
-            else
-            {
-                <EditForm Model="guest" OnValidSubmit="Checkout" FormName="booking-guest">
-                    <DataAnnotationsValidator />
-                    <div class="bg-light p-4 rounded">
-                        <div class="row g-3">
-                            <div class="col-12"><label class="form-label" for="g-name">Full Name <span class="text-danger">*</span></label><InputText id="g-name" class="form-control" @bind-Value="guest.FullName" /><ValidationMessage For="() => guest.FullName" /></div>
-                            <div class="col-md-6"><label class="form-label" for="g-email">Email <span class="text-danger">*</span></label><InputText id="g-email" class="form-control" @bind-Value="guest.Email" /><ValidationMessage For="() => guest.Email" /></div>
-                            <div class="col-md-6"><label class="form-label" for="g-phone">Contact No. <span class="text-danger">*</span></label><InputText id="g-phone" class="form-control" @bind-Value="guest.Phone" /><ValidationMessage For="() => guest.Phone" /></div>
-                            <div class="col-md-6"><label class="form-label" for="g-address">Address</label><InputText id="g-address" class="form-control" @bind-Value="guest.Address" /></div>
-                            <div class="col-md-6"><label class="form-label" for="g-country">Country</label><InputText id="g-country" class="form-control" @bind-Value="guest.Country" /></div>
-                            <div class="col-md-6"><label class="form-label" for="g-city">City</label><InputText id="g-city" class="form-control" @bind-Value="guest.City" /></div>
-                            <div class="col-md-6"><label class="form-label" for="g-zip">ZIP Code</label><InputText id="g-zip" class="form-control" @bind-Value="guest.ZipCode" /></div>
-                            <div class="col-12"><label class="form-label" for="g-req">Special Requests</label><InputTextArea id="g-req" class="form-control" rows="4" @bind-Value="specialRequest" /></div>
-                        </div>
-                        <h2 class="h6 mt-4">Select Payment Method</h2>
-                        <div class="pay-box row g-0">
-                            <div class="col-md-4 pay-option selected">
-                                <h3 class="h6 fw-bold text-center">At Check-In</h3>
-                                <p class="small mb-0 text-center">You don't need to prepay for your stay. Your booking confirmation will be emailed to you; show it at check-in and pay at the resort.</p>
-                            </div>
-                            <div class="col-md-4 pay-option disabled border-start">
-                                <h3 class="h6 fw-bold text-center">Bank Card</h3>
-                                <p class="small mb-0 text-center">Online card payment is coming soon.</p>
-                            </div>
-                            <div class="col-md-4 pay-option disabled border-start">
-                                <h3 class="h6 fw-bold text-center">eSewa / Khalti</h3>
-                                <p class="small mb-0 text-center">Digital wallet payment is coming soon.</p>
-                            </div>
-                        </div>
-                        <div class="d-flex justify-content-between align-items-center mt-3 flex-wrap gap-2">
-                            <label class="small"><InputCheckbox @bind-Value="agreed" class="form-check-input me-1" /> I agree to the online booking rules, processing of personal data and the privacy policy</label>
-                            <button type="submit" class="btn btn-gv btn-lg px-5" disabled="@(Busy || !agreed)">@(Busy ? "BOOKING…" : "CHECKOUT")</button>
-                        </div>
-                        <p class="small text-muted mt-2 mb-0">Booking confirmation will be sent to your email address.</p>
-                    </div>
-                </EditForm>
-            }
-        </div>
+            </div>
 
-        <div class="col-lg-4">
-            <div class="summary-box pb-3">
-                <div class="head">BOOKING SUMMARY</div>
-                <div class="line"><span>Dates:</span><span>@Fmt.Date(checkIn) to @Fmt.Date(checkOut)</span></div>
-                <div class="line"><span>Nights:</span><span>@(checkOut.DayNumber - checkIn.DayNumber)</span></div>
-                <div class="line"><span>No. of guests:</span><span>@quote?.Adults Adults, @quote?.Children Children</span></div>
-                @if (quote is not null)
-                {
-                    @foreach (var l in quote.Lines)
+            <aside class="summary">
+                <h2>BOOKING SUMMARY</h2>
+                <div class="summary-body">
+                    <div class="summary-line"><b>Dates:</b><span>@Fmt.Ordinal(checkIn) to @Fmt.Ordinal(checkOut)</span></div>
+                    <div class="summary-line"><b>Nights:</b><span>@(checkOut.DayNumber - checkIn.DayNumber)</span></div>
+                    <div class="summary-line"><b>No. of Guests</b><span>@(quote?.Adults ?? adults) Adults, @(quote?.Children ?? children) Children</span></div>
+                    @if (quote is not null)
                     {
-                        <div class="line"><span><strong>@l.Description</strong><br /><small>@l.Detail</small></span><span class="text-nowrap">@Fmt.Npr(l.Amount)</span></div>
+                        @foreach (var l in quote.Lines)
+                        {
+                            <div class="summary-line item"><span><b>@l.Description</b><small>@l.Detail</small></span><span>@Fmt.Npr(l.Amount)</span></div>
+                        }
+                        @if (quote.Lines.Count > 0)
+                        {
+                            <div class="summary-line item"><span>Service charge</span><span>@Fmt.Npr(quote.Price.ServiceCharge)</span></div>
+                            <div class="summary-line item"><span>VAT</span><span>@Fmt.Npr(quote.Price.Vat)</span></div>
+                            <div class="summary-line total"><b>TOTAL:</b><b>@Fmt.Npr(quote.Price.GrandTotal)</b></div>
+                        }
+                        @foreach (var p in quote.Problems) { <p class="summary-problem" role="alert">@p</p> }
                     }
-                    @if (quote.Lines.Count > 0)
-                    {
-                        <div class="line"><span>Service charge</span><span>@Fmt.Npr(quote.Price.ServiceCharge)</span></div>
-                        <div class="line"><span>VAT</span><span>@Fmt.Npr(quote.Price.Vat)</span></div>
-                        <div class="line total"><span>TOTAL:</span><span>@Fmt.Npr(quote.Price.GrandTotal)</span></div>
-                    }
-                    @foreach (var p in quote.Problems) { <div class="line text-danger small">@p</div> }
-                }
-                @if (lines.Count == 0) { <div class="line text-muted">Add a room to start your booking.</div> }
-                <div class="px-3 mt-2 d-flex gap-2">
-                    @if (step > 1) { <button class="btn btn-outline-secondary" @onclick="() => step--">Back</button> }
-                    @if (step < 3) { <button class="btn btn-gv flex-fill" disabled="@(quote is null || !quote.IsBookable)" @onclick="Next">PROCEED</button> }
+                    @if (lines.Count == 0) { <p class="summary-hint">Add a room to start your booking.</p> }
+                    <button type="button" class="green-btn wide" disabled="@(quote is null || !quote.IsBookable)" @onclick="Next">PROCEED</button>
+                    @if (step > 1) { <button type="button" class="back-link" @onclick="Back">Back to rooms</button> }
+                </div>
+            </aside>
+        </div>
+    }
+    else
+    {
+        <EditForm Model="guest" OnValidSubmit="Checkout" FormName="booking-guest" class="big-form">
+            <DataAnnotationsValidator />
+            <div class="big-fields">
+                <div class="full"><label for="g-name">Full Name <em>*</em></label><InputText id="g-name" @bind-Value="guest.FullName" autocomplete="name" /><ValidationMessage For="() => guest.FullName" /></div>
+                <div class="half"><label for="g-email">Email <em>*</em></label><InputText id="g-email" @bind-Value="guest.Email" autocomplete="email" /><ValidationMessage For="() => guest.Email" /></div>
+                <div class="half"><label for="g-phone">Contact No. <em>*</em></label><InputText id="g-phone" @bind-Value="guest.Phone" autocomplete="tel" /><ValidationMessage For="() => guest.Phone" /></div>
+                <div class="half"><label for="g-address">Address</label><InputText id="g-address" @bind-Value="guest.Address" /></div>
+                <div class="half"><label for="g-country">Country</label><InputText id="g-country" @bind-Value="guest.Country" list="countries" /></div>
+                <div class="half"><label for="g-city">City</label><InputText id="g-city" @bind-Value="guest.City" /></div>
+                <div class="half"><label for="g-zip">ZIP Code</label><InputText id="g-zip" @bind-Value="guest.ZipCode" /></div>
+                <div class="full"><label for="g-req">Special Requests</label><InputTextArea id="g-req" @bind-Value="specialRequest" /></div>
+            </div>
+            <CountryList Id="countries" />
+            <h2 class="pay-title">Select Payment Method</h2>
+            <div class="pay">
+                <div class="pay-option selected">
+                    <h3>At Check-In</h3>
+                    <p>By selecting this payment method, you don't need to prepay for your stay. Receive your booking confirmation at the email you provided during the booking process and show it at check-in.</p>
+                </div>
+                <div class="pay-option off">
+                    <h3>Bank Card</h3>
+                    <p>Online card payment is coming soon.</p>
+                </div>
+                <div class="pay-option off">
+                    <h3>Other Payment Method</h3>
+                    <p><img src="images/design/esewa.png" alt="eSewa" /><img src="images/design/khalti.png" alt="Khalti" /></p>
+                    <p>Coming soon.</p>
                 </div>
             </div>
-        </div>
-    </div>
+            <div class="checkout-row">
+                <div>
+                    <p>Booking Confirmation will be sent to your email address.</p>
+                    <label><InputCheckbox @bind-Value="agreed" /> I agree to the online booking rules, processing of personal data and to the privacy policy</label>
+                </div>
+                <button type="submit" class="green-btn checkout" disabled="@(Busy || !agreed)">@(Busy ? "BOOKING…" : "CHECKOUT")</button>
+            </div>
+            <button type="button" class="back-link" @onclick="Back">Back to services</button>
+        </EditForm>
+    }
 </section>
+
+@if (step == 1 && services.Count > 0 && cms?["services"] is { IsHidden: false } explore)
+{
+    <section class="explore" data-cms="@explore.Path">
+        <h2>@explore.Title</h2>
+        <Ornament Kind="flower" Class="short" />
+        <div class="explore-tiles">
+            @foreach (var s in services.Take(5)) { <div><img src="@(s.Image ?? "images/services/spa.jpg")" alt="" loading="lazy" /><span>@s.Title</span></div> }
+        </div>
+    </section>
+}
 
 @code {
     [SupplyParameterFromQuery(Name = "checkIn")] public string? QCheckIn { get; set; }
@@ -211,8 +265,11 @@
     [SupplyParameterFromQuery(Name = "adults")] public int? QAdults { get; set; }
     [SupplyParameterFromQuery(Name = "children")] public int? QChildren { get; set; }
     [SupplyParameterFromQuery(Name = "room")] public Guid? QRoom { get; set; }
+    [SupplyParameterFromQuery(Name = "rooms")] public int? QRooms { get; set; }
     [SupplyParameterFromQuery(Name = "package")] public Guid? QPackage { get; set; }
 
+    private SitePage? cms;
+    private ResortProfile? profile;
     private int step = 1;
     private DateOnly checkIn;
     private DateOnly checkOut;
@@ -233,6 +290,8 @@
 
     protected override async Task OnInitializedAsync()
     {
+        cms = await Run.Do((CmsService s) => s.GetPageAsync("BOOKING"));
+        profile = await Run.Do((SettingsService s) => s.GetProfileAsync());
         checkIn = DateOnly.TryParse(QCheckIn, out var ci) && ci >= Clock.Today ? ci : Clock.Today.AddDays(1);
         checkOut = DateOnly.TryParse(QCheckOut, out var co) && co > checkIn ? co : checkIn.AddDays(1);
         adults = Math.Clamp(QAdults ?? 2, 1, 40);
@@ -243,7 +302,11 @@
         ApplyPackageDates();
         services = await Run.Do((PackageService s) => s.ListServicesAsync(activeOnly: true));
         await Search();
-        if (QRoom is { } roomId && availability.FirstOrDefault(a => a.Room.Matches(roomId)) is { FreeRooms: > 0 } pre) await AddRoom(pre);
+        if (QRoom is { } roomId && availability.FirstOrDefault(a => a.Room.Matches(roomId)) is { FreeRooms: > 0 } pre)
+        {
+            await AddRoom(pre);
+            if (QRooms is > 1) await SetQuantity(lines[^1], Math.Min(QRooms.Value, pre.FreeRooms));
+        }
 
         var user = (await Auth.GetAuthenticationStateAsync()).User;
         if (user.Identity?.IsAuthenticated == true)
@@ -373,8 +436,18 @@
     private async Task Next()
     {
         await Requote();
-        if (quote is { IsBookable: true }) step++;
+        if (quote is { IsBookable: true }) await GoTo(step + 1);
     }
+
+    private Task Back() => GoTo(step - 1);
+
+    private async Task GoTo(int next)
+    {
+        step = next;
+        await Js.InvokeVoidAsync("gv.scrollTop");
+    }
+
+    private string? RoomName(Guid roomId) => availability.FirstOrDefault(a => a.Room.Id == roomId)?.Room.Name;
 
     private async Task Checkout()
     {

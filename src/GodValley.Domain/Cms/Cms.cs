@@ -2,23 +2,35 @@ using GodValley.Domain.Common;
 
 namespace GodValley.Domain.Cms;
 
-/// <summary>An editable block of website content, identified by page and key (for example HOME / hero).</summary>
+/// <summary>
+/// An editable piece of website content. It is either a section of a page (for example HOME / hero) or, when
+/// <see cref="Section"/> is set, one entry in a section's list (for example a service on the home page).
+/// </summary>
 public class ContentBlock : AggregateRoot
 {
     public string Page { get; private set; } = "";
     public string Key { get; private set; } = "";
+    /// <summary>The key of the section this entry belongs to, or null when the block is a section itself.</summary>
+    public string? Section { get; private set; }
     public string? Title { get; private set; }
     public string? Subtitle { get; private set; }
     public string? Body { get; private set; }
     public string? Image { get; private set; }
+    /// <summary>Text of the section's button. Null means it was never set, empty means the button was removed.</summary>
+    public string? LinkText { get; private set; }
+    public string? LinkUrl { get; private set; }
+    public bool IsHidden { get; private set; }
     public int DisplayOrder { get; private set; }
+    /// <summary>True once the section's list was changed, so an empty list means "nothing" and not "use the standard entries".</summary>
+    public bool HasOwnItems { get; private set; }
 
     private ContentBlock() { }
 
-    public ContentBlock(string page, string key, string? title, string? subtitle, string? body, string? image, int displayOrder = 0)
+    public ContentBlock(string page, string key, string? title, string? subtitle, string? body, string? image, int displayOrder = 0, string? section = null)
     {
         Page = Guard.NotEmpty(page, "Page", 50).ToUpperInvariant();
         Key = Guard.NotEmpty(key, "Key", 80).ToLowerInvariant();
+        Section = Guard.Optional(section, "Section", 80)?.ToLowerInvariant();
         Update(title, subtitle, body, image);
         DisplayOrder = displayOrder;
     }
@@ -28,7 +40,27 @@ public class ContentBlock : AggregateRoot
         Title = Guard.Optional(title, "Title", 300);
         Subtitle = Guard.Optional(subtitle, "Subtitle", 300);
         Body = Guard.Optional(body, "Content", 8000);
-        Image = image;
+        Image = Guard.Optional(image, "Picture", 500);
+    }
+
+    public void SetLink(string? text, string? url)
+    {
+        LinkText = Guard.Optional(text, "Button text", 100) ?? "";
+        var link = Guard.Optional(url, "Button link", 500);
+        if (link is not null && !IsSafeLink(link))
+            throw new DomainException("Links must be a page of this website (for example booking) or start with https://, mailto: or tel:.");
+        LinkUrl = link;
+    }
+
+    public void SetHidden(bool hidden) => IsHidden = hidden;
+    public void MoveTo(int displayOrder) => DisplayOrder = displayOrder;
+    public void KeepOwnItems() => HasOwnItems = true;
+
+    private static bool IsSafeLink(string link)
+    {
+        foreach (var scheme in new[] { "https://", "http://", "mailto:", "tel:" })
+            if (link.StartsWith(scheme, StringComparison.OrdinalIgnoreCase)) return true;
+        return !link.Contains(':') && !link.StartsWith("//") && !link.Contains('\\');
     }
 }
 

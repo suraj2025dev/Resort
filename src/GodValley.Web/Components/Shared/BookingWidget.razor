@@ -1,54 +1,77 @@
 @using GodValley.Application.Features.Rooms
+@inject ServiceRunner Run
 @inject NavigationManager Nav
 @inject IClock Clock
 
-<div class="booking-widget @Class">
-    <div class="row g-3 align-items-end">
-        <div class="col-6 col-md">
-            <label for="bw-in">Check In <span class="text-danger">*</span></label>
-            <input id="bw-in" type="date" class="form-control" @bind="checkIn" min="@Clock.Today.ToString("yyyy-MM-dd")" />
+<div class="booking-widget style-@Style.ToString().ToLowerInvariant()">
+    <div class="bw-fields">
+        <div class="bw-field bw-date">
+            <label for="@(id)-in">Check In <em>*</em></label>
+            <input id="@(id)-in" type="date" class="gv-field" @bind="checkIn" min="@Clock.Today.ToString("yyyy-MM-dd")" />
         </div>
-        <div class="col-6 col-md">
-            <label for="bw-out">Check Out <span class="text-danger">*</span></label>
-            <input id="bw-out" type="date" class="form-control" @bind="checkOut" min="@checkIn.AddDays(1).ToString("yyyy-MM-dd")" />
+        <div class="bw-field bw-date">
+            <label for="@(id)-out">Check Out <em>*</em></label>
+            <input id="@(id)-out" type="date" class="gv-field" @bind="checkOut" min="@checkIn.AddDays(1).ToString("yyyy-MM-dd")" />
         </div>
-        <div class="col-auto">
-            <label class="d-block">Adults</label>
-            <Stepper @bind-Value="adults" Min="1" Max="20" />
-        </div>
-        <div class="col-auto">
-            <label class="d-block">Children</label>
-            <Stepper @bind-Value="children" Min="0" Max="20" />
-        </div>
-        <div class="col-12 col-md-auto">
-            <button class="btn btn-dark w-100 px-4" @onclick="Go">CHECK AVAILABILITY</button>
-        </div>
+        @if (Style == WidgetStyle.Side)
+        {
+            <div class="bw-field"><span class="bw-label">Room <em>*</em></span><Stepper @bind-Value="roomCount" Min="1" Max="20" /></div>
+            <div class="bw-field bw-guests"><span class="bw-label">Guests <em>*</em></span>
+                <span class="bw-pair"><Stepper @bind-Value="adults" Label="Adults" Min="1" Max="20" /><Stepper @bind-Value="children" Label="Children" Min="0" Max="20" /></span></div>
+        }
+        else if (Style == WidgetStyle.Header)
+        {
+            <div class="bw-field bw-guests"><span class="bw-label">Guests <em>*</em></span>
+                <span class="bw-pair"><Stepper @bind-Value="adults" Label="Adults" Min="1" Max="20" /><Stepper @bind-Value="children" Label="Child" Min="0" Max="20" /></span></div>
+        }
+        else
+        {
+            <div class="bw-field bw-small"><label for="@(id)-guests">Guests <em>*</em></label>
+                <input id="@(id)-guests" type="number" class="gv-field" min="1" max="20" @bind="adults" /></div>
+            <div class="bw-field bw-room"><label for="@(id)-room">Room</label>
+                <select id="@(id)-room" class="gv-field" @bind="room">
+                    <option value="">Any room</option>
+                    @foreach (var r in rooms) { <option value="@r.Id">@r.Name</option> }
+                </select></div>
+            <div class="bw-field bw-small"><label for="@(id)-no">No.</label>
+                <input id="@(id)-no" type="number" class="gv-field" min="1" max="20" @bind="roomCount" /></div>
+        }
     </div>
-    @if (error is not null) { <div class="text-danger small mt-2">@error</div> }
+    @if (error is not null) { <p class="bw-error" role="alert">@error</p> }
+    <button type="button" class="bw-go" @onclick="Go">CHECK AVAILABILITY</button>
 </div>
 
 @code {
-    [Parameter] public string? Class { get; set; }
+    /// <summary>Box: home page. Bar: rooms page. Header: under the menu of a room page. Side: next to the room's photos.</summary>
+    public enum WidgetStyle { Box, Bar, Header, Side }
+
+    [Parameter] public WidgetStyle Style { get; set; }
     [Parameter] public Guid? RoomId { get; set; }
 
+    private readonly string id = $"bw{Guid.NewGuid():N}"[..8];
+    private IReadOnlyList<RoomCardDto> rooms = [];
+    private Guid? room;
     private DateOnly checkIn;
     private DateOnly checkOut;
-    private int adults = 2;
+    private int adults = 1;
     private int children;
+    private int roomCount = 1;
     private string? error;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         checkIn = Clock.Today.AddDays(1);
         checkOut = checkIn.AddDays(1);
+        if (Style is WidgetStyle.Box or WidgetStyle.Bar) rooms = await Run.Do((RoomService s) => s.ListOffersAsync());
     }
 
     private void Go()
     {
         if (checkOut <= checkIn) { error = "Check-out must be after check-in."; return; }
         if (checkIn < Clock.Today) { error = "Check-in cannot be in the past."; return; }
+        if (adults < 1 || roomCount < 1) { error = "Choose at least one guest and one room."; return; }
         var url = $"booking?checkIn={checkIn:yyyy-MM-dd}&checkOut={checkOut:yyyy-MM-dd}&adults={adults}&children={children}";
-        if (RoomId is not null) url += $"&room={RoomId}";
+        if ((RoomId ?? room) is { } chosen) url += $"&room={chosen}&rooms={roomCount}";
         Nav.NavigateTo(url);
     }
 }

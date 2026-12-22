@@ -1,0 +1,106 @@
+@page "/packages/{Id:guid}/enquiry"
+@using System.ComponentModel.DataAnnotations
+@using System.Text
+@using GodValley.Application.Features.Cms
+@using GodValley.Application.Features.Packages
+@using GodValley.Application.Features.Rooms
+@using GodValley.Application.Features.Settings
+@using GodValley.Domain.Packages
+@using GodValley.Domain.Settings
+
+<PageTitle>Package Reservation | God Valley Resort</PageTitle>
+
+@if (cms is not null)
+{
+    var head = cms["enquiry"];
+    <PageHead Section="@head" />
+    if (package is null)
+    {
+        <p class="empty-note tall">This package could not be found. <a href="packages">See all packages</a></p>
+    }
+    else
+    {
+        <hr class="head-line" />
+        <section class="form-panel">
+            <div class="enquiry-head">
+                <div class="resort-name">@(profile?.Name ?? "God Valley Resort & Restaurant")</div>
+                <h2 class="petemoss">Summary of your Selection</h2>
+                <div class="enquiry-contact">
+                    @foreach (var line in new[] { profile?.InfoEmail, profile?.ReservationEmail, profile?.Phones }.Where(l => !string.IsNullOrWhiteSpace(l)).Distinct()) { <span>@line</span> }
+                </div>
+                <div class="enquiry-package">@package.Title</div>
+                <div class="enquiry-price"><strong>@Fmt.Npr(package.RatePerPerson)</strong> per person</div>
+            </div>
+            @if (sent)
+            {
+                <div class="form-done" role="status">
+                    <h3>Thank you, @form.FirstName.</h3>
+                    <p>We have received your enquiry about @package.Title and will get back to you soon.</p>
+                    <a class="btn-line round" href="packages">MORE PACKAGES</a>
+                </div>
+            }
+            else
+            {
+                <EditForm Model="form" OnValidSubmit="Submit" FormName="package-enquiry" class="big-form">
+                    <DataAnnotationsValidator />
+                    <Alerts Error="@ErrorMessage" />
+                    <div class="big-fields">
+                        <div class="half"><label for="e-first">First Name <em>*</em></label><InputText id="e-first" @bind-Value="form.FirstName" autocomplete="given-name" /><ValidationMessage For="() => form.FirstName" /></div>
+                        <div class="half"><label for="e-last">Last Name <em>*</em></label><InputText id="e-last" @bind-Value="form.LastName" autocomplete="family-name" /><ValidationMessage For="() => form.LastName" /></div>
+                        <div class="half"><label for="e-mail">Email Address <em>*</em></label><InputText id="e-mail" type="email" @bind-Value="form.Email" autocomplete="email" /><ValidationMessage For="() => form.Email" /></div>
+                        <div class="half"><label for="e-phone">Contact No. <em>*</em></label><InputText id="e-phone" type="tel" @bind-Value="form.Phone" autocomplete="tel" /><ValidationMessage For="() => form.Phone" /></div>
+                        <div class="third"><label for="e-date">Arrival Date</label><InputDate id="e-date" @bind-Value="form.Arrival" min="@Clock.Today.ToString("yyyy-MM-dd")" /></div>
+                        <div class="third"><label>No. of Guests</label><Stepper @bind-Value="form.Guests" Min="1" Max="100" /></div>
+                        <div class="third"><label for="e-room">Selection of Room</label>
+                            <InputSelect id="e-room" @bind-Value="form.Room"><option value="">Select your desired Room</option>@foreach (var r in rooms) { <option value="@r.Name">@r.Name</option> }</InputSelect></div>
+                        <div class="full"><label for="e-req">Special Requests</label><InputTextArea id="e-req" @bind-Value="form.Message" /><ValidationMessage For="() => form.Message" /></div>
+                    </div>
+                    <button class="big-send" disabled="@Busy">SEND YOUR ENQUIRY</button>
+                    <p class="form-hint">Ready to book right away? <a href="booking?package=@package.Id">Book this package online</a></p>
+                </EditForm>
+            }
+        </section>
+        <Ornament Class="on-edge" />
+    }
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private SitePage? cms;
+    private ResortProfile? profile;
+    private Package? package;
+    private IReadOnlyList<RoomCardDto> rooms = [];
+    private readonly EnquiryForm form = new();
+    private bool sent;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        package = (await Run.Do((PackageService s) => s.ListAsync(activeOnly: true))).FirstOrDefault(p => p.Id == Id);
+        rooms = await Run.Do((RoomService s) => s.ListOffersAsync());
+        profile = await Run.Do((SettingsService s) => s.GetProfileAsync());
+        cms = await Run.Do((CmsService s) => s.GetPageAsync("BOOKING"));
+    }
+
+    private async Task Submit()
+    {
+        var text = new StringBuilder($"Package: {package!.Title} ({package.Duration})\n");
+        if (form.Arrival is { } day) text.Append($"Arrival: {Fmt.Date(day)}\n");
+        text.Append($"Guests: {form.Guests}\n");
+        if (!string.IsNullOrEmpty(form.Room)) text.Append($"Room: {form.Room}\n");
+        if (!string.IsNullOrWhiteSpace(form.Message)) text.Append('\n').Append(form.Message.Trim());
+        sent = await Attempt(() => Run.Do((CmsService s) => s.SubmitInquiryAsync(
+            $"{form.FirstName.Trim()} {form.LastName.Trim()}", form.Email, form.Phone, $"Package enquiry: {package.Title}", text.ToString())));
+    }
+
+    private sealed class EnquiryForm
+    {
+        [Required(ErrorMessage = "Please enter your first name"), StringLength(70)] public string FirstName { get; set; } = "";
+        [Required(ErrorMessage = "Please enter your last name"), StringLength(70)] public string LastName { get; set; } = "";
+        [Required(ErrorMessage = "Please enter your email"), EmailAddress] public string Email { get; set; } = "";
+        [Required(ErrorMessage = "Please enter your contact number"), StringLength(40)] public string Phone { get; set; } = "";
+        public DateOnly? Arrival { get; set; }
+        public int Guests { get; set; } = 2;
+        public string? Room { get; set; }
+        [StringLength(3000)] public string? Message { get; set; }
+    }
+}

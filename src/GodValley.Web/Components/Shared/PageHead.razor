@@ -1,0 +1,20 @@
+@using GodValley.Application.Features.Cms
+
+@* Title at the top of a page, with the green BOOK NOW button of the design. *@
+<div class="page-head @(Wide ? "wide" : "")" data-cms="@Section?.Path">
+    @if (Above is not null) { <p class="page-above">@Above</p> }
+    <h1>@(Title ?? Section?.Title)</h1>
+    @if (!string.IsNullOrWhiteSpace(Script)) { <p class="page-script @ScriptClass">@Script</p> }
+    @if (BookUrl is not null) { <a href="@BookUrl" class="book-tag">BOOK NOW</a> }
+</div>
+
+@code {
+    [Parameter] public SiteSection? Section { get; set; }
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public string? Above { get; set; }
+    [Parameter] public string? Script { get; set; }
+    [Parameter] public string? ScriptClass { get; set; }
+    [Parameter] public string? BookUrl { get; set; }
+    /// <summary>Letters spaced wider, as on the about, contact and gallery pages.</summary>
+    [Parameter] public bool Wide { get; set; }
+}

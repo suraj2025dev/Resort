@@ -1,0 +1,14 @@
+@using System.Globalization
+
+@* Suggestions for a country field. Visitors can still type anything. *@
+<datalist id="@Id">
+    @foreach (var name in Names) { <option value="@name"></option> }
+</datalist>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+
+    private static readonly IReadOnlyList<string> Names = CultureInfo.GetCultures(CultureTypes.SpecificCultures)
+        .Select(c => new RegionInfo(c.Name)).Where(r => r.TwoLetterISORegionName.Length == 2 && !char.IsDigit(r.TwoLetterISORegionName[0]))
+        .Select(r => r.EnglishName).Distinct().Order(StringComparer.Ordinal).ToList();
+}

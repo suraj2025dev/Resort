@@ -1,0 +1,16 @@
+@* A photo with arrows to step through the others. *@
+<div class="slider">
+    @if (Images.Count > 0) { <img src="@Images[index % Images.Count]" alt="@Alt" /> }
+    @if (Images.Count > 1)
+    {
+        <button type="button" class="prev" aria-label="Previous photo" @onclick="() => Step(-1)"><i class="bi bi-chevron-left"></i></button>
+        <button type="button" class="next" aria-label="Next photo" @onclick="() => Step(1)"><i class="bi bi-chevron-right"></i></button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<string> Images { get; set; } = [];
+    [Parameter] public string? Alt { get; set; }
+    private int index;
+    private void Step(int by) => index = (index + by + Images.Count) % Images.Count;
+}

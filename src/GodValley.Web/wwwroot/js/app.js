@@ -10,4 +10,81 @@ window.gv = {
         document.body.appendChild(frame);
         setTimeout(() => frame.remove(), 60000);
     },
+    // Website CMS: shows a page of the site scaled down, with a pencil on every section that can be edited.
+    cmsPreview: {
+        start: (box, frame, dotnet) => {
+            const pageWidth = 1728;
+            const fit = () => {
+                const scale = box.clientWidth / pageWidth;
+                frame.style.width = pageWidth + 'px';
+                frame.style.height = box.clientHeight / scale + 'px';
+                frame.style.transform = `scale(${scale})`;
+            };
+            const sizes = new ResizeObserver(fit);
+            sizes.observe(box);
+            fit();
+
+            const draw = () => {
+                const doc = frame.contentDocument;
+                if (!doc?.body) return;
+                let layer = doc.getElementById('cms-pencils');
+                if (!layer) {
+                    layer = doc.createElement('div');
+                    layer.id = 'cms-pencils';
+                    doc.body.appendChild(layer);
+                    // The preview is for choosing sections: links and buttons of the page do nothing.
+                    for (const kind of ['click', 'submit']) {
+                        doc.addEventListener(kind, (e) => {
+                            if (e.target.closest?.('#cms-pencils')) return;
+                            e.preventDefault();
+                            e.stopPropagation();
+                        }, true);
+                    }
+                }
+                const seen = new Set();
+                const view = frame.contentWindow;
+                for (const el of doc.querySelectorAll('[data-cms]')) {
+                    const path = el.dataset.cms;
+                    const r = el.getBoundingClientRect();
+                    if (!path || seen.has(path) || (r.height === 0 && r.width === 0)) continue;
+                    seen.add(path);
+                    let pencil = layer.querySelector(`[data-for="${path}"]`);
+                    if (!pencil) {
+                        pencil = doc.createElement('button');
+                        pencil.type = 'button';
+                        pencil.dataset.for = path;
+                        pencil.title = 'Edit this section';
+                        pencil.innerHTML = '<i class="bi bi-pencil-square"></i>';
+                        pencil.onclick = () => dotnet.invokeMethodAsync('SelectFromPreview', path);
+                        layer.appendChild(pencil);
+                    }
+                    pencil.style.top = r.top + view.scrollY + 14 + 'px';
+                    pencil.style.left = Math.max(r.left, 0) + 14 + 'px';
+                    pencil.classList.toggle('on', path === frame.dataset.selected);
+                }
+                for (const old of layer.querySelectorAll('button')) if (!seen.has(old.dataset.for)) old.remove();
+            };
+            const timer = setInterval(() => {
+                if (!frame.isConnected) { clearInterval(timer); sizes.disconnect(); return; }
+                draw();
+            }, 400);
+        },
+        select: (frame, path, scroll) => {
+            frame.dataset.selected = path;
+            if (scroll) frame.contentDocument?.querySelector(`[data-cms="${path}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        },
+        // Loads the page again after a change and returns to the same place.
+        reload: (frame) => {
+            const view = frame.contentWindow;
+            const top = view.scrollY;
+            frame.addEventListener('load', () => {
+                let tries = 0;
+                const back = setInterval(() => {
+                    frame.contentWindow.scrollTo({ top, behavior: 'instant' });
+                    if (++tries > 12 || Math.abs(frame.contentWindow.scrollY - top) < 5) clearInterval(back);
+                }, 150);
+            }, { once: true });
+            view.location.reload();
+        },
+    },
 };

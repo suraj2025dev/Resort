@@ -1,0 +1,18 @@
+@using GodValley.Application.Features.Cms
+@inject ServiceRunner Run
+
+@if (box is { IsHidden: false })
+{
+    <section class="guest-box" data-cms="@box.Path">
+        <h2>@box.Title</h2>
+        <p>@box.Subtitle</p>
+        @if (box.HasLink) { <a href="@(Href ?? box.Href)" class="book-wide">@box.LinkText</a> }
+    </section>
+}
+
+@code {
+    /// <summary>Where the button leads on this page, for example to booking the room that is shown.</summary>
+    [Parameter] public string? Href { get; set; }
+    private SiteSection? box;
+    protected override async Task OnInitializedAsync() => box = (await Run.Do((CmsService s) => s.GetPageAsync("SHARED")))["guest"];
+}

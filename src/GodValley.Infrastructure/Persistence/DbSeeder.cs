@@ -274,42 +274,21 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleM
             new UnitOfMeasure("Packet", "pkt"), new UnitOfMeasure("Bottle", "btl"));
     }
 
+    private static string GalleryCategory(int photo) => photo switch
+    {
+        2 or 9 or 10 or 12 or 17 => "Pool",
+        7 or 11 or 18 => "Restaurant",
+        14 => "SPA",
+        _ => "Resort",
+    };
+
     private async Task SeedCmsAsync(CancellationToken ct)
     {
-        if (!await db.ContentBlocks.AnyAsync(ct))
-        {
-            void B(string page, string key, string? title, string? subtitle, string? body, string? image, int order = 0) =>
-                db.ContentBlocks.Add(new ContentBlock(page, key, title, subtitle, body, image, order));
-
-            B("HOME", "hero", "A Place to Make Unforgettable Memories.", "Disappear into the Lap of Nature", null, "/images/site/hero.jpg");
-            B("HOME", "feature1", "Rooms of God Valley", null, "Misty Mount is truly a home away from home. A charming lobby welcomes you and instantly you feel at home!", "/images/rooms/deluxe-1.jpg", 1);
-            B("HOME", "feature2", "Swim in Nature", null, "A midsummer night's dream, a classic right? You bet it is. The stay at the resort offers a king-size gorgeous pool!", "/images/services/pool-night.jpg", 2);
-            B("HOME", "feature3", "The Great Dining", null, "The dining experience is a gourmet's delight! Indulge in different cuisines, remember you are holidaying!", "/images/site/dining-hall.jpg", 3);
-            B("HOME", "heritage", "Rich in Heritage. Best in Comfort", null, "With the everlasting beauty that stood for many years comes a fine resort to serve its name", "/images/site/snow-mountains.jpg", 4);
-            B("HOME", "deal", "Get the Best Deal", null, "Get irresistible offers from God Valley Resort. We have special packages for winter and also an off-season package. Reserve now to avail the early bird offers!\n\nThis experience will be worth it in your lifetime.\n\nGet away from the hustle and bustle of the city and venture into the wilderness safely.", "/images/site/village.jpg", 5);
-            B("ABOUT", "intro", "Welcome to Resort God Valley", "Let us explore something about us",
-                "God Valley Resort & Restaurant's staff know their guests love to eat in their room. We pamper our guests and make sure they are served nourishing, comforting hot meals in their rooms, and we take care of everything afterwards.\n\nLet us serve you with all the fun we provide. Create your precious memories with us.", "/images/site/terrace.jpg");
-            B("ABOUT", "resort-features", "Resort Features", null, "Free Wi-Fi everywhere\nFree parking for in-house guests\nFree breakfast\nOutdoor swimming pool\nHosts available 24/7 with local tips\nRemote printing\nAirport transport on request (charges apply)\nFlexible and stylish event spaces\nLaundry and dry-cleaning services", null, 1);
-            B("ABOUT", "room-features", "Room Features", null, "Guest rooms and suites\nRooms with sit-out terrace\n55-inch HDTV\nLarge workspace area\nIndividual climate control\nIn-room refrigerator\nIn-room safety deposit box\nTea/coffee maker\nHair dryer", null, 2);
-            B("ABOUT", "services", "Services", null, "Concierge\nOccasion packages\nTransport services (pick & drop)\nHiking and touring guides\nCamp fire\nBBQ, self or ordered", null, 3);
-            B("CONTACT", "intro", "We are Here for You", "The God Valley Resort & Restaurant",
-                "A holistic experience reflecting Nepal's ancient philosophy of respect for nature and one's self. Set over 20 acres, the grounds offer panoramic views of the Himalayas and surrounding valleys. The property is designed in the spirit of a traditional Nepali village, with trails, glades and terraced farms within verdant woodland. This is a place to explore and live with nature.", "/images/site/valley.jpg");
-            B("ROOMS", "intro", "A tradition of warmth", null,
-                "Staying at God Valley Resort is to experience true Nepali hospitality and culture. Nepali customs say a guest is akin to a god and should be treated with reverence and courtesy. God Valley continues this tradition through refined and personalised service.", "/images/rooms/king-1.jpg");
-            B("RESTAURANT", "intro", "The Great Dining", "Taste the Himalayas",
-                "From steaming momos and dal bhat to continental favourites, our kitchen serves fresh food made with local ingredients. Reserve a table or order to your room.", "/images/site/dining-hall.jpg");
-            B("PACKAGES", "intro", "Explore our Packages", null, "Seasonal stays, adventures and wellness retreats, designed to make the most of your time in the hills.", "/images/packages/winter.jpg");
-            B("SERVICES", "travel", "Travel Plan", null, "Let our hosts plan your sightseeing, hikes and day trips.", null, 1);
-            B("SERVICES", "catering", "Catering Service", null, "Events, weddings and parties catered by our kitchen.", null, 2);
-            B("SERVICES", "bedrooms", "Fine Bedrooms", null, "Comfortable rooms and suites with views of the hills.", null, 3);
-            B("SERVICES", "laundry", "Laundry", null, "Same-day laundry and dry cleaning.", null, 4);
-            B("SERVICES", "transport", "Transportation", null, "Airport pick-up and drop and local transfers.", null, 5);
-            B("SERVICES", "bar", "Bar & Drink", null, "Local and international drinks by the pool and in the lounge.", null, 6);
-        }
+        // Page texts are not seeded: SiteCatalog holds the standard content that shows until it is edited.
         if (!await db.GalleryImages.AnyAsync(ct))
         {
             for (var i = 1; i <= 18; i++)
-                db.GalleryImages.Add(new GalleryImage($"/images/gallery/g{i:00}.jpg", null, i <= 6 ? "Resort" : i <= 12 ? "Pool" : "Guests", i));
+                db.GalleryImages.Add(new GalleryImage($"/images/gallery/g{i:00}.jpg", null, GalleryCategory(i), i));
         }
         if (!await db.Testimonials.AnyAsync(ct))
         {

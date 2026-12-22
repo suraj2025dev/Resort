@@ -6,171 +6,156 @@
 <PageTitle>God Valley Resort &amp; Restaurant | Dharan, Nepal</PageTitle>
 <HeadContent><meta name="description" content="God Valley Resort & Restaurant: rooms, suites, holiday packages and fine dining in the lap of nature." /></HeadContent>
 
-<section class="hero" style="background-image:url('@(Block("hero")?.Image ?? "images/site/hero.jpg")')">
-    <div class="container">
-        <h1>@(Block("hero")?.Title ?? "A Place to Make Unforgettable Memories.")</h1>
-        <p class="lead">@(Block("hero")?.Subtitle ?? "Disappear into the Lap of Nature")</p>
-        <a href="booking" class="btn btn-mint btn-lg mt-2 px-4">CREATE YOUR MEMORY</a>
-    </div>
-</section>
-
-<section class="container feature-cards mb-5">
-    <div class="row g-4 justify-content-center">
-        @foreach (var key in new[] { "feature1", "feature2", "feature3" })
+@if (cms is not null)
+{
+    var hero = cms["hero"];
+    var heritage = cms["heritage"];
+    var features = cms["features"];
+    var nature = cms["nature"];
+    <section class="hero" data-cms="@hero.Path" style="background-image:url('@hero.Image')">
+        @if (!hero.IsHidden)
         {
-            var b = Block(key);
-            if (b is null) continue;
-            <div class="col-md-4 col-lg-3">
-                <div class="feature-card">
-                    <img src="@b.Image" alt="@b.Title" loading="lazy" />
-                    <div class="body">
-                        <h3>@b.Title</h3>
-                        <p>@b.Body</p>
-                    </div>
-                    <div class="actions">
-                        <a href="booking" class="btn btn-dark-sq">BOOK NOW</a>
-                        <a href="contact" class="btn btn-dark-sq border-start border-secondary">INQUIRY</a>
-                    </div>
-                </div>
+            <h1>@hero.Title</h1>
+            <p class="hero-sub">@hero.Subtitle</p>
+            @if (hero.HasLink) { <a href="@hero.Href" class="hero-btn">@hero.LinkText</a> }
+        }
+    </section>
+
+    <section class="heritage @(heritage.IsHidden ? "plain" : "")">
+        @if (!heritage.IsHidden) { <img class="heritage-bg" src="@heritage.Image" alt="" /> }
+        @if (!features.IsHidden && features.Items.Count > 0)
+        {
+            <div class="features" data-cms="@features.Path">
+                @foreach (var f in features.Items)
+                {
+                    <article class="feature">
+                        @if (f.Image is not null) { <img src="@f.Image" alt="" /> }
+                        <h2>@f.Title</h2>
+                        <p>@f.Body</p>
+                        <div class="feature-actions"><a href="booking">BOOK NOW</a><a href="contact">INQUIRY</a></div>
+                    </article>
+                }
             </div>
         }
-    </div>
-</section>
+        @if (!heritage.IsHidden)
+        {
+            <div class="heritage-text" data-cms="@heritage.Path">
+                <h2 class="script">@heritage.Title</h2>
+                <p>@heritage.Body</p>
+                @if (heritage.HasLink) { <a href="@heritage.Href" class="heritage-link">@heritage.LinkText</a> }
+            </div>
+        }
+    </section>
 
-@if (Block("heritage") is { } heritage)
-{
-    <section class="text-center py-4" style="background:linear-gradient(rgba(255,255,255,.75),rgba(255,255,255,.55)),url('@heritage.Image') center/cover">
-        <div class="container py-4">
-            <h2 class="script-title display-5">@heritage.Title</h2>
-            <p class="fs-4 mx-auto" style="max-width:820px">@heritage.Body</p>
-            <a href="packages" class="script-title fs-1 text-decoration-underline" style="color:var(--gv-green)">Plan your holiday here</a>
+    @if (cms["services"] is { IsHidden: false } services)
+    {
+        <section class="services" data-cms="@services.Path">
+            <p class="kicker">@services.Subtitle</p>
+            <h2 class="title-45">@services.Title</h2>
+            <div class="services-grid">
+                @foreach (var s in services.Items)
+                {
+                    <div class="service">
+                        @if (s.Image is not null) { <img src="@s.Image" alt="" loading="lazy" /> }
+                        <h3>@s.Title</h3>
+                        <p>@s.Body</p>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+
+    @if (rooms.Count > 0 && cms["rooms"] is { IsHidden: false } roomsHead)
+    {
+        <section class="room-tiles" data-cms="@roomsHead.Path">
+            <h2 class="script">@roomsHead.Title</h2>
+            <div class="tiles">
+                @foreach (var room in rooms.Take(4))
+                {
+                    <a class="room-tile" href="rooms/@room.Id">
+                        <img src="@room.CoverImage" alt="@room.Name" loading="lazy" />
+                        <span class="tile-name">@room.Name</span>
+                        <span class="tile-price">@Fmt.Npr(room.RatePerNight)<small>/night</small></span>
+                        <span class="tile-more">
+                            <span class="tile-facts">
+                                @if (room.Size is not null) { <span>Size:</span><span>@room.Size</span> }
+                                <span>Capacity:</span><span>@room.MaxGuests Person Max</span>
+                                @if (room.BedInfo is not null) { <span>Bed:</span><span>@room.BedInfo</span> }
+                                @if (room.Amenities.Count > 0) { <span>Services:</span><span>@string.Join(", ", room.Amenities.Take(4))</span> }
+                            </span>
+                            <u>More Details</u>
+                        </span>
+                    </a>
+                }
+            </div>
+        </section>
+    }
+
+    <section class="deal-area">
+        <div class="deal-picture" data-cms="@nature.Path">@if (!nature.IsHidden) { <img src="@nature.Image" alt="" loading="lazy" /> }</div>
+        <div class="deal-cols">
+            @if (cms["deal"] is { IsHidden: false } deal)
+            {
+                <div class="deal" data-cms="@deal.Path">
+                    <img src="@deal.Image" alt="" loading="lazy" />
+                    <h2>@deal.Title</h2>
+                    @foreach (var para in deal.Paragraphs) { <p>@para</p> }
+                    @if (deal.HasLink) { <a href="@deal.Href" class="deal-btn">@deal.LinkText</a> }
+                </div>
+            }
+            <div class="deal-side">
+                <p class="deal-script">@(nature.IsHidden ? "" : nature.Title)</p>
+                <h2>BOOK NOW</h2>
+                <BookingWidget Style="BookingWidget.WidgetStyle.Box" />
+            </div>
         </div>
     </section>
-}
 
-<section class="container py-5 text-center">
-    <div class="section-kicker">WHAT WE DO</div>
-    <h2 class="h3 mb-5">Discover Our Services</h2>
-    <div class="row g-5">
-        @foreach (var (key, icon) in services)
-        {
-            var b = Block(key, "SERVICES");
-            if (b is null) continue;
-            <div class="col-6 col-md-4">
-                <i class="bi @icon service-icon"></i>
-                <h3 class="h5 mt-2">@b.Title</h3>
-                <p class="small text-muted mb-0">@b.Body</p>
-            </div>
-        }
-    </div>
-</section>
-
-<section class="container pb-5">
-    <h2 class="script-title display-5 text-center mb-4">Glance at some of our Finest</h2>
-    <div class="row g-4">
-        @foreach (var room in rooms.Take(4))
-        {
-            <div class="col-sm-6 col-lg-3">
-                <a class="room-tile" href="rooms/@room.Id">
-                    <img src="@room.CoverImage" alt="@room.Name" loading="lazy" />
-                    <div class="hover-info">
-                        <h4 class="h5">@room.Name</h4>
-                        <div>@Fmt.Npr(room.RatePerNight)/night</div>
-                        @if (room.Size is not null) { <div>Size: @room.Size</div> }
-                        <div>Capacity: @room.MaxAdults adults, @room.MaxChildren children</div>
-                        @if (room.BedInfo is not null) { <div>Bed: @room.BedInfo</div> }
-                        <div>Services: @string.Join(", ", room.Amenities.Take(4))</div>
-                        <div class="mt-2 text-decoration-underline">More details</div>
-                    </div>
-                    <div class="caption"><h4 class="h5">@room.Name</h4><div>@Fmt.Npr(room.RatePerNight)<small>/night</small></div></div>
-                </a>
-            </div>
-        }
-    </div>
-</section>
-
-<section class="py-5" style="background:url('@(Block("deal")?.Image ?? "images/site/village.jpg")') center/cover">
-    <div class="container">
-        <div class="row g-4 align-items-center">
-            <div class="col-lg-5">
-                <div class="deal-box text-center">
-                    <h2 class="fw-bold text-success-emphasis">@(Block("deal")?.Title?.ToUpperInvariant())</h2>
-                    @foreach (var para in (Block("deal")?.Body ?? "").Split("\n\n"))
-                    {
-                        <p class="small">@para</p>
-                    }
-                    <a href="contact" class="btn btn-dark script-title fs-5 px-4">Have Questions? Let's Get Connected</a>
-                </div>
-            </div>
-            <div class="col-lg-7">
-                <div class="bg-white bg-opacity-75 p-4 rounded">
-                    <h2 class="h3 text-end fw-bold">BOOK NOW</h2>
-                    <BookingWidget />
-                </div>
-            </div>
-        </div>
-    </div>
-</section>
-
-@if (testimonials.Count > 0)
-{
-    var t = testimonials[testimonialIndex % testimonials.Count];
-    <section class="testimonial py-5 text-center">
-        <div class="container" style="max-width:820px">
-            <div class="section-kicker">TESTIMONIALS</div>
-            <h2 class="h4 mb-3">Our Delightful Customer's Words</h2>
-            <p class="fst-italic">@t.Quote</p>
-            <div><span class="stars">@(new string('★', t.Rating))@(new string('☆', 5 - t.Rating))</span> <span class="ms-2">@t.AuthorName</span></div>
+    @if (testimonials.Count > 0 && cms["reviews"] is { IsHidden: false } reviews)
+    {
+        var t = testimonials[testimonialIndex % testimonials.Count];
+        <section class="reviews" data-cms="@reviews.Path">
+            <p class="kicker">@reviews.Subtitle</p>
+            <h2>@reviews.Title</h2>
+            <blockquote>@t.Quote</blockquote>
+            <p class="review-by"><span class="stars" aria-label="@t.Rating out of 5 stars">@(new string('★', t.Rating))</span> <strong>@t.AuthorName</strong></p>
             @if (testimonials.Count > 1)
             {
-                <div class="mt-3 d-flex justify-content-center gap-2">
+                <div class="review-dots">
                     @for (var i = 0; i < testimonials.Count; i++)
                     {
                         var n = i;
-                        <button class="btn btn-sm rounded-circle p-0 @(n == testimonialIndex ? "btn-success" : "btn-outline-secondary")" style="width:12px;height:12px" aria-label="Show review @(n + 1)" @onclick="() => testimonialIndex = n"></button>
+                        <button type="button" class="@(n == testimonialIndex ? "on" : "")" aria-label="Show review @(n + 1)" @onclick="() => testimonialIndex = n"></button>
                     }
                 </div>
             }
-        </div>
-    </section>
+        </section>
+    }
+
+    @if (gallery.Count > 0 && cms["gallery"] is { IsHidden: false } galleryHead)
+    {
+        <section class="home-gallery" data-cms="@galleryHead.Path">
+            <h2>@galleryHead.Title</h2>
+            <p class="memories-script">@galleryHead.Subtitle</p>
+            <MasonryGallery Photos="@gallery.Take(MasonryGallery.PageSize).ToList()" />
+            @if (galleryHead.HasLink) { <a href="@galleryHead.Href" class="view-more">@galleryHead.LinkText</a> }
+        </section>
+    }
 }
 
-<section class="container py-5 text-center">
-    <h2 class="h3 fw-bold mb-0">OUR GALLERY</h2>
-    <p class="script-title display-6">Some Memories Shared</p>
-    <div class="gallery-grid text-start">
-        @foreach (var g in gallery.Take(12))
-        {
-            <img src="@g.Url" alt="@(g.Caption ?? "Gallery photo")" loading="lazy" />
-        }
-    </div>
-    <a href="gallery" class="btn btn-light border script-title fs-4 px-5 mt-3">View More</a>
-</section>
-
 @code {
-    private Dictionary<string, ContentBlock> home = new();
-    private Dictionary<string, ContentBlock> serviceBlocks = new();
+    private SitePage? cms;
     private IReadOnlyList<RoomCardDto> rooms = [];
     private List<Testimonial> testimonials = [];
     private List<GalleryImage> gallery = [];
     private int testimonialIndex;
 
-    private readonly (string Key, string Icon)[] services =
-    [
-        ("travel", "bi-geo-alt"), ("catering", "bi-egg-fried"), ("bedrooms", "bi-house-heart"),
-        ("laundry", "bi-basket"), ("transport", "bi-bus-front"), ("bar", "bi-cup-straw"),
-    ];
-
     protected override async Task OnInitializedAsync()
     {
-        home = await Run.Do((CmsService s) => s.GetPageAsync("HOME"));
-        serviceBlocks = await Run.Do((CmsService s) => s.GetPageAsync("SERVICES"));
         rooms = (await Run.Do((RoomService s) => s.ListOffersAsync()))
             .OrderByDescending(r => r.IsFeatured).ThenBy(r => r.RatePerNight).ToList();
         testimonials = await Run.Do((CmsService s) => s.ListTestimonialsAsync(true));
         gallery = await Run.Do((CmsService s) => s.ListGalleryAsync(true));
+        cms = await Run.Do((CmsService s) => s.GetPageAsync("HOME"));
     }
-
-    private ContentBlock? Block(string key, string page = "HOME") =>
-        (page == "HOME" ? home : serviceBlocks).GetValueOrDefault(key);
 }

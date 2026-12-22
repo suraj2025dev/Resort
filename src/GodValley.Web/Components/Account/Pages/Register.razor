@@ -4,62 +4,65 @@
 @using Microsoft.AspNetCore.Identity
 @using GodValley.Infrastructure.Identity
 @using GodValley.Application.Abstractions
+@using GodValley.Application.Features.Cms
+@using GodValley.Application.Features.Settings
+@using GodValley.Domain.Settings
 
 @inject UserManager<ApplicationUser> UserManager
 @inject SignInManager<ApplicationUser> SignInManager
 @inject ILogger<Register> Logger
 @inject IdentityRedirectManager RedirectManager
+@inject ServiceRunner Run
 
 <PageTitle>Create account | God Valley Resort</PageTitle>
 
-<section class="auth-hero text-center">
-    <h1 class="script-title display-3 mb-0">Welcome</h1>
-    <p class="fs-4 mb-0">to</p>
-    <h2 class="h3">God Valley Resort &amp; Restaurant</h2>
-    <p class="text-muted">Sign up to manage your bookings and get exclusive offers.</p>
-</section>
+@if (text is not null)
+{
+    <section class="auth-head" data-cms="@text.Path">
+        <h1>@text.Title</h1>
+        <p class="auth-to">to</p>
+        <h2>@(profile?.Name ?? "God Valley Resort & Restaurant")</h2>
+        <p>@text.Subtitle</p>
+    </section>
+}
 
 <section class="auth-band">
-    <div class="container" style="max-width:640px">
-        <StatusMessage Message="@Message" />
-        <EditForm Model="Input" method="post" OnValidSubmit="RegisterUser" FormName="register">
-            <DataAnnotationsValidator />
-            <div class="row g-3">
-                <div class="col-12">
-                    <label class="form-label" for="r-name">Full name <span class="text-danger">*</span></label>
-                    <InputText id="r-name" @bind-Value="Input.FullName" class="form-control form-control-lg" autocomplete="name" />
-                    <ValidationMessage For="() => Input.FullName" class="text-danger small" />
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label" for="r-email">Email <span class="text-danger">*</span></label>
-                    <InputText id="r-email" @bind-Value="Input.Email" class="form-control form-control-lg" autocomplete="email" />
-                    <ValidationMessage For="() => Input.Email" class="text-danger small" />
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label" for="r-phone">Contact no. <span class="text-danger">*</span></label>
-                    <InputText id="r-phone" @bind-Value="Input.Phone" class="form-control form-control-lg" autocomplete="tel" />
-                    <ValidationMessage For="() => Input.Phone" class="text-danger small" />
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label" for="r-pass">Password <span class="text-danger">*</span></label>
-                    <InputText id="r-pass" type="password" @bind-Value="Input.Password" class="form-control form-control-lg" autocomplete="new-password" />
-                    <ValidationMessage For="() => Input.Password" class="text-danger small" />
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label" for="r-confirm">Confirm password <span class="text-danger">*</span></label>
-                    <InputText id="r-confirm" type="password" @bind-Value="Input.ConfirmPassword" class="form-control form-control-lg" autocomplete="new-password" />
-                    <ValidationMessage For="() => Input.ConfirmPassword" class="text-danger small" />
-                </div>
-            </div>
-            <div class="text-center mt-4">
-                <button type="submit" class="btn btn-gv btn-lg px-5">SIGN UP</button>
-                <p class="mt-3">Already have an account? <a href="Account/Login">Sign in</a></p>
-            </div>
-        </EditForm>
-    </div>
+    <StatusMessage Message="@Message" />
+    <EditForm Model="Input" method="post" OnValidSubmit="RegisterUser" FormName="register">
+        <DataAnnotationsValidator />
+        <div class="auth-row">
+            <label for="r-name">Full Name</label>
+            <div><InputText id="r-name" type="text" @bind-Value="Input.FullName" autocomplete="name" />
+                <ValidationMessage For="() => Input.FullName" /></div>
+        </div>
+        <div class="auth-row">
+            <label for="r-email">Email</label>
+            <div><InputText id="r-email" type="email" @bind-Value="Input.Email" autocomplete="email" />
+                <ValidationMessage For="() => Input.Email" /></div>
+        </div>
+        <div class="auth-row">
+            <label for="r-phone">Contact No.</label>
+            <div><InputText id="r-phone" type="tel" @bind-Value="Input.Phone" autocomplete="tel" />
+                <ValidationMessage For="() => Input.Phone" /></div>
+        </div>
+        <div class="auth-row">
+            <label for="r-pass">Password</label>
+            <div><InputText id="r-pass" type="password" @bind-Value="Input.Password" autocomplete="new-password" />
+                <ValidationMessage For="() => Input.Password" /></div>
+        </div>
+        <div class="auth-row">
+            <label for="r-confirm">Confirm Password</label>
+            <div><InputText id="r-confirm" type="password" @bind-Value="Input.ConfirmPassword" autocomplete="new-password" />
+                <ValidationMessage For="() => Input.ConfirmPassword" /></div>
+        </div>
+        <div class="auth-extra"><span></span><div><a href="Account/Login">Already have an account? Sign in</a></div></div>
+        <button type="submit" class="green-btn auth-go">SIGN UP</button>
+    </EditForm>
 </section>
 
 @code {
+    private SiteSection? text;
+    private ResortProfile? profile;
     private IEnumerable<IdentityError>? identityErrors;
 
     [SupplyParameterFromForm] private InputModel Input { get; set; } = default!;
@@ -67,7 +70,12 @@
 
     private string? Message => identityErrors is null ? null : $"Error: {string.Join(" ", identityErrors.Select(e => e.Description))}";
 
-    protected override void OnInitialized() => Input ??= new();
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        text = (await Run.Do((CmsService s) => s.GetPageAsync("SHARED")))["register"];
+        profile = await Run.Do((SettingsService s) => s.GetProfileAsync());
+    }
 
     public async Task RegisterUser(EditContext editContext)
     {

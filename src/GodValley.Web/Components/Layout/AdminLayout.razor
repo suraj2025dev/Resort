@@ -90,7 +90,7 @@
                 <AuthorizeView>
                     <div class="admin-user" @onclick="() => userMenu = !userMenu">
                         <div class="text-end lh-sm">
-                            <div class="script-title fs-5">@(context.User.FindFirst("full_name")?.Value ?? context.User.Identity?.Name)</div>
+                            <div class="fw-bold fs-6">@(context.User.FindFirst("full_name")?.Value ?? context.User.Identity?.Name)</div>
                             <small class="text-muted-2">@RoleName</small>
                         </div>
                         <div class="avatar">@Fmt.Initials(context.User.FindFirst("full_name")?.Value ?? context.User.Identity?.Name)</div>

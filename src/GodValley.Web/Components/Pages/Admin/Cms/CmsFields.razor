@@ -1,0 +1,34 @@
+@using GodValley.Application.Features.Cms
+
+@if (Fields.Title is not null)
+{
+    <label class="form-label" for="@(Prefix)-title">@Fields.Title</label>
+    <textarea id="@(Prefix)-title" class="form-control mb-2" rows="2" maxlength="300" @bind="Form.Title"></textarea>
+}
+@if (Fields.Subtitle is not null)
+{
+    <label class="form-label" for="@(Prefix)-subtitle">@Fields.Subtitle</label>
+    <textarea id="@(Prefix)-subtitle" class="form-control mb-2" rows="2" maxlength="300" @bind="Form.Subtitle"></textarea>
+}
+@if (Fields.Body is not null)
+{
+    <label class="form-label" for="@(Prefix)-body">@Fields.Body</label>
+    <textarea id="@(Prefix)-body" class="form-control mb-2" rows="7" @bind="Form.Body"></textarea>
+}
+@if (Fields.Link)
+{
+    <label class="form-label" for="@(Prefix)-link">Button text (leave empty for no button)</label>
+    <input id="@(Prefix)-link" class="form-control mb-2" maxlength="100" @bind="Form.LinkText" />
+    <label class="form-label" for="@(Prefix)-url">Button opens</label>
+    <input id="@(Prefix)-url" class="form-control mb-2" maxlength="300" placeholder="booking" list="@(Prefix)-pages" @bind="Form.LinkUrl" />
+    <datalist id="@(Prefix)-pages">
+        <option value="booking"></option><option value="rooms"></option><option value="packages"></option><option value="restaurant"></option>
+        <option value="restaurant/menu"></option><option value="restaurant/reserve"></option><option value="gallery"></option><option value="about"></option><option value="contact"></option>
+    </datalist>
+}
+
+@code {
+    [Parameter, EditorRequired] public SiteFields Fields { get; set; } = default!;
+    [Parameter, EditorRequired] public CmsForm Form { get; set; } = default!;
+    [Parameter, EditorRequired] public string Prefix { get; set; } = "";
+}

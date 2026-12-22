@@ -1,66 +1,73 @@
 @page "/restaurant/reserve"
 @using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Cms
 @using GodValley.Application.Features.Restaurant
 @inject AuthenticationStateProvider Auth
 
 <PageTitle>Restaurant Reservation | God Valley Resort</PageTitle>
 
-<section class="page-banner" style="background-image:url('images/site/banquet.jpg');height:260px">
-    <div class="container inner"><h1>Restaurant RESERVATION</h1></div>
-</section>
+@if (cms is not null) { <PageHead Section="@cms["table"]" /> }
 
-<section class="container py-5" style="max-width:900px">
-    <div class="booking-widget mb-4">
-        <div class="row g-3 align-items-end">
-            <div class="col-md"><label for="t-date">Date</label><input id="t-date" type="date" class="form-control" @bind="date" @bind:after="Reset" min="@Clock.Today.ToString("yyyy-MM-dd")" /></div>
-            <div class="col-md"><label for="t-time">Time</label>
-                <select id="t-time" class="form-select" @bind="time" @bind:after="Reset">
-                    @foreach (var slot in slots) { <option value="@slot">@Fmt.Time(slot)</option> }
-                </select>
-            </div>
-            <div class="col-auto"><label class="d-block">Guests</label><Stepper Value="guests" ValueChanged="v => { guests = v; Reset(); }" Min="1" Max="20" /></div>
-            <div class="col-md-auto"><button class="btn btn-dark w-100" @onclick="Check" disabled="@Busy">Check Availability</button></div>
-        </div>
+<div class="green-bar table-bar">
+    <div><label for="t-date">Date</label><input id="t-date" type="date" @bind="date" @bind:after="Reset" min="@Clock.Today.ToString("yyyy-MM-dd")" /></div>
+    <div><label for="t-time">Time</label>
+        <select id="t-time" @bind="time" @bind:after="Reset">
+            @foreach (var slot in slots) { <option value="@slot">@Fmt.Time(slot)</option> }
+        </select>
+    </div>
+    <div><span class="bar-label">Guests</span><Stepper Value="guests" ValueChanged="v => { guests = v; Reset(); }" Min="1" Max="20" /></div>
+    <button type="button" @onclick="Check" disabled="@Busy">CHECK AVAILABILITY</button>
+</div>
+<hr class="head-line" />
+
+<section class="form-panel">
+    <div class="table-message" role="status">
+        @if (available == true)
+        {
+            <p>Here you go, We have the perfect table available for you.<br />Please Proceed by entering your other details and let us Serve you.<br />Thank you</p>
+        }
+        else if (available == false)
+        {
+            <p class="sorry">@ErrorMessage</p>
+        }
+        else
+        {
+            <p>Choose the date, time and number of guests, then check which tables are free.</p>
+        }
     </div>
 
     @if (available == true)
     {
-        <div class="alert alert-success text-center">Here you go! We have tables available for you. Choose your table, then enter your details. Thank you.</div>
-        <h2 class="h6 fw-bold">Choose your table</h2>
-        <div class="row g-3 mb-4">
+        <h2 class="table-title">Choose your table</h2>
+        <div class="table-choices">
             @foreach (var t in freeTables)
             {
                 var table = t;
-                <div class="col-6 col-md-3">
-                    <button type="button" class="table-tile w-100 state-Open @(tableId == table.Id ? "selected" : "")" @onclick="() => tableId = table.Id" aria-pressed="@(tableId == table.Id)">
-                        <div>Table @table.Title</div><div class="small fw-normal">Seats @table.Capacity</div>
-                        <div class="small">@(tableId == table.Id ? "SELECTED" : "OPEN")</div>
-                    </button>
-                </div>
+                <button type="button" class="@(tableId == table.Id ? "on" : "")" @onclick="() => tableId = table.Id" aria-pressed="@(tableId == table.Id ? "true" : "false")">
+                    <b>Table @table.Title</b><span>Seats @table.Capacity</span>
+                </button>
             }
         </div>
-    }
-    else if (available == false)
-    {
-        <div class="alert alert-danger text-center">@ErrorMessage</div>
-    }
-
-    @if (available == true)
-    {
-        <EditForm Model="guest" OnValidSubmit="Confirm" FormName="table-reservation">
+        <EditForm Model="guest" OnValidSubmit="Confirm" FormName="table-reservation" class="big-form">
             <DataAnnotationsValidator />
-            <div class="row g-3">
-                <div class="col-12"><label class="form-label" for="t-name">Full Name <span class="text-danger">*</span></label><InputText id="t-name" class="form-control" @bind-Value="guest.FullName" /><ValidationMessage For="() => guest.FullName" /></div>
-                <div class="col-md-6"><label class="form-label" for="t-email">Email Address <span class="text-danger">*</span></label><InputText id="t-email" class="form-control" @bind-Value="guest.Email" /><ValidationMessage For="() => guest.Email" /></div>
-                <div class="col-md-6"><label class="form-label" for="t-phone">Contact No. <span class="text-danger">*</span></label><InputText id="t-phone" class="form-control" @bind-Value="guest.Phone" /><ValidationMessage For="() => guest.Phone" /></div>
-                <div class="col-md-4"><label class="form-label" for="t-country">Country</label><InputText id="t-country" class="form-control" @bind-Value="guest.Country" /></div>
-                <div class="col-md-4"><label class="form-label" for="t-city">City</label><InputText id="t-city" class="form-control" @bind-Value="guest.City" /></div>
-                <div class="col-md-4"><label class="form-label" for="t-zip">Zip Code</label><InputText id="t-zip" class="form-control" @bind-Value="guest.ZipCode" /></div>
-                <div class="col-12"><label class="form-label" for="t-req">Special Requests</label><InputTextArea id="t-req" class="form-control" rows="3" @bind-Value="specialRequest" /></div>
+            <div class="big-fields">
+                <div class="half"><label for="t-first">First Name <em>*</em></label><input id="t-first" value="@firstName" @onchange="e => SetName(e.Value?.ToString(), lastName)" autocomplete="given-name" /><ValidationMessage For="() => guest.FullName" /></div>
+                <div class="half"><label for="t-last">Last Name</label><input id="t-last" value="@lastName" @onchange="e => SetName(firstName, e.Value?.ToString())" autocomplete="family-name" /></div>
+                <div class="half"><label for="t-email">Email Address <em>*</em></label><InputText id="t-email" @bind-Value="guest.Email" autocomplete="email" /><ValidationMessage For="() => guest.Email" /></div>
+                <div class="half"><label for="t-phone">Contact No. <em>*</em></label><InputText id="t-phone" @bind-Value="guest.Phone" autocomplete="tel" /><ValidationMessage For="() => guest.Phone" /></div>
+                <div class="third"><label for="t-country">Country</label><InputText id="t-country" @bind-Value="guest.Country" list="countries" /></div>
+                <div class="third"><label for="t-city">City</label><InputText id="t-city" @bind-Value="guest.City" /></div>
+                <div class="third"><label for="t-zip">Zip Code</label><InputText id="t-zip" @bind-Value="guest.ZipCode" /></div>
+                <div class="third"><label>Date</label><span class="fixed"><img src="images/design/calendar.png" alt="" />@Fmt.Date(date)</span></div>
+                <div class="third"><label>Time</label><span class="fixed"><img src="images/design/time.png" alt="" />@Fmt.Time(time)</span></div>
+                <div class="third"><label>No. of Guests</label><span class="fixed"><img src="images/design/guests.png" alt="" />@guests</span></div>
+                <div class="full"><label for="t-req">Special Requests</label><InputTextArea id="t-req" @bind-Value="specialRequest" /></div>
             </div>
-            <div class="text-center mt-3"><button class="btn btn-gv btn-lg px-5" disabled="@Busy">Confirm</button></div>
+            <CountryList Id="countries" />
+            <button class="big-send" disabled="@Busy">CONFIRM</button>
         </EditForm>
     }
+    <Ornament />
 </section>
 
 <SuccessDialog @bind-Show="showDone" OnOk="@(() => Nav.NavigateTo("restaurant"))">
@@ -69,6 +76,9 @@
 </SuccessDialog>
 
 @code {
+    private SitePage? cms;
+    private string? firstName;
+    private string? lastName;
     private DateOnly date;
     private TimeOnly time = new(19, 0);
     private int guests = 2;
@@ -85,6 +95,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        cms = await Run.Do((CmsService s) => s.GetPageAsync("BOOKING"));
         date = Clock.Today;
         var nowSlot = slots.FirstOrDefault(s => s > TimeOnly.FromDateTime(Clock.LocalNow).AddMinutes(30));
         if (nowSlot == default) date = date.AddDays(1); else time = nowSlot;
@@ -92,6 +103,14 @@
         userId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
         if (userId is not null && await Run.Do((IIdentityService s) => s.GetProfileAsync(userId)) is { } p)
             guest = new GuestInput { FullName = p.FullName, Email = p.Email, Phone = p.Phone ?? "", Country = p.Country ?? "Nepal", City = p.City, ZipCode = p.ZipCode };
+        var names = guest.FullName.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        (firstName, lastName) = (names.ElementAtOrDefault(0), names.ElementAtOrDefault(1));
+    }
+
+    private void SetName(string? first, string? last)
+    {
+        (firstName, lastName) = (first?.Trim(), last?.Trim());
+        guest.FullName = $"{firstName} {lastName}".Trim();
     }
 
     private void Reset() => available = null;

@@ -1,72 +1,109 @@
 @page "/restaurant"
 @using GodValley.Application.Features.Cms
 @using GodValley.Application.Features.Restaurant
-@using GodValley.Domain.Cms
-@using GodValley.Domain.Restaurant
+@using GodValley.Application.Features.Settings
+@using GodValley.Domain.Settings
 
 <PageTitle>Restaurant | God Valley Resort</PageTitle>
 
-<section class="page-banner" style="background-image:url('@(intro?.Image ?? "images/site/dining-hall.jpg")')">
-    <div class="container inner">
-        <div>
-            <h1>@(intro?.Title ?? "The Great Dining")</h1>
-            <p class="script-title fs-3 mb-0">@intro?.Subtitle</p>
-        </div>
-        <a href="restaurant/reserve" class="btn btn-gv-outline bg-white">RESERVE A TABLE</a>
-    </div>
-</section>
-
-<section class="container py-5 text-center" style="max-width:860px">
-    <p>@intro?.Body</p>
-    <div class="d-flex justify-content-center gap-3">
-        <a href="restaurant/menu" class="btn btn-gv">SEE THE MENU</a>
-        <a href="restaurant/reserve" class="btn btn-outline-dark">RESERVE A TABLE</a>
-    </div>
-</section>
-
-@if (specials.Count > 0)
+@if (cms is not null)
 {
-    <section class="bg-sand py-5">
-        <div class="container">
-            <span class="ornament"></span>
-            <h2 class="text-center script-title display-6 mb-4">Chef's Special</h2>
-            <div class="row g-4">
+    var intro = cms["intro"];
+    <PageHead Section="@intro" Script="@intro.Subtitle" />
+    <Ornament Kind="arrow" />
+
+    @if (cms["story"] is { IsHidden: false } story)
+    {
+        <section class="rest-story" data-cms="@story.Path">
+            <h2>@story.Title</h2>
+            @foreach (var p in story.Paragraphs) { <p>@p</p> }
+        </section>
+    }
+    @if (cms["chef"] is { IsHidden: false } chef)
+    {
+        <section class="rest-chef" data-cms="@chef.Path">
+            <img src="@chef.Image" alt="" loading="lazy" />
+            <strong>@chef.Title</strong><span>@chef.Subtitle</span>
+        </section>
+    }
+    @if (cms["dining"] is { IsHidden: false } dining)
+    {
+        <section class="rest-dining" data-cms="@dining.Path">
+            <div>
+                <p class="kicker-line">@dining.Subtitle</p>
+                <h2>@dining.Title</h2>
+                @foreach (var p in dining.Paragraphs) { <p class="rest-text">@p</p> }
+                @if (profile is not null)
+                {
+                    <h3>OPENING HOURS</h3>
+                    <p>From @Fmt.Time(profile.RestaurantOpens).ToLowerInvariant() to @Fmt.Time(profile.RestaurantCloses).ToLowerInvariant()</p>
+                    <p>Prior reservation is required</p>
+                }
+                <div class="rest-actions">
+                    @if (dining.HasLink) { <a href="@dining.Href" class="book-wide">@dining.LinkText</a> }
+                    @if (!string.IsNullOrWhiteSpace(profile?.Phones)) { <span>Or call @profile.Phones.Split(',')[0].Trim()</span> }
+                </div>
+            </div>
+            <img src="@dining.Image" alt="" loading="lazy" />
+        </section>
+    }
+
+    @if (specials.Count > 0 && cms["specialities"] is { IsHidden: false } sp)
+    {
+        <section class="rest-specials" data-cms="@sp.Path">
+            <p class="kicker-line">@sp.Subtitle</p>
+            <h2>@sp.Title</h2>
+            <div class="special-cards">
                 @foreach (var d in specials)
                 {
-                    <div class="col-sm-6 col-lg-3">
-                        <div class="card room-card">
-                            <img src="@(d.Image ?? "images/food/platter.jpg")" class="card-img-top" style="height:180px" alt="@d.Title" loading="lazy" />
-                            <div class="card-body">
-                                <h3 class="h6 fw-bold mb-1">@d.Title</h3>
-                                <p class="small text-muted mb-1">@d.Description</p>
-                                <div class="fw-bold">@Fmt.Npr(d.Rate)</div>
+                    <article>
+                        <img src="@(d.Image ?? "images/food/platter.jpg")" alt="@d.Title" loading="lazy" />
+                        <h3>@d.Title</h3>
+                        <p>@d.Description</p>
+                    </article>
+                }
+            </div>
+        </section>
+    }
+
+    @if (highlights.Count > 0 && cms["highlights"] is { IsHidden: false } hi)
+    {
+        <Ornament />
+        <section class="rest-highlights" data-cms="@hi.Path">
+            <p class="kicker-line both">@hi.Subtitle</p>
+            <h2>@hi.Title</h2>
+            <div class="highlight-cols">
+                @foreach (var group in highlights)
+                {
+                    <div>
+                        <h3>@group.Key</h3>
+                        @foreach (var d in group.Take(4))
+                        {
+                            <div class="highlight">
+                                <img src="@(d.Image ?? "images/food/platter.jpg")" alt="" loading="lazy" />
+                                <div><strong>@d.Title</strong><span>@d.Description</span></div>
                             </div>
-                        </div>
+                        }
                     </div>
                 }
             </div>
-        </div>
-    </section>
+            @if (hi.HasLink) { <a href="@hi.Href" class="menu-wide">@hi.LinkText</a> }
+        </section>
+    }
 }
 
-<section class="container py-5">
-    <div class="row g-4 align-items-center">
-        <div class="col-md-6"><img src="images/site/chef.jpg" alt="Our chef" class="w-100 shadow" style="max-height:420px;object-fit:cover" loading="lazy" /></div>
-        <div class="col-md-6">
-            <h2 class="h3 fw-bold">Dine in, or in your room</h2>
-            <p>Our kitchen is open every day. Guests staying with us can order room service at any time from the front desk. Walk-in guests are welcome, and reservations make sure your table is ready.</p>
-            <a href="restaurant/reserve" class="btn btn-gv">BOOK A TABLE</a>
-        </div>
-    </div>
-</section>
-
 @code {
-    private ContentBlock? intro;
+    private SitePage? cms;
+    private ResortProfile? profile;
     private List<DishDto> specials = [];
+    private List<IGrouping<string, DishDto>> highlights = [];
 
     protected override async Task OnInitializedAsync()
     {
-        intro = (await Run.Do((CmsService s) => s.GetPageAsync("RESTAURANT"))).GetValueOrDefault("intro");
-        specials = (await Run.Do((MenuService s) => s.ListDishesAsync(availableOnly: true))).Where(d => d.IsChefSpecial).Take(4).ToList();
+        var dishes = await Run.Do((MenuService s) => s.ListDishesAsync(availableOnly: true));
+        specials = dishes.OrderByDescending(d => d.IsChefSpecial).ThenByDescending(d => d.Image is not null).Take(4).ToList();
+        highlights = dishes.GroupBy(d => d.Category).Take(3).ToList();
+        profile = await Run.Do((SettingsService s) => s.GetProfileAsync());
+        cms = await Run.Do((CmsService s) => s.GetPageAsync("RESTAURANT"));
     }
 }
