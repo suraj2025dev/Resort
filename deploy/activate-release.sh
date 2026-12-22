@@ -53,7 +53,8 @@ for _ in $(seq 1 40); do
 done
 
 echo "!! The site did not come up. Recent log:" >&2
-docker compose logs --tail 60 resort </dev/null >&2 || true
+# `logs --tail` can hang on this server; read the log with a time limit and cut it here instead.
+(timeout 20 docker compose logs --no-color resort </dev/null 2>&1 | tail -n 60) >&2 || true
 if [[ -n "$PREVIOUS" && -d "$PREVIOUS" && "$PREVIOUS" != "$NEW" ]]; then
   echo "Rolling back to $PREVIOUS" >&2
   ln -sfn "$PREVIOUS" current.tmp && mv -Tf current.tmp current
