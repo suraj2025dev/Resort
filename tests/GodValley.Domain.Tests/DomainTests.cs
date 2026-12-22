@@ -3,6 +3,7 @@ using GodValley.Domain.Bookings;
 using GodValley.Domain.Common;
 using GodValley.Domain.Restaurant;
 using GodValley.Domain.Rooms;
+using GodValley.Domain.Staff;
 
 namespace GodValley.Domain.Tests;
 
@@ -254,6 +255,48 @@ public class RoomTests
         Assert.Equal(to.Id, Assert.Single(to.Units).RoomId);
         Assert.Equal(3_000m, unit.RatePerNight);
     }
+}
+
+public class BranchTests
+{
+    private static readonly Guid Dharan = Guid.NewGuid(), Pokhara = Guid.NewGuid();
+    private static RoomDetails At(Guid? branch) => new(3_000m, 2, 1) { BranchId = branch };
+
+    [Fact]
+    public void Two_branches_can_use_the_same_room_number_but_one_branch_cannot()
+    {
+        var type = new Room("STD", "Standard Room");
+        type.AddUnit("101", null, null, At(Dharan));
+        type.AddUnit("101", null, null, At(Pokhara));
+        Assert.Throws<DomainException>(() => type.AddUnit("101", null, null, At(Pokhara)));
+    }
+
+    [Fact]
+    public void Only_rooms_without_a_branch_are_placed()
+    {
+        var type = new Room("STD", "Standard Room");
+        var (old, other) = (type.AddUnit("101", null, null, At(null)), type.AddUnit("102", null, null, At(Pokhara)));
+        type.PlaceUnassignedUnits(Dharan);
+        Assert.Equal((Dharan, Pokhara), (old.BranchId, other.BranchId));
+    }
+
+    [Fact]
+    public void Inactive_or_hidden_branch_is_not_public()
+    {
+        var b = new Branch("Dharan", null);
+        Assert.True(b.IsPublic);
+        b.SetWebsite(false, 0);
+        Assert.False(b.IsPublic);
+        b.SetWebsite(true, 0);
+        b.Update("Dharan", null, false);
+        Assert.False(b.IsPublic);
+    }
+
+    [Theory]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("http://maps.example.com")]
+    public void Map_link_must_be_https(string url) =>
+        Assert.Throws<DomainException>(() => new Branch("Dharan", null).UpdateContact(null, null, null, url));
 }
 
 public class FoodOrderTests

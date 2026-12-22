@@ -1,0 +1,27 @@
+@using GodValley.Application.Features.Branches
+
+@* The first step of booking a room or table when the resort has several locations. *@
+<div class="location-picker" role="group" aria-label="Choose a location">
+    <h2 class="h4 fw-bold text-center">@Title</h2>
+    <p class="text-center text-muted">@Text</p>
+    <div class="row g-3 justify-content-center">
+        @foreach (var l in Locations)
+        {
+            var location = l;
+            <div class="col-md-6 col-lg-4">
+                <button type="button" class="location-card" @onclick="() => OnChoose.InvokeAsync(location.Id)">
+                    <i class="bi bi-geo-alt-fill" aria-hidden="true"></i>
+                    <span class="name">@location.Name</span>
+                    @if (location.Address is not null) { <span class="small">@location.Address</span> }
+                </button>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<LocationDto> Locations { get; set; } = [];
+    [Parameter] public string Title { get; set; } = "Choose your location";
+    [Parameter] public string Text { get; set; } = "";
+    [Parameter] public EventCallback<Guid> OnChoose { get; set; }
+}

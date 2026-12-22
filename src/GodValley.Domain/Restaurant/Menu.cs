@@ -63,6 +63,8 @@ public class DiningTable : AggregateRoot
     public string ShortCode { get; private set; } = "";
     public int Capacity { get; private set; }
     public bool IsActive { get; private set; } = true;
+    /// <summary>The branch the table is in. Empty only while the resort has no branches.</summary>
+    public Guid? BranchId { get; private set; }
 
     private DiningTable() { }
 
@@ -75,6 +77,8 @@ public class DiningTable : AggregateRoot
         Capacity = Guard.Positive(capacity, "Capacity");
         IsActive = isActive;
     }
+
+    public void SetBranch(Guid? branchId) => BranchId = branchId;
 }
 
 public enum TableState { Open = 0, Occupied = 1, Reserved = 2 }

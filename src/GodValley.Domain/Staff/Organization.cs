@@ -2,11 +2,25 @@ using GodValley.Domain.Common;
 
 namespace GodValley.Domain.Staff;
 
+/// <summary>
+/// A resort location. Staff, rooms and restaurant tables belong to a branch, and its contact details are shown on the
+/// website when there is more than one.
+/// </summary>
 public class Branch : AggregateRoot
 {
     public string Title { get; private set; } = "";
     public string? Address { get; private set; }
     public bool IsActive { get; private set; } = true;
+    /// <summary>One or more phone numbers, separated by commas.</summary>
+    public string? Phones { get; private set; }
+    public string? InfoEmail { get; private set; }
+    public string? ReservationEmail { get; private set; }
+    public string? MapEmbedUrl { get; private set; }
+    /// <summary>Off for places guests don't visit, such as a head office.</summary>
+    public bool ShowOnWebsite { get; private set; } = true;
+    public int DisplayOrder { get; private set; }
+    /// <summary>Guests can see it on the website and choose it when booking.</summary>
+    public bool IsPublic => IsActive && ShowOnWebsite;
 
     private Branch() { }
     public Branch(string title, string? address, bool isActive = true) => Update(title, address, isActive);
@@ -16,6 +30,23 @@ public class Branch : AggregateRoot
         Title = Guard.NotEmpty(title, "Branch title", 100);
         Address = Guard.Optional(address, "Address", 300);
         IsActive = isActive;
+    }
+
+    public void UpdateContact(string? phones, string? infoEmail, string? reservationEmail, string? mapEmbedUrl)
+    {
+        Phones = Guard.Optional(phones, "Phone numbers", 300);
+        InfoEmail = Guard.Optional(infoEmail, "Info email", 200);
+        ReservationEmail = Guard.Optional(reservationEmail, "Reservation email", 200);
+        var map = Guard.Optional(mapEmbedUrl, "Map link", 1000);
+        if (map is not null && !(Uri.TryCreate(map, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps))
+            throw new DomainException("The map link must start with https://. In Google Maps choose Share > Embed a map and paste the link from there.");
+        MapEmbedUrl = map;
+    }
+
+    public void SetWebsite(bool showOnWebsite, int displayOrder)
+    {
+        ShowOnWebsite = showOnWebsite;
+        DisplayOrder = displayOrder;
     }
 }
 

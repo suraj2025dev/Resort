@@ -3,6 +3,7 @@
 @using GodValley.Application.Features.Bookings
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Restaurant
+@using GodValley.Domain.Staff
 
 <PageTitle>New Restaurant Reservation | God Valley Admin</PageTitle>
 
@@ -11,6 +12,12 @@
 
 <div class="panel mb-3">
     <div class="row g-3 align-items-end">
+        @if (branches.Count > 1)
+        {
+            <div class="col-12"><label class="form-label" for="tr-br">Branch</label><select id="tr-br" class="form-select" value="@branchId" @onchange="BranchChanged">
+                            @foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }
+                        </select></div>
+        }
         <div class="col-md-3"><label class="form-label" for="tr-date">Date</label><input id="tr-date" type="date" class="form-control" @bind="date" @bind:after="FindTables" /></div>
         <div class="col-md-3"><label class="form-label" for="tr-time">Time</label><input id="tr-time" type="time" class="form-control" @bind="time" @bind:after="FindTables" /></div>
         <div class="col-md-3"><label class="form-label d-block">No. of Guests</label><Stepper Value="guests" ValueChanged="async v => { guests = v; await FindTables(); }" Min="1" Max="50" /></div>
@@ -60,6 +67,8 @@
     private DateOnly date;
     private TimeOnly time;
     private int guests = 2;
+    private IReadOnlyList<Branch> branches = [];
+    private Guid? branchId;
     private IReadOnlyList<DiningTable>? free;
     private Guid? tableId;
     private GuestInput guest = new() { Email = "" };
@@ -70,23 +79,30 @@
 
     protected override async Task OnInitializedAsync()
     {
+        (branches, branchId) = await LoadBranchesAsync();
         var now = Clock.LocalNow.AddMinutes(30);
         date = DateOnly.FromDateTime(now);
         time = new TimeOnly(now.Hour, now.Minute >= 30 ? 30 : 0).AddMinutes(30);
         await FindTables();
     }
 
+    private Task BranchChanged(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var id)) branchId = id;
+        return FindTables();
+    }
+
     private async Task FindTables()
     {
         tableId = null;
         free = null;
-        await Attempt(async () => free = await Run.Do((TableReservationService s) => s.FindFreeTablesAsync(date, time, guests)));
+        await Attempt(async () => free = await Run.Do((TableReservationService s) => s.FindFreeTablesAsync(date, time, guests, branchId)));
         tableId = free?.FirstOrDefault()?.Id;
     }
 
     private async Task Save()
     {
-        var cmd = new TableReservationCommand { Guest = guest, Date = date, Time = time, Guests = guests, TableId = tableId, SpecialRequest = specialRequest, ByStaff = true };
+        var cmd = new TableReservationCommand { Guest = guest, Date = date, Time = time, Guests = guests, TableId = tableId, BranchId = branchId, SpecialRequest = specialRequest, ByStaff = true };
         if (await Attempt(async () => (_, createdCode, tableName) = await Run.Do((TableReservationService s) => s.CreateAsync(cmd))))
             done = true;
     }

@@ -50,6 +50,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
             var table = await db.DiningTables.FirstOrDefaultAsync(t => t.Id == tableId, ct) ?? throw new NotFoundException("Table");
             if (!table.IsActive) throw new DomainException($"{table.Title} is not in use.");
             order = FoodOrder.ForTable(await codes.NextAsync("GVO", 6, ct), table, customerName, phone, note, user.ToActor());
+            order.SetBranch(await db.Branches.Where(b => b.Id == table.BranchId).Select(b => b.Title).FirstOrDefaultAsync(ct));
             db.FoodOrders.Add(order);
         }
         else
@@ -76,6 +77,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
         if (!assigned.Contains(roomNumber)) throw new DomainException($"Room {roomNumber} is not part of booking {booking.Code}.");
         var order = FoodOrder.ForRoom(await codes.NextAsync("GVO", 6, ct), booking.Id, booking.Code, roomNumber, booking.Guest.FullName,
             booking.Guest.Phone, note, user.ToActor());
+        order.SetBranch(booking.BranchName);
         db.FoodOrders.Add(order);
         await AddItemsAsync(order, items, ct);
         await db.SaveChangesAsync(ct);
@@ -176,7 +178,9 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
             NotificationKind.Ticket, title, message, "admin/restaurant/tickets", skipRolesWith: Permissions.OrdersOverride, ct: ct);
     }
 
-    private static string Where(FoodOrder o) => o.Type == FoodOrderType.DineIn ? $"Table {o.TableTitle}" : $"Room {o.RoomNumber}";
+    private static string Where(FoodOrder o) => (o.Type == FoodOrderType.DineIn ? $"Table {o.TableTitle}" : $"Room {o.RoomNumber}") + At(o);
+
+    private static string At(FoodOrder o) => o.BranchName is null ? "" : $" · {o.BranchName}";
 
     /// <summary>An earlier ticket of this order, for reprinting.</summary>
     public async Task<OrderTicketDto> GetTicketAsync(Guid orderId, string code, CancellationToken ct = default)
@@ -261,7 +265,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
     }
 
     public static FoodOrderRowDto ToRow(FoodOrder o) => new(o.Id, o.Code, o.Type, o.CreatedAtUtc, o.CustomerName,
-        o.Type == FoodOrderType.DineIn ? o.TableTitle : $"Room {o.RoomNumber}", o.Note, o.Status, o.Total,
+        (o.Type == FoodOrderType.DineIn ? o.TableTitle : $"Room {o.RoomNumber}") + At(o), o.Note, o.Status, o.Total,
         o.Items.OrderBy(i => i.Title).Select(i => new FoodOrderItemDto(i.Id, i.Title, i.Quantity, i.Rate, i.LineTotal, i.Status, i.Remarks,
             i.Station, i.TicketCode, i.TicketedAtUtc, i.AddedByName, i.ServedByName, i.ServedAtUtc)).ToList(),
         o.BookingCode, o.BookingId, o.PlacedByName);

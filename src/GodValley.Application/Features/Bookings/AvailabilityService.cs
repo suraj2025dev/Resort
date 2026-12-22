@@ -12,13 +12,18 @@ public class AvailabilityService(IAppDbContext db)
 {
     private static readonly BookingStatus[] Holding = [BookingStatus.Pending, BookingStatus.Confirmed, BookingStatus.CheckedIn];
 
+    /// <summary>
+    /// Rooms free for the dates. The website passes <paramref name="online"/> and gets only the chosen branch's rooms; staff get
+    /// every room when no branch is given.
+    /// </summary>
     public async Task<IReadOnlyList<RoomAvailabilityDto>> SearchAsync(DateOnly checkIn, DateOnly checkOut, int adults = 1, int children = 0,
-        CancellationToken ct = default)
+        Guid? branchId = null, bool online = false, CancellationToken ct = default)
     {
         StayPeriod.Create(checkIn, checkOut);
         var busy = await BusyUnitIdsAsync(checkIn, checkOut, null, ct);
         var types = await db.Rooms.AsNoTracking().Include(r => r.Units).ToListAsync(ct);
-        return RoomOffer.From(types).Select(o => new RoomAvailabilityDto(o.ToCard(), Free(o.Units, busy).Count())).ToList();
+        return RoomOffer.From(types).Where(o => o.BranchId == branchId || (branchId is null && !online))
+            .Select(o => new RoomAvailabilityDto(o.ToCard(), Free(o.Units, busy).Count())).ToList();
     }
 
     internal async Task<HashSet<Guid>> BusyUnitIdsAsync(DateOnly checkIn, DateOnly checkOut, Guid? ignoreBookingId, CancellationToken ct)

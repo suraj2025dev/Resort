@@ -34,7 +34,7 @@
                 {
                     <div class="col-md-5">
                         <label class="form-label">Order for</label>
-                        <button class="btn btn-ghost w-100 text-start" @onclick="() => showTables = true">@(table?.Title ?? "Select table") <i class="bi bi-chevron-down float-end"></i></button>
+                        <button class="btn btn-ghost w-100 text-start" @onclick="() => showTables = true">@(table is null ? "Select table" : table.BranchName is null ? table.Title : $"{table.Title}, {table.BranchName}") <i class="bi bi-chevron-down float-end"></i></button>
                     </div>
                     <div class="col-md-4"><label class="form-label" for="ro-cust">Customer (optional)</label><input id="ro-cust" class="form-control" @bind="customer" placeholder="Customer name" /></div>
                 }
@@ -103,6 +103,7 @@
             <div class="col-6 col-md-4">
                 <button type="button" class="table-tile w-100 state-@tile.State @(table?.Id == tile.Id ? "selected" : "")" @onclick="() => PickTable(tile)">
                     <div>Table @tile.Title</div><div class="small fw-normal">Capacity: @tile.Capacity</div>
+                    @if (tile.BranchName is not null) { <div class="small fw-normal">@tile.BranchName</div> }
                     <div class="small">@(tile.State switch { TableState.Occupied => "BOOKED", TableState.Reserved => "RESERVED", _ => "OPEN" })</div>
                     @if (tile.Detail is not null) { <div class="small fw-normal text-truncate">@tile.Detail</div> }
                 </button>

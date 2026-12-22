@@ -1,6 +1,7 @@
 using System.Net;
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
+using GodValley.Application.Features.Branches;
 using GodValley.Application.Features.Notifications;
 using GodValley.Application.Features.Rooms;
 using GodValley.Application.Features.Settings;
@@ -17,6 +18,7 @@ public class BookingService(
     IAppDbContext db,
     AvailabilityService availability,
     SettingsService settings,
+    BranchService branches,
     ICodeGenerator codes,
     IClock clock,
     IEmailService email,
@@ -113,6 +115,8 @@ public class BookingService(
             catch (DomainException ex) { problems.Add(ex.Message); }
         }
 
+        await SetBranchAsync(booking, cmd, offers, problems, ct);
+
         if (cmd.PackageId is { } packageId)
         {
             var package = await db.Packages.AsNoTracking().FirstOrDefaultAsync(p => p.Id == packageId, ct);
@@ -134,6 +138,34 @@ public class BookingService(
         return booking;
     }
 
+    /// <summary>A booking is for one location: the one its rooms are in, which must be the one the guest chose.</summary>
+    private async Task SetBranchAsync(Booking booking, PlaceBookingCommand cmd, IReadOnlyList<RoomOffer> offers, List<string> problems, CancellationToken ct)
+    {
+        var unitIds = booking.RoomUnitIds;
+        var branchIds = offers.Where(o => o.Units.Any(u => unitIds.Contains(u.Id))).Select(o => o.BranchId).Distinct().ToList();
+        if (branchIds.Count == 0) return;
+        if (branchIds.Count > 1 || (cmd.BranchId is not null && branchIds[0] != cmd.BranchId))
+        {
+            problems.Add("All rooms in one booking must be at the same location. Please make a separate booking for each location.");
+            return;
+        }
+        if (!user.Can(Permissions.BookingsManage))
+        {
+            var locations = await branches.ListForRoomsAsync(ct);
+            if (locations.Count > 0 && locations.All(l => l.Id != branchIds[0]))
+            {
+                problems.Add("This location does not take online bookings right now.");
+                return;
+            }
+            if (locations.Count > 1 && cmd.BranchId is null)
+            {
+                problems.Add("Please choose a location first.");
+                return;
+            }
+        }
+        if (branchIds[0] is { } id && await branches.GetAsync(id, ct) is { } branch) booking.SetBranch(branch.Id, branch.Title);
+    }
+
     public Task<Booking?> GetAsync(Guid id, CancellationToken ct = default) =>
         db.Bookings.AsNoTracking().Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services)
             .FirstOrDefaultAsync(b => b.Id == id, ct);
@@ -148,6 +180,7 @@ public class BookingService(
         if (filter.Status is { } status) q = q.Where(b => b.Status == status);
         if (filter.From is { } from) q = q.Where(b => b.Stay.CheckOut >= from);
         if (filter.To is { } to) q = q.Where(b => b.Stay.CheckIn <= to);
+        if (filter.BranchId is { } branchId) q = q.Where(b => b.BranchId == branchId);
         if (filter.PackageOnly) q = q.Where(b => b.PackageId != null);
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
@@ -199,7 +232,7 @@ public class BookingService(
         b.Stay.CheckIn, b.Stay.CheckOut, b.Nights, b.TotalAdults, b.TotalChildren, b.TotalRoomCount,
         string.Join(", ", b.Rooms.Select(r => $"{r.Quantity} x {r.RoomName}")), b.PackageTitle, b.SpecialRequest, b.Status,
         b.PaymentStatus, b.GrandTotal, b.AmountPaid, b.Source, b.CreatedAtUtc,
-        b.Rooms.Select(r => new BookingRoomLineDto(r.RoomName, r.Quantity, r.RoomNumbers, r.RatePerNight, r.LineTotal(b.Nights))).ToList());
+        b.Rooms.Select(r => new BookingRoomLineDto(r.RoomName, r.Quantity, r.RoomNumbers, r.RatePerNight, r.LineTotal(b.Nights))).ToList()) { BranchName = b.BranchName };
 
     public Task ConfirmAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, b => b.Confirm(), ct);
     public Task CheckInAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, b => b.CheckIn(clock.UtcNow), ct);
@@ -222,7 +255,7 @@ public class BookingService(
             foreach (var unit in room.Units.Where(u => unitIds.Contains(u.Id) && u.Status == RoomUnitStatus.InService).ToList())
                 room.SetUnitStatus(unit.Id, RoomUnitStatus.Cleaning);
         var numbers = string.Join(", ", booking.Rooms.SelectMany(r => r.Units).Select(u => u.RoomNumber));
-        await notifications.AddForPermissionAsync(Permissions.RoomsStatus, NotificationKind.Room, $"Room {numbers} needs cleaning",
+        await notifications.AddForPermissionAsync(Permissions.RoomsStatus, NotificationKind.Room, $"Room {numbers} needs cleaning{(booking.BranchName is null ? "" : $" at {booking.BranchName}")}",
             $"{booking.Guest.FullName} checked out.", "admin/rooms?tab=housekeeping", ct: ct);
         await db.SaveChangesAsync(ct);
     }
@@ -288,7 +321,7 @@ public class BookingService(
 
     private Task NotifyAsync(Booking b, string what, CancellationToken ct) =>
         notifications.AddForPermissionAsync(Permissions.BookingsManage, NotificationKind.Booking, $"{what}: {b.Guest.FullName}",
-            $"#{b.Code}, {b.Stay.CheckIn:dd MMM} to {b.Stay.CheckOut:dd MMM}", $"admin/bookings/{b.Id}", ct: ct);
+            $"#{b.Code}, {b.Stay.CheckIn:dd MMM} to {b.Stay.CheckOut:dd MMM}{(b.BranchName is null ? "" : $", {b.BranchName}")}", $"admin/bookings/{b.Id}", ct: ct);
 
     private async Task MutateAsync(Guid id, Action<Booking> action, CancellationToken ct)
     {
@@ -306,18 +339,20 @@ public class BookingService(
             var b = await GetAsync(bookingId, ct);
             if (b?.Guest.Email is null) return;
             var profile = await settings.GetProfileAsync(ct);
+            var branch = b.BranchId is { } branchId && (await branches.ListPublicAsync(ct)).Count > 1 ? await branches.GetAsync(branchId, ct) : null;
             var rows = string.Join("", b.Rooms.Select(r =>
                 $"<tr><td>{WebUtility.HtmlEncode(r.RoomName)}</td><td>{r.Quantity}</td><td>{r.Adults} adult(s), {r.Children} child(ren)</td></tr>"));
             var html = $"""
                 <h2>Thank you for booking with {WebUtility.HtmlEncode(profile.Name)}</h2>
                 <p>Dear {WebUtility.HtmlEncode(b.Guest.FullName)}, we have received your booking <strong>#{b.Code}</strong>.</p>
+                {(branch is null ? "" : $"<p><strong>Location:</strong> {WebUtility.HtmlEncode(branch.Title)}</p>")}
                 <p><strong>Dates:</strong> {b.Stay.CheckIn:dd MMM yyyy} to {b.Stay.CheckOut:dd MMM yyyy} ({b.Nights} night(s))</p>
                 <table border="1" cellpadding="6" cellspacing="0"><tr><th>Room</th><th>Rooms</th><th>Guests</th></tr>{rows}</table>
                 {(b.PackageTitle is null ? "" : $"<p><strong>Package:</strong> {WebUtility.HtmlEncode(b.PackageTitle)}</p>")}
                 <p><strong>Grand total:</strong> NPR {b.GrandTotal:N2} (including service charge and VAT)</p>
                 <p>Payment is taken at the resort at check-in. Please show this email or your booking number on arrival.</p>
                 <p><a href="{WebUtility.HtmlEncode(links.ViewUrl(b.Code))}">View or manage your booking</a>. You can also open <em>My Booking</em> on our website and enter your booking number and this email address.</p>
-                <p>{WebUtility.HtmlEncode(profile.Address ?? "")}<br/>{WebUtility.HtmlEncode(profile.Phones ?? "")}</p>
+                <p>{WebUtility.HtmlEncode(branch?.Address ?? profile.Address ?? "")}<br/>{WebUtility.HtmlEncode(branch?.Phones ?? profile.Phones ?? "")}</p>
                 """;
             await email.SendAsync(b.Guest.Email, $"Booking received #{b.Code}", html, ct);
         }

@@ -1,9 +1,11 @@
 @page "/contact"
 @using System.ComponentModel.DataAnnotations
+@using GodValley.Application.Features.Branches
 @using GodValley.Application.Features.Cms
 @using GodValley.Application.Features.Settings
 @using GodValley.Domain.Cms
 @using GodValley.Domain.Settings
+@using GodValley.Domain.Staff
 
 <PageTitle>Contact Us | God Valley Resort</PageTitle>
 
@@ -16,11 +18,13 @@
 
 <section class="container py-5">
     <div class="row g-5">
-        <div class="col-lg-7">
+        <div class="@(branches.Count > 1 ? "col-12" : "col-lg-7")">
             <h2 class="h3 fw-bold">@(intro?.Title ?? "We are Here for You")</h2>
             <p class="fw-bold">@intro?.Subtitle</p>
             <p>@intro?.Body</p>
         </div>
+        @if (branches.Count < 2)
+        {
         <div class="col-lg-5">
             <div class="bg-mint p-4 h-100">
                 <h3 class="h5 fw-bold">Contact Details</h3>
@@ -33,8 +37,14 @@
                 @if (profile?.ReservationEmail is not null) { <p class="mb-0"><i class="bi bi-envelope me-2"></i><a href="mailto:@profile.ReservationEmail">@profile.ReservationEmail</a></p> }
             </div>
         </div>
+        }
     </div>
 </section>
+
+@if (branches.Count > 1)
+{
+    <BranchContacts Branches="branches" RoomBranches="roomBranches" TableBranches="tableBranches" />
+}
 
 <section class="bg-sand py-5">
     <div class="container" style="max-width:900px">
@@ -68,11 +78,20 @@
     private ResortProfile? profile;
     private ContactForm form = new();
     private bool sent;
+    private IReadOnlyList<Branch> branches = [];
+    private List<Guid> roomBranches = [];
+    private List<Guid> tableBranches = [];
 
     protected override async Task OnInitializedAsync()
     {
         intro = (await Run.Do((CmsService s) => s.GetPageAsync("CONTACT"))).GetValueOrDefault("intro");
         profile = await Run.Do((SettingsService s) => s.GetProfileAsync());
+        branches = await Run.Do((BranchService s) => s.ListPublicAsync());
+        if (branches.Count > 1)
+        {
+            roomBranches = (await Run.Do((BranchService s) => s.ListForRoomsAsync())).Select(l => l.Id).ToList();
+            tableBranches = (await Run.Do((BranchService s) => s.ListForTablesAsync())).Select(l => l.Id).ToList();
+        }
     }
 
     private async Task Submit()

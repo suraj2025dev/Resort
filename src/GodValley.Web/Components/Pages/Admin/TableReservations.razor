@@ -1,7 +1,9 @@
 @page "/admin/table-reservations"
 @attribute [Authorize(Policy = Permissions.TablesManage)]
 @using GodValley.Application.Features.Restaurant
+@using GodValley.Application.Features.Branches
 @using GodValley.Domain.Restaurant
+@using GodValley.Domain.Staff
 
 <PageTitle>Restaurant Reservations | God Valley Admin</PageTitle>
 
@@ -19,6 +21,15 @@
             </select>
         </div>
         <div class="col-md-3"><input type="date" class="form-control" @bind="date" @bind:after="Reload" aria-label="Date" /></div>
+        @if (branches.Count > 1)
+        {
+            <div class="col-md-2">
+                <select class="form-select" @bind="branchId" @bind:after="Reload" aria-label="Branch">
+                    <option value="">All branches</option>
+                    @foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }
+                </select>
+            </div>
+        }
     </div>
     <TableReservationsTable Items="result.Items" OnChanged="Load" />
     <Pager Page="result.Page" TotalPages="result.TotalPages" TotalCount="result.TotalCount" PageChanged="Go" />
@@ -28,16 +39,23 @@
     private string? search;
     private string status = "";
     private DateOnly? date;
+    private Guid? branchId;
+    private List<Branch> branches = [];
     private int page = 1;
     private PagedResult<TableReservationRowDto> result = new([], 0, 1, 15);
 
-    protected override Task OnInitializedAsync() => Load();
+    protected override async Task OnInitializedAsync()
+    {
+        branches = await Run.Do((BranchService s) => s.ListAsync());
+        await Load();
+    }
+
     private Task Reload() { page = 1; return Load(); }
     private Task Go(int p) { page = p; return Load(); }
 
     private async Task Load()
     {
         TableReservationStatus? st = Enum.TryParse<TableReservationStatus>(status, out var x) ? x : null;
-        result = await Run.Do((TableReservationService s) => s.ListAsync(search, st, date, page, 15));
+        result = await Run.Do((TableReservationService s) => s.ListAsync(search, st, date, page, 15, branchId));
     }
 }

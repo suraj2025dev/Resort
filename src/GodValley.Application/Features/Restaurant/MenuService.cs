@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
+using GodValley.Application.Features.Branches;
 using GodValley.Domain.Common;
 using GodValley.Domain.Restaurant;
 using Microsoft.EntityFrameworkCore;
@@ -10,10 +11,13 @@ namespace GodValley.Application.Features.Restaurant;
 public sealed record DishDto(Guid Id, string Title, Guid CategoryId, string Category, string? Description, decimal Rate, string? Image,
     bool IsAvailable, bool IsChefSpecial);
 
-public sealed record TableStatusDto(Guid Id, string Title, string ShortCode, int Capacity, bool IsActive, TableState State, string? Detail);
+public sealed record TableStatusDto(Guid Id, string Title, string ShortCode, int Capacity, bool IsActive, TableState State, string? Detail)
+{
+    public string? BranchName { get; init; }
+}
 
 /// <summary>Food categories, dishes and dining tables.</summary>
-public class MenuService(IAppDbContext db, IClock clock)
+public class MenuService(IAppDbContext db, IClock clock, BranchService branches)
 {
     public Task<List<FoodCategory>> ListCategoriesAsync(CancellationToken ct = default) =>
         db.FoodCategories.AsNoTracking().OrderBy(c => c.DisplayOrder).ThenBy(c => c.Title).ToListAsync(ct);
@@ -73,12 +77,21 @@ public class MenuService(IAppDbContext db, IClock clock)
     public Task<List<DiningTable>> ListTablesAsync(bool activeOnly = false, CancellationToken ct = default) =>
         db.DiningTables.AsNoTracking().Where(t => !activeOnly || t.IsActive).OrderBy(t => t.Title).ToListAsync(ct);
 
-    public async Task SaveTableAsync(Guid? id, string title, string shortCode, int capacity, bool isActive, CancellationToken ct = default)
+    public async Task SaveTableAsync(Guid? id, string title, string shortCode, int capacity, bool isActive, Guid? branchId = null, CancellationToken ct = default)
     {
-        if (await db.DiningTables.AnyAsync(t => t.ShortCode == shortCode.Trim().ToUpper() && t.Id != id, ct))
+        branchId = await branches.RequireAsync(branchId, "the table", ct);
+        if (await db.DiningTables.AnyAsync(t => t.ShortCode == shortCode.Trim().ToUpper() && t.BranchId == branchId && t.Id != id, ct))
             throw new DomainException($"Short code {shortCode} is already used.");
-        if (id is null) db.DiningTables.Add(new DiningTable(title, shortCode, capacity));
-        else (await db.DiningTables.FirstAsync(t => t.Id == id, ct)).Update(title, shortCode, capacity, isActive);
+        DiningTable table;
+        if (id is null) db.DiningTables.Add(table = new DiningTable(title, shortCode, capacity));
+        else table = await db.DiningTables.FirstAsync(t => t.Id == id, ct);
+        if (table.BranchId is not null && table.BranchId != branchId
+            && (await db.FoodOrders.AnyAsync(o => o.TableId == id && o.Status == FoodOrderStatus.Open, ct)
+                || await db.TableReservations.AnyAsync(r => r.TableId == id && r.Date >= clock.Today
+                    && (r.Status == TableReservationStatus.Pending || r.Status == TableReservationStatus.Confirmed), ct)))
+            throw new DomainException("This table has an open order or upcoming reservations at its current branch. Finish or cancel them before moving it.");
+        table.Update(title, shortCode, capacity, isActive);
+        table.SetBranch(branchId);
         await db.SaveChangesAsync(ct);
     }
 
@@ -96,6 +109,7 @@ public class MenuService(IAppDbContext db, IClock clock)
     public async Task<IReadOnlyList<TableStatusDto>> ListTableStatesAsync(CancellationToken ct = default)
     {
         var tables = await db.DiningTables.AsNoTracking().Where(t => t.IsActive).OrderBy(t => t.Title).ToListAsync(ct);
+        var names = await db.Branches.AsNoTracking().ToDictionaryAsync(b => b.Id, b => b.Title, ct);
         var openOrders = await db.FoodOrders.AsNoTracking().Where(o => o.Status == FoodOrderStatus.Open && o.TableId != null)
             .Select(o => new { o.TableId, o.CustomerName, o.Code }).ToListAsync(ct);
         var now = clock.LocalNow;
@@ -104,7 +118,10 @@ public class MenuService(IAppDbContext db, IClock clock)
             .Where(r => r.Date == today && (r.Status == TableReservationStatus.Pending || r.Status == TableReservationStatus.Confirmed))
             .ToListAsync(ct);
         var nowTime = TimeOnly.FromDateTime(now);
-        return tables.Select(t =>
+        return tables.Select(t => State(t) with { BranchName = t.BranchId is { } id ? names.GetValueOrDefault(id) : null })
+            .OrderBy(t => t.BranchName).ToList();
+
+        TableStatusDto State(DiningTable t)
         {
             var order = openOrders.FirstOrDefault(o => o.TableId == t.Id);
             if (order is not null) return new TableStatusDto(t.Id, t.Title, t.ShortCode, t.Capacity, t.IsActive, TableState.Occupied, order.CustomerName ?? order.Code);
@@ -112,7 +129,7 @@ public class MenuService(IAppDbContext db, IClock clock)
             return res is not null
                 ? new TableStatusDto(t.Id, t.Title, t.ShortCode, t.Capacity, t.IsActive, TableState.Reserved, $"{res.Guest.FullName} at {res.Time:h:mm tt}")
                 : new TableStatusDto(t.Id, t.Title, t.ShortCode, t.Capacity, t.IsActive, TableState.Open, null);
-        }).ToList();
+        }
     }
 }
 

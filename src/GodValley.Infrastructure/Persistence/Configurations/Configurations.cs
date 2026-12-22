@@ -58,7 +58,9 @@ public class RoomUnitConfig : IEntityTypeConfiguration<RoomUnit>
 {
     public void Configure(EntityTypeBuilder<RoomUnit> b)
     {
-        b.HasIndex(x => x.RoomNumber).IsUnique();
+        // Two branches may both have a room 101.
+        b.HasIndex(x => new { x.BranchId, x.RoomNumber }).IsUnique();
+        b.HasOne<Branch>().WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.Id).ValueGeneratedNever();
         b.Property(x => x.Description).HasMaxLength(4000);
         b.Ignore(x => x.MaxGuests);
@@ -97,6 +99,7 @@ public class BookingConfig : IEntityTypeConfiguration<Booking>
         b.HasIndex(x => x.Code).IsUnique();
         b.HasIndex(x => x.CustomerUserId);
         b.HasIndex(x => x.Status);
+        b.HasOne<Branch>().WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.SetNull);
         b.Property(x => x.SpecialRequest).HasMaxLength(2000);
         b.Property(x => x.InternalNote).HasMaxLength(2000);
         b.Property(x => x.CancellationRemarks).HasMaxLength(1000);
@@ -167,7 +170,12 @@ public class DishConfig : IEntityTypeConfiguration<Dish>
 
 public class DiningTableConfig : IEntityTypeConfiguration<DiningTable>
 {
-    public void Configure(EntityTypeBuilder<DiningTable> b) { b.IgnoreEvents(); b.HasIndex(x => x.ShortCode).IsUnique(); }
+    public void Configure(EntityTypeBuilder<DiningTable> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => new { x.BranchId, x.ShortCode }).IsUnique();
+        b.HasOne<Branch>().WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
+    }
 }
 
 public class TableReservationConfig : IEntityTypeConfiguration<TableReservation>
@@ -177,6 +185,7 @@ public class TableReservationConfig : IEntityTypeConfiguration<TableReservation>
         b.IgnoreEvents();
         b.HasIndex(x => x.Code).IsUnique();
         b.HasIndex(x => x.Date);
+        b.HasOne<Branch>().WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.SetNull);
         b.Property(x => x.SpecialRequest).HasMaxLength(2000);
         b.ComplexProperty(x => x.Guest, c => c.Contact<TableReservation>());
         b.Ignore(x => x.IsActive);
@@ -239,7 +248,16 @@ public class InvoiceChargeConfig : IEntityTypeConfiguration<InvoiceCharge>
     public void Configure(EntityTypeBuilder<InvoiceCharge> b) => b.Property(x => x.Id).ValueGeneratedNever();
 }
 
-public class BranchConfig : IEntityTypeConfiguration<Branch> { public void Configure(EntityTypeBuilder<Branch> b) => b.IgnoreEvents(); }
+public class BranchConfig : IEntityTypeConfiguration<Branch>
+{
+    public void Configure(EntityTypeBuilder<Branch> b)
+    {
+        b.IgnoreEvents();
+        b.Ignore(x => x.IsPublic);
+        b.Property(x => x.MapEmbedUrl).HasMaxLength(1000);
+        b.Property(x => x.ShowOnWebsite).HasDefaultValue(true).HasSentinel(true);
+    }
+}
 public class DepartmentConfig : IEntityTypeConfiguration<Department> { public void Configure(EntityTypeBuilder<Department> b) { b.IgnoreEvents(); b.HasIndex(x => x.Code).IsUnique(); } }
 public class DesignationConfig : IEntityTypeConfiguration<Designation> { public void Configure(EntityTypeBuilder<Designation> b) { b.IgnoreEvents(); b.HasIndex(x => x.Code).IsUnique(); } }
 
