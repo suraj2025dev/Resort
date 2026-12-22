@@ -46,6 +46,7 @@
                                 <div class="bg-white p-3 rounded small">
                                     <div class="fw-bold text-success">UPCOMING</div>
                                     <div>Booking #@upcoming.Code</div>
+                                    @if (upcoming.BranchName is not null) { <div>Location: @upcoming.BranchName</div> }
                                     <div>Date: @Fmt.Date(upcoming.CheckIn) to @Fmt.Date(upcoming.CheckOut)</div>
                                     <div>Details: @(upcoming.PackageTitle is null ? "" : upcoming.PackageTitle + ", ")@upcoming.RoomSummary</div>
                                     <div>@upcoming.Adults Adult, @upcoming.Children Child</div>
@@ -92,6 +93,7 @@
                         <div class="d-flex justify-content-between flex-wrap gap-2">
                             <div>
                                 <strong>#@item.Code</strong> · @Fmt.Date(item.CheckIn) to @Fmt.Date(item.CheckOut) (@item.Nights night@(item.Nights == 1 ? "" : "s"))
+                                @if (item.BranchName is not null) { <div class="small">Location: @item.BranchName</div> }
                                 <div class="small">@item.RoomSummary @(item.PackageTitle is null ? "" : " · " + item.PackageTitle)</div>
                                 <div class="small">@item.Adults Adult, @item.Children Child · @Fmt.Npr(item.GrandTotal)</div>
                             </div>
@@ -122,7 +124,7 @@
                                 {
                                     var row = t;
                                     <tr><td>#@row.Code</td><td>@Fmt.Date(row.Date) @Fmt.Time(row.Time)</td><td>@row.Guests</td>
-                                        <td class="fw-bold">@(row.TableTitle is null ? "To be assigned" : "Table " + row.TableTitle)</td>
+                                        <td class="fw-bold">@(row.TableTitle is null ? "To be assigned" : "Table " + row.TableTitle)@(row.BranchName is null ? "" : $", {row.BranchName}")</td>
                                         <td><StatusBadge Text="@Fmt.Words(row.Status)" /></td>
                                         <td class="text-end">@if (CanCancelTable(row)) { <button class="btn btn-sm btn-outline-danger" @onclick="() => cancelTableId = row.Id">Cancel</button> }</td></tr>
                                 }

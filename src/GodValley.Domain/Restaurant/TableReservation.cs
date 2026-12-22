@@ -17,6 +17,9 @@ public class TableReservation : AggregateRoot
     public Guid? TableId { get; private set; }
     public string? TableTitle { get; private set; }
     public string? SpecialRequest { get; private set; }
+    /// <summary>The branch and its name when it was booked. Empty while the resort has no branches.</summary>
+    public Guid? BranchId { get; private set; }
+    public string? BranchName { get; private set; }
     public TableReservationStatus Status { get; private set; } = TableReservationStatus.Pending;
     public string? CancellationReason { get; private set; }
 
@@ -48,6 +51,12 @@ public class TableReservation : AggregateRoot
 
     public bool Overlaps(DateOnly date, TimeOnly time) =>
         IsActive && Date == date && Math.Abs((Time.ToTimeSpan() - time.ToTimeSpan()).TotalMinutes) < SlotLength.TotalMinutes;
+
+    public void SetBranch(Guid branchId, string branchName)
+    {
+        BranchId = branchId;
+        BranchName = Guard.NotEmpty(branchName, "Branch", 100);
+    }
 
     public void Confirm()
     {

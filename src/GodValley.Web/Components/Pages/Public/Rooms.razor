@@ -26,6 +26,7 @@
                     <img src="@room.CoverImage" class="card-img-top" alt="@room.Name" loading="lazy" />
                     <div class="card-body d-flex flex-column">
                         <h3 class="h5 mb-1">@room.Name</h3>
+                        @if (room.BranchName is not null) { <div class="small"><i class="bi bi-geo-alt" aria-hidden="true"></i> @room.BranchName</div> }
                         <div class="price mb-2">@Fmt.Npr(room.RatePerNight) <small class="fw-normal text-muted">/ night</small></div>
                         <p class="small text-muted mb-2">
                             <i class="bi bi-people"></i> @room.MaxGuests Guests

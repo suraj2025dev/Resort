@@ -1,0 +1,39 @@
+@using GodValley.Domain.Staff
+
+@* One section of contact details for each branch. Used on the contact page when there is more than one. *@
+<section class="branch-contacts container pb-5" aria-label="Our locations">
+    <h2 class="text-center h3 fw-bold mb-4">Our Locations</h2>
+    @foreach (var b in Branches)
+    {
+        <article class="branch-contact row g-0 mb-4" id="branch-@b.Id">
+            <div class="@(b.MapEmbedUrl is null ? "col-12" : "col-lg-5") p-4">
+                <h3 class="h5 fw-bold">@b.Title</h3>
+                @if (b.Address is not null) { <p class="mb-2"><i class="bi bi-geo-alt me-2" aria-hidden="true"></i>@b.Address</p> }
+                @foreach (var phone in (b.Phones ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    <p class="mb-2"><i class="bi bi-telephone me-2" aria-hidden="true"></i><a href="tel:@phone.Replace(" ", "")">@phone</a></p>
+                }
+                @foreach (var mail in new[] { b.InfoEmail, b.ReservationEmail }.OfType<string>().Distinct())
+                {
+                    <p class="mb-2"><i class="bi bi-envelope me-2" aria-hidden="true"></i><a href="mailto:@mail">@mail</a></p>
+                }
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                    @if (RoomBranches.Contains(b.Id)) { <a class="btn btn-sm btn-gv" href="booking?location=@b.Id">BOOK A ROOM</a> }
+                    @if (TableBranches.Contains(b.Id)) { <a class="btn btn-sm btn-outline-dark" href="restaurant/reserve?location=@b.Id">RESERVE A TABLE</a> }
+                </div>
+            </div>
+            @if (b.MapEmbedUrl is not null)
+            {
+                <div class="col-lg-7"><iframe src="@b.MapEmbedUrl" title="Map of @b.Title" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe></div>
+            }
+        </article>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Branch> Branches { get; set; } = [];
+    /// <summary>Branches where rooms can be booked online.</summary>
+    [Parameter] public IReadOnlyCollection<Guid> RoomBranches { get; set; } = [];
+    /// <summary>Branches where tables can be reserved online.</summary>
+    [Parameter] public IReadOnlyCollection<Guid> TableBranches { get; set; } = [];
+}

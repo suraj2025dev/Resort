@@ -1,9 +1,21 @@
+@using GodValley.Application.Features.Branches
 @using GodValley.Application.Features.Rooms
+@inject ServiceRunner Run
 @inject NavigationManager Nav
 @inject IClock Clock
 
 <div class="booking-widget @Class">
     <div class="row g-3 align-items-end">
+        @if (locations.Count > 1)
+        {
+            <div class="col-12 col-md">
+                <label for="bw-loc">Location <span class="text-danger">*</span></label>
+                <select id="bw-loc" class="form-select" @bind="location">
+                    <option value="">Choose a location</option>
+                    @foreach (var l in locations) { <option value="@l.Id">@l.Name</option> }
+                </select>
+            </div>
+        }
         <div class="col-6 col-md">
             <label for="bw-in">Check In <span class="text-danger">*</span></label>
             <input id="bw-in" type="date" class="form-control" @bind="checkIn" min="@Clock.Today.ToString("yyyy-MM-dd")" />
@@ -36,6 +48,8 @@
     private int adults = 2;
     private int children;
     private string? error;
+    private IReadOnlyList<LocationDto> locations = [];
+    private Guid? location;
 
     protected override void OnInitialized()
     {
@@ -43,12 +57,20 @@
         checkOut = checkIn.AddDays(1);
     }
 
+    // A room is already at one location, so there is nothing to choose for it.
+    protected override async Task OnInitializedAsync()
+    {
+        if (RoomId is null) locations = await Run.Do((BranchService s) => s.ListForRoomsAsync());
+    }
+
     private void Go()
     {
+        if (locations.Count > 1 && location is null) { error = "Please choose a location."; return; }
         if (checkOut <= checkIn) { error = "Check-out must be after check-in."; return; }
         if (checkIn < Clock.Today) { error = "Check-in cannot be in the past."; return; }
         var url = $"booking?checkIn={checkIn:yyyy-MM-dd}&checkOut={checkOut:yyyy-MM-dd}&adults={adults}&children={children}";
         if (RoomId is not null) url += $"&room={RoomId}";
+        if (location is not null) url += $"&location={location}";
         Nav.NavigateTo(url);
     }
 }

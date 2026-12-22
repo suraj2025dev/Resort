@@ -76,6 +76,7 @@
                     <div class="hover-info">
                         <h4 class="h5">@room.Name</h4>
                         <div>@Fmt.Npr(room.RatePerNight)/night</div>
+                        @if (room.BranchName is not null) { <div>Location: @room.BranchName</div> }
                         @if (room.Size is not null) { <div>Size: @room.Size</div> }
                         <div>Capacity: @room.MaxAdults adults, @room.MaxChildren children</div>
                         @if (room.BedInfo is not null) { <div>Bed: @room.BedInfo</div> }

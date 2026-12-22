@@ -1,7 +1,9 @@
 @page "/admin/bookings"
 @attribute [Authorize(Policy = Permissions.BookingsView)]
 @using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Branches
 @using GodValley.Domain.Bookings
+@using GodValley.Domain.Staff
 
 <PageTitle>Booking List | God Valley Admin</PageTitle>
 
@@ -24,6 +26,15 @@
         </div>
         <div class="col-md-2"><input type="date" class="form-control" @bind="filter.From" @bind:after="Reload" aria-label="Staying from" title="Staying from" /></div>
         <div class="col-md-2"><input type="date" class="form-control" @bind="filter.To" @bind:after="Reload" aria-label="Staying to" title="Staying to" /></div>
+        @if (branches.Count > 1)
+        {
+            <div class="col-md-2">
+                <select class="form-select" @bind="filter.BranchId" @bind:after="Reload" aria-label="Branch">
+                    <option value="">All branches</option>
+                    @foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }
+                </select>
+            </div>
+        }
         <div class="col-md-2 d-flex align-items-center"><label class="small"><input type="checkbox" class="form-check-input me-1" @bind="filter.PackageOnly" @bind:after="Reload" /> Packages only</label></div>
     </div>
     <BookingsTable Items="result.Items" OnChanged="Load" />
@@ -33,14 +44,16 @@
 @code {
     private BookingFilter filter = new() { PageSize = 15 };
     private string status = "";
+    private List<Branch> branches = [];
     private PagedResult<BookingListItemDto> result = new([], 0, 1, 15);
 
     [SupplyParameterFromQuery(Name = "search")] public string? SearchParam { get; set; }
 
-    protected override Task OnInitializedAsync()
+    protected override async Task OnInitializedAsync()
     {
+        branches = await Run.Do((BranchService s) => s.ListAsync());
         if (!string.IsNullOrWhiteSpace(SearchParam)) filter.Search = SearchParam;
-        return Load();
+        await Load();
     }
 
     private Task Reload()

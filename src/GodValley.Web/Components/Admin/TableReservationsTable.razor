@@ -16,7 +16,7 @@
                     <td>@item.GuestName</td>
                     <td>@item.Guests</td>
                     <td>@item.Phone</td>
-                    <td>@item.TableTitle</td>
+                    <td>@item.TableTitle@if (item.BranchName is not null) { <div class="small text-muted-2">@item.BranchName</div> }</td>
                     <td class="position-relative">
                         <button class="link-btn" @onclick="() => noteFor = noteFor == item.Id ? null : item.Id">View Note</button>
                         @if (noteFor == item.Id) { <div class="popover-box" style="top:100%;right:0" @onclick="() => noteFor = null">@(item.SpecialRequest ?? "None")</div> }

@@ -1,0 +1,103 @@
+@inherits AppComponentBase
+@using GodValley.Application.Features.Branches
+@using GodValley.Domain.Staff
+
+<Alerts Error="@(form is null ? ErrorMessage : null)" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<div class="panel">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <p class="small text-muted-2 mb-0" style="max-width:640px">
+            With two or more branches on the website, the contact page shows a section for each one and guests choose a location before booking a room or table.
+            With one branch, the website shows the contact details from <a href="admin/settings/general">General settings</a>.
+        </p>
+        <button class="btn btn-accent" @onclick="New"><i class="bi bi-plus-lg"></i> New branch</button>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Branch</th><th>Address</th><th>Contact</th><th>Status</th><th>Website</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var b in branches)
+                {
+                    var br = b;
+                    <tr>
+                        <td class="fw-bold">@br.Title</td>
+                        <td>@br.Address</td>
+                        <td class="small">@br.Phones<div class="text-muted-2">@br.InfoEmail</div></td>
+                        <td>@(br.IsActive ? "Active" : "Inactive")</td>
+                        <td>@(br.IsPublic ? "Shown" : "Hidden")</td>
+                        <td class="text-end text-nowrap">
+                            <button class="action-btn" title="Edit" @onclick="() => { ClearMessages(); form = BranchInput.From(br); }"><i class="bi bi-pencil-square"></i></button>
+                            <button class="action-btn danger" title="Delete" @onclick="() => deleting = br"><i class="bi bi-trash"></i></button>
+                        </td>
+                    </tr>
+                }
+                @if (branches.Count == 0) { <tr><td colspan="6" class="text-center text-muted-2 py-4">No branches yet.</td></tr> }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<Modal Show="form is not null" ShowChanged='v => { if (!v) form = null; }' Title="@(form?.Id is null ? "Create New Branch" : "Edit Branch")" Size="lg">
+    <ChildContent>
+        @if (form is not null)
+        {
+            <div class="row g-2">
+                <div class="col-md-6"><label class="form-label" for="br-title">Branch title *</label><input id="br-title" class="form-control" @bind="form.Title" /></div>
+                <div class="col-md-6"><label class="form-label" for="br-ph">Phone numbers (separate with commas)</label><input id="br-ph" class="form-control" @bind="form.Phones" /></div>
+                <div class="col-12"><label class="form-label" for="br-ad">Address</label><textarea id="br-ad" class="form-control" rows="2" @bind="form.Address"></textarea></div>
+                <div class="col-md-6"><label class="form-label" for="br-ie">Info email</label><input id="br-ie" type="email" class="form-control" @bind="form.InfoEmail" /></div>
+                <div class="col-md-6"><label class="form-label" for="br-re">Reservation email</label><input id="br-re" type="email" class="form-control" @bind="form.ReservationEmail" /></div>
+                <div class="col-12">
+                    <label class="form-label" for="br-map">Google Maps embed link</label><input id="br-map" class="form-control" @bind="form.MapEmbedUrl" />
+                    <div class="small text-muted-2 mt-1">In Google Maps choose Share, then Embed a map, and paste the code here.</div>
+                </div>
+                <div class="col-md-4"><label class="form-label" for="br-ord">Position on the website</label><input id="br-ord" type="number" class="form-control" @bind="form.DisplayOrder" /></div>
+                <div class="col-md-8 d-flex align-items-end flex-wrap gap-4">
+                    <label class="form-check"><input type="checkbox" class="form-check-input" @bind="form.IsActive" /> Active</label>
+                    <label class="form-check"><input type="checkbox" class="form-check-input" @bind="form.ShowOnWebsite" /> Show on website</label>
+                </div>
+                <div class="col-12 small text-muted-2">Rooms and tables of a branch that is inactive or hidden can't be booked on the website.</div>
+            </div>
+            @if (ErrorMessage is not null) { <div class="alert alert-danger py-2 mt-3">@ErrorMessage</div> }
+        }
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => form = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="Save">Save</button></Footer>
+</Modal>
+<ConfirmDialog Show="deleting is not null" ShowChanged='v => { if (!v) deleting = null; }' Message="@($"Delete branch {deleting?.Title}?")" ConfirmText="Delete" OnConfirm="Delete" />
+
+@code {
+    private List<Branch> branches = [];
+    private BranchInput? form;
+    private Branch? deleting;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load() => branches = await Run.Do((BranchService s) => s.ListAsync());
+
+    private async Task New()
+    {
+        ClearMessages();
+        var input = new BranchInput { DisplayOrder = branches.Count == 0 ? 0 : branches.Max(b => b.DisplayOrder) + 1 };
+        if (branches.Count == 0)
+        {
+            // The first branch is the resort itself, so start from its details.
+            var p = await Run.Do((SettingsService s) => s.GetProfileAsync());
+            (input.Address, input.Phones, input.InfoEmail, input.ReservationEmail, input.MapEmbedUrl) = (p.Address, p.Phones, p.InfoEmail, p.ReservationEmail, p.MapEmbedUrl);
+        }
+        form = input;
+    }
+
+    private async Task Save()
+    {
+        var f = form!;
+        if (!await Attempt(() => Run.Do((BranchService s) => s.SaveAsync(f)), "Branch saved.")) return;
+        form = null;
+        await Load();
+    }
+
+    private async Task Delete()
+    {
+        var b = deleting!;
+        deleting = null;
+        if (await Attempt(() => Run.Do((BranchService s) => s.DeleteAsync(b.Id)), "Branch deleted.")) await Load();
+    }
+}

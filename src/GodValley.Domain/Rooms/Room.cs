@@ -55,11 +55,21 @@ public class Room : AggregateRoot
 
     public void RemoveUnit(Guid unitId) => _units.Remove(Unit(unitId));
 
+    /// <summary>Puts the rooms that have no branch yet into the given one.</summary>
+    public void PlaceUnassignedUnits(Guid branchId)
+    {
+        foreach (var unit in _units.Where(u => u.BranchId is null).ToList())
+        {
+            unit.SetBranch(branchId);
+            EnsureNumberIsFree(unit);
+        }
+    }
+
     private RoomUnit Unit(Guid unitId) => _units.FirstOrDefault(u => u.Id == unitId) ?? throw new DomainException("Room not found.");
 
     private void EnsureNumberIsFree(RoomUnit unit)
     {
-        if (_units.Any(u => u.Id != unit.Id && u.RoomNumber == unit.RoomNumber))
+        if (_units.Any(u => u.Id != unit.Id && u.BranchId == unit.BranchId && u.RoomNumber == unit.RoomNumber))
             throw new DomainException($"Room number {unit.RoomNumber} already exists for this room type.");
     }
 }
@@ -67,6 +77,8 @@ public class Room : AggregateRoot
 /// <summary>What is entered when a room is created: price, occupancy, texts, amenities and photos.</summary>
 public sealed record RoomDetails(decimal RatePerNight, int MaxAdults, int MaxChildren)
 {
+    /// <summary>The branch the room is in. Empty only while the resort has no branches.</summary>
+    public Guid? BranchId { get; init; }
     public string? Tagline { get; init; }
     public string? Description { get; init; }
     public string? BedInfo { get; init; }
@@ -82,6 +94,7 @@ public class RoomUnit : Entity
 {
     /// <summary>The room type.</summary>
     public Guid RoomId { get; private set; }
+    public Guid? BranchId { get; private set; }
     public string RoomNumber { get; private set; } = "";
     public string? PhoneExtension { get; private set; }
     public string? Floor { get; private set; }
@@ -113,6 +126,7 @@ public class RoomUnit : Entity
         RoomNumber = Guard.NotEmpty(roomNumber, "Room number", 20).ToUpperInvariant();
         PhoneExtension = Guard.Optional(phoneExtension, "Phone", 20);
         Floor = Guard.Optional(floor, "Floor", 20);
+        BranchId = d.BranchId;
         if (d.RatePerNight <= 0) throw new DomainException("Room rate must be greater than zero.");
         RatePerNight = d.RatePerNight;
         MaxAdults = Guard.Positive(d.MaxAdults, "Adults capacity");
@@ -126,6 +140,8 @@ public class RoomUnit : Entity
         IsActive = d.IsActive;
         IsFeatured = d.IsFeatured;
     }
+
+    internal void SetBranch(Guid branchId) => BranchId = branchId;
 
     internal void SetRoomType(Guid roomId) => RoomId = roomId;
 

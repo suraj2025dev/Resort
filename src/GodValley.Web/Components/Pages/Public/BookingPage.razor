@@ -1,6 +1,8 @@
 @page "/booking"
 @using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Branches
 @using GodValley.Application.Features.Packages
+@using GodValley.Application.Features.Rooms
 @using GodValley.Domain.Bookings
 @using GodValley.Domain.Packages
 @inject AuthenticationStateProvider Auth
@@ -10,6 +12,16 @@
 
 <section class="container py-4">
     <h1 class="text-center fw-bold h2 mb-3">@(step == 3 ? "FINALIZE YOUR BOOKING" : "RESERVATION & BOOKING")</h1>
+    @if (choosing)
+    {
+        <LocationPicker Locations="locations" Text="We have more than one location. Choose where you would like to stay to see its rooms." OnChoose="ChooseLocation" />
+    }
+    else
+    {
+    @if (locations.Count > 1 && locations.FirstOrDefault(l => l.Id == locationId) is { } chosen)
+    {
+        <ChosenLocation Location="chosen" OnChange="ChangeLocation" />
+    }
     <div class="step-pills">
         <span class="@(step == 1 ? "on" : "")">1. Rooms</span>
         <span class="@(step == 2 ? "on" : "")">2. Other services</span>
@@ -41,7 +53,7 @@
                 }
                 else if (availability.Count == 0)
                 {
-                    <p class="text-center text-muted py-5">No rooms are set up yet.</p>
+                    <p class="text-center text-muted py-5">No rooms are set up @(locations.Count > 1 ? "at this location " : "")yet.</p>
                 }
                 else
                 {
@@ -203,6 +215,7 @@
             </div>
         </div>
     </div>
+    }
 </section>
 
 @code {
@@ -210,9 +223,13 @@
     [SupplyParameterFromQuery(Name = "checkOut")] public string? QCheckOut { get; set; }
     [SupplyParameterFromQuery(Name = "adults")] public int? QAdults { get; set; }
     [SupplyParameterFromQuery(Name = "children")] public int? QChildren { get; set; }
+    [SupplyParameterFromQuery(Name = "location")] public Guid? QLocation { get; set; }
     [SupplyParameterFromQuery(Name = "room")] public Guid? QRoom { get; set; }
     [SupplyParameterFromQuery(Name = "package")] public Guid? QPackage { get; set; }
 
+    private IReadOnlyList<LocationDto> locations = [];
+    private Guid? locationId;
+    private bool choosing;
     private int step = 1;
     private DateOnly checkIn;
     private DateOnly checkOut;
@@ -242,8 +259,10 @@
         if (SelectedPackage is null) packageId = null;
         ApplyPackageDates();
         services = await Run.Do((PackageService s) => s.ListServicesAsync(activeOnly: true));
-        await Search();
-        if (QRoom is { } roomId && availability.FirstOrDefault(a => a.Room.Matches(roomId)) is { FreeRooms: > 0 } pre) await AddRoom(pre);
+        locations = await Run.Do((BranchService s) => s.ListForRoomsAsync());
+        await PickInitialLocation();
+        if (!choosing) await Search();
+        if (!choosing && QRoom is { } roomId && availability.FirstOrDefault(a => a.Room.Matches(roomId)) is { FreeRooms: > 0 } pre) await AddRoom(pre);
 
         var user = (await Auth.GetAuthenticationStateAsync()).User;
         if (user.Identity?.IsAuthenticated == true)
@@ -252,6 +271,34 @@
             if (userId is not null && await Run.Do((IIdentityService s) => s.GetProfileAsync(userId)) is { } p)
                 guest = new GuestInput { FullName = p.FullName, Email = p.Email, Phone = p.Phone ?? "", Address = p.Address, Country = p.Country ?? "Nepal", City = p.City, ZipCode = p.ZipCode };
         }
+    }
+
+    /// <summary>
+    /// The location comes from the link: a room is at one location, or the visitor chose one on the page before. With a single
+    /// location there is nothing to choose.
+    /// </summary>
+    private async Task PickInitialLocation()
+    {
+        if (locations.Count <= 1) { locationId = locations.FirstOrDefault()?.Id; return; }
+        if (QRoom is { } roomId)
+            locationId = (await Run.Do((RoomService s) => s.ListOffersAsync())).FirstOrDefault(r => r.UnitIds.Contains(roomId))?.BranchId;
+        locationId ??= locations.FirstOrDefault(l => l.Id == QLocation)?.Id;
+        choosing = locationId is null;
+    }
+
+    private async Task ChooseLocation(Guid id)
+    {
+        if (id != locationId) lines.Clear(); // rooms belong to one location
+        locationId = id;
+        choosing = false;
+        step = 1;
+        await Search();
+    }
+
+    private void ChangeLocation()
+    {
+        ClearMessages();
+        choosing = true;
     }
 
     private void SetDate(ChangeEventArgs e, bool isCheckIn)
@@ -282,7 +329,7 @@
     {
         await Attempt(async () =>
         {
-            availability = await Run.Do((AvailabilityService s) => s.SearchAsync(checkIn, checkOut, adults, children));
+            availability = await Run.Do((AvailabilityService s) => s.SearchAsync(checkIn, checkOut, adults, children, locationId, online: true));
             // Drop selections that no longer fit what is free for the new dates.
             foreach (var l in lines.ToList())
             {
@@ -366,6 +413,7 @@
     {
         Source = BookingSource.Online,
         CustomerUserId = userId,
+        BranchId = locationId,
         Guest = guest,
         CheckIn = checkIn,
         CheckOut = checkOut,

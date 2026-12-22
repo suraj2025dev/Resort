@@ -37,6 +37,7 @@ else
                     @if (room.BedInfo is not null) { <span class="ms-3"><i class="bi bi-hospital"></i> @room.BedInfo</span> }
                     @if (room.Size is not null) { <span class="ms-3"><i class="bi bi-arrows-angle-expand"></i> @room.Size</span> }
                 </p>
+                @if (room.BranchName is not null) { <div class="small"><i class="bi bi-geo-alt" aria-hidden="true"></i> @room.BranchName</div> }
                 <p>@room.Description</p>
                 <h3 class="h5 fw-bold mt-4">AMENITIES &amp; SERVICES</h3>
                 <div class="row">
@@ -74,6 +75,7 @@ else
                                 <div class="card-body">
                                     <div class="small text-muted">From @Fmt.Npr(o.RatePerNight)</div>
                                     <h3 class="h5">@o.Name</h3>
+                                    @if (o.BranchName is not null) { <div class="small"><i class="bi bi-geo-alt" aria-hidden="true"></i> @o.BranchName</div> }
                                     <p class="small mb-2">@o.BedInfo · @o.MaxGuests Guests</p>
                                     <a href="rooms/@o.Id" class="fw-bold text-dark text-decoration-none">BOOK NOW <i class="bi bi-chevron-right"></i></a>
                                 </div>
