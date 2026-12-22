@@ -1,8 +1,8 @@
 @using GodValley.Application.Features.Branches
 
-<div class="chosen-location mb-3">
-    <span><i class="bi bi-geo-alt-fill me-1" aria-hidden="true"></i><strong>@Location.Name</strong>@(Location.Address is null ? "" : $", {Location.Address}")</span>
-    <button type="button" class="btn btn-sm btn-outline-dark" @onclick="OnChange">Change location</button>
+<div class="chosen-location">
+    <span><i class="bi bi-geo-alt-fill" aria-hidden="true"></i> <strong>@Location.Name</strong>@(Location.Address is null ? "" : $", {Location.Address}")</span>
+    <button type="button" @onclick="OnChange">Change location</button>
 </div>
 
 @code {

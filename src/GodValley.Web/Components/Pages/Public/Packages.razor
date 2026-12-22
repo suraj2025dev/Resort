@@ -1,46 +1,52 @@
 @page "/packages"
 @using GodValley.Application.Features.Cms
 @using GodValley.Application.Features.Packages
-@using GodValley.Domain.Cms
 @using GodValley.Domain.Packages
 
 <PageTitle>Packages | God Valley Resort</PageTitle>
 
-<section class="page-banner" style="background-image:url('@(intro?.Image ?? "images/packages/winter.jpg")')">
-    <div class="container inner">
-        <h1>@(intro?.Title ?? "Explore our Packages")</h1>
-        <a href="booking" class="btn btn-gv-outline bg-white">BOOK NOW</a>
-    </div>
-</section>
-
-<section class="container py-5">
-    @if (intro?.Body is not null) { <p class="text-center mx-auto mb-5" style="max-width:760px">@intro.Body</p> }
-    @foreach (var p in packages)
+@if (cms is not null)
+{
+    var intro = cms["intro"];
+    <PageHead Section="@intro" BookUrl="booking" />
+    @if (!string.IsNullOrWhiteSpace(intro.Body))
     {
-        <div class="package-row row g-0">
-            <div class="col-md-5"><img src="@p.CoverImage" alt="@p.Title" loading="lazy" /></div>
-            <div class="col-md-7 p-4 d-flex flex-column">
-                <h2 class="h3 mb-0">@p.Title</h2>
-                <div class="d-flex justify-content-between flex-wrap gap-2 mb-2">
-                    <span class="text-muted">@p.Subtitle · @p.Duration</span>
-                    <span class="price">@Fmt.Npr(p.PricePerPerson) / Per Person</span>
-                </div>
-                <p class="flex-grow-1">@Shorten(p.Description)</p>
-                <div><a href="packages/@p.Id" class="btn btn-gv-outline">SEE DETAILS</a></div>
-            </div>
-        </div>
+        <div class="rooms-intro">@foreach (var p in intro.Paragraphs) { <p>@p</p> }</div>
     }
-</section>
+    @if (packages.Count == 0) { <p class="empty-note">New packages are on the way. Contact us for a plan made just for you.</p> }
+    <section class="package-list">
+        @foreach (var p in packages)
+        {
+            if (p != packages[0]) { <Ornament /> }
+            <article class="package">
+                <div class="circles @(Photos(p).Count > 1 ? "" : "single")">
+                    @foreach (var photo in Photos(p)) { <img src="@photo" alt="" loading="lazy" /> }
+                </div>
+                <div class="package-text">
+                    <h2>@p.Title</h2>
+                    <p class="package-sub">@p.Duration</p>
+                    <span class="diamond-line"></span>
+                    <p class="package-price">@Fmt.Npr(p.PricePerPerson) <small>per person</small></p>
+                    <p>@Shorten(p.Description)</p>
+                    <a href="packages/@p.Id" class="btn-mint flat">SEE DETAILS</a>
+                </div>
+            </article>
+        }
+    </section>
+    <Ornament Kind="flower" />
+}
 
 @code {
+    private SitePage? cms;
     private List<Package> packages = [];
-    private ContentBlock? intro;
 
     protected override async Task OnInitializedAsync()
     {
         packages = await Run.Do((PackageService s) => s.ListAsync(activeOnly: true));
-        intro = (await Run.Do((CmsService s) => s.GetPageAsync("PACKAGES"))).GetValueOrDefault("intro");
+        cms = await Run.Do((CmsService s) => s.GetPageAsync("PACKAGES"));
     }
 
-    private static string? Shorten(string? text) => text is { Length: > 420 } ? text[..420].TrimEnd() + "…" : text;
+    private static List<string> Photos(Package p) => p.Images.Count > 0 ? p.Images.Take(3).ToList() : ["images/packages/winter.jpg"];
+
+    private static string? Shorten(string? text) => text is { Length: > 330 } ? text[..330].TrimEnd() + "…" : text;
 }

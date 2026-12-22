@@ -6,11 +6,9 @@
 
 <PageTitle>My Booking | God Valley Resort</PageTitle>
 
-<section class="page-banner" style="background-image:url('images/site/valley.jpg')">
-    <div class="container inner"><h1>My Booking</h1></div>
-</section>
+<PageHead Title="My Booking" />
 
-<section class="container py-5" style="max-width:860px">
+<section class="container pb-5" style="max-width:960px">
     <Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
     @if (booking is null)
     {

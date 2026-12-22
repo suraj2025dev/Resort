@@ -1,95 +1,100 @@
 @page "/about"
 @using GodValley.Application.Features.Cms
-@using GodValley.Domain.Cms
 
 <PageTitle>About Us | God Valley Resort</PageTitle>
 
-<section class="page-banner" style="background-image:url('@(Block("intro")?.Image ?? "images/site/terrace.jpg")')">
-    <div class="container inner">
-        <h1>@(Block("intro")?.Title ?? "Welcome to Resort God Valley")</h1>
-        <a href="booking" class="btn btn-gv-outline bg-white">BOOK NOW</a>
-    </div>
-</section>
+@if (cms is not null)
+{
+    var intro = cms["intro"];
+    <PageHead Section="@intro" Above="@intro.Body" Script="@intro.Subtitle" ScriptClass="grey" BookUrl="booking" Wide="true" />
 
-<section class="container py-5">
-    <div class="row g-5 align-items-center">
-        <div class="col-lg-6">
-            <p class="script-title fs-2 mb-0">@Block("intro")?.Subtitle</p>
-            <h2 class="h3 fw-bold">About Our Resort</h2>
-            @foreach (var p in (Block("intro")?.Body ?? "").Split("\n\n")) { <p>@p</p> }
-            <a href="booking" class="btn btn-gv">Let's Get Started</a>
-        </div>
-        <div class="col-lg-6">
-            <div class="row g-3">
-                <div class="col-6"><img src="images/gallery/g01.jpg" class="w-100 shadow" style="height:220px;object-fit:cover" alt="Reception" loading="lazy" /></div>
-                <div class="col-6"><img src="images/services/pool.jpg" class="w-100 shadow" style="height:220px;object-fit:cover" alt="Pool" loading="lazy" /></div>
-                <div class="col-12"><img src="images/site/dining-hall.jpg" class="w-100 shadow" style="height:220px;object-fit:cover" alt="Dining hall" loading="lazy" /></div>
+    @if (cms["story"] is { IsHidden: false } story)
+    {
+        <section class="story" data-cms="@story.Path" style="--picture:url('@story.Image')">
+            <h2>@story.Title</h2>
+            @foreach (var p in story.Paragraphs) { <p>@p</p> }
+            <p class="story-bold">@story.Subtitle</p>
+            @if (story.HasLink) { <a href="@story.Href" class="btn-line">@story.LinkText</a> }
+        </section>
+    }
+
+    @if (cms["amenities"] is { IsHidden: false } amenities)
+    {
+        <section class="amenities" data-cms="@amenities.Path">
+            <p class="script small">@amenities.Subtitle</p>
+            <h2>@amenities.Title</h2>
+            <div class="amenity-list">
+                @foreach (var a in amenities.Items)
+                {
+                    <div class="amenity">@if (a.Image is not null) { <img src="@a.Image" alt="" loading="lazy" /> }<span>@a.Title</span></div>
+                }
             </div>
-        </div>
-    </div>
-</section>
+        </section>
+    }
 
-<section class="bg-mint py-5">
-    <div class="container">
-        <p class="text-center script-title fs-2 mb-0">Smooth Services</p>
-        <h2 class="text-center h3 fw-bold mb-4">AMENITIES</h2>
-        <div class="d-flex flex-wrap justify-content-center gap-4 mb-5 text-center small">
-            @foreach (var (icon, label) in amenities)
+    @if (cms["features"] is { IsHidden: false } features && features.Items.Count > 0)
+    {
+        <section class="feature-lists" data-cms="@features.Path">
+            @foreach (var f in features.Items)
             {
-                <div style="width:110px"><i class="bi @icon fs-2 text-success"></i><div>@label</div></div>
+                <div class="feature-list">
+                    @if (f.Image is not null) { <img src="@f.Image" alt="" loading="lazy" /> }
+                    <h2>@f.Title</h2>
+                    <ul>@foreach (var line in f.Lines) { <li>@line</li> }</ul>
+                </div>
             }
-        </div>
-        <div class="row g-4">
-            @foreach (var key in new[] { "resort-features", "room-features", "services" })
+        </section>
+    }
+
+    @if (cms["offers"] is { IsHidden: false } offers)
+    {
+        <section class="offers" data-cms="@offers.Path">
+            <p class="script small">@offers.Subtitle</p>
+            <h2>@offers.Title</h2>
+            @foreach (var o in offers.Items)
             {
-                var b = Block(key);
-                if (b is null) continue;
-                <div class="col-md-4">
-                    <div class="bg-white p-4 h-100 shadow-sm">
-                        <h3 class="h5 fw-bold">@b.Title</h3>
-                        <ul class="small mb-0">
-                            @foreach (var line in (b.Body ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries)) { <li>@line</li> }
-                        </ul>
+                <article class="offer">
+                    <img src="@(o.Image ?? "images/site/valley.jpg")" alt="" loading="lazy" />
+                    <div>
+                        <h3>@o.Title</h3>
+                        <p>@o.Body</p>
+                        @if (o.HasLink) { <a href="@(o.LinkUrl ?? "booking")" class="btn-mint">@o.LinkText</a> }
                     </div>
-                </div>
+                </article>
             }
-        </div>
-    </div>
-</section>
+        </section>
+    }
 
-<section class="container py-5">
-    <h2 class="text-center h3 fw-bold mb-4">What we Offer</h2>
-    <div class="row g-4">
-        @foreach (var (img, title, text) in offers)
-        {
-            <div class="col-md-4">
-                <div class="card room-card">
-                    <img src="@img" class="card-img-top" alt="@title" loading="lazy" />
-                    <div class="card-body"><h3 class="h5">@title</h3><p class="small">@text</p><a href="booking" class="btn btn-sm btn-gv">BOOK NOW</a></div>
-                </div>
+    @if (cms["memories"] is { IsHidden: false } memories && Photos.Count > 0)
+    {
+        <section class="memories" data-cms="@memories.Path">
+            <h2 class="memories-script">@memories.Title</h2>
+            <div class="memories-stage">
+                @foreach (var (photo, place) in Placed())
+                {
+                    var p = place;
+                    <button type="button" @key="photo" class="memory @PlaceClass(p)" @onclick="() => first = Wrap(first + p)" aria-label="@photo.Title">
+                        <img src="@photo.Image" alt="@photo.Title" loading="lazy" />
+                    </button>
+                }
             </div>
-        }
-    </div>
-</section>
+        </section>
+    }
+}
 
 @code {
-    private Dictionary<string, ContentBlock> blocks = new();
+    private SitePage? cms;
+    private int first;
 
-    private readonly (string, string)[] amenities =
-    [
-        ("bi-cup-hot", "Free Breakfast"), ("bi-wifi", "Free Internet Access"), ("bi-shop", "On-site Restaurant"), ("bi-bell", "Room Service"),
-        ("bi-water", "Swimming Pool"), ("bi-heart", "Pet Friendly"), ("bi-cast", "In-Room Chromecast"), ("bi-fire", "Barbecue"),
-        ("bi-basket", "Laundry"), ("bi-people", "Meeting Facility"), ("bi-tree", "Campfire"),
-    ];
+    private IReadOnlyList<SiteItem> Photos => cms?["memories"].Items.Where(i => i.Image is not null).ToList() ?? [];
 
-    private readonly (string, string, string)[] offers =
-    [
-        ("images/services/spa.jpg", "Spa & Salon", "Ancient-style massages, yoga and treatments to help you unwind."),
-        ("images/site/dining-hall.jpg", "Restaurant", "Nepali, Indian, Chinese and continental dishes, with a dinner special every night."),
-        ("images/services/camping.jpg", "Camping", "Campfires, tents under the stars and guided hikes in the hills."),
-    ];
+    protected override async Task OnInitializedAsync() => cms = await Run.Do((CmsService s) => s.GetPageAsync("ABOUT"));
 
-    protected override async Task OnInitializedAsync() => blocks = await Run.Do((CmsService s) => s.GetPageAsync("ABOUT"));
+    private static string PlaceClass(int place) => place switch { 0 => "at-middle", < 0 => $"at-left{-place}", _ => $"at-right{place}" };
 
-    private ContentBlock? Block(string key) => blocks.GetValueOrDefault(key);
+    private int Wrap(int i) => (i % Photos.Count + Photos.Count) % Photos.Count;
+
+    /// <summary>The photo in the middle (place 0) and up to two on each side.</summary>
+    private IEnumerable<(SiteItem Photo, int Place)> Placed() =>
+        new[] { 0, 1, -1, 2, -2 }.Take(Photos.Count).Select(place => (Photos[Wrap(first + place)], place));
 }

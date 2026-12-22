@@ -1,0 +1,47 @@
+@using GodValley.Domain.Cms
+
+@* Four columns of photos with the heights of the design. Photos are dealt out row by row, so the first ones are on top. *@
+<div class="masonry">
+    @for (var c = 0; c < Heights.Length; c++)
+    {
+        var column = c;
+        <div class="masonry-col">
+            @foreach (var (photo, height) in Column(column))
+            {
+                <button type="button" style="aspect-ratio:372/@height" @onclick="() => open = photo" aria-label="@(photo.Caption ?? "Open photo")">
+                    <img src="@photo.Url" alt="@(photo.Caption ?? "Gallery photo")" loading="lazy" />
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@if (open is not null)
+{
+    <div class="lightbox" @onclick="() => open = null" role="dialog" aria-label="Photo">
+        <img src="@open.Url" alt="@(open.Caption ?? "")" />
+        @if (open.Caption is not null) { <p>@open.Caption</p> }
+    </div>
+}
+
+@code {
+    /// <summary>How many photos fill the pattern once.</summary>
+    public const int PageSize = 11;
+
+    private static readonly int[][] Heights = [[486, 270, 215], [351, 215, 349], [540, 486], [215, 490, 272]];
+
+    [Parameter, EditorRequired] public IReadOnlyList<GalleryImage> Photos { get; set; } = [];
+
+    private GalleryImage? open;
+
+    private IEnumerable<(GalleryImage Photo, int Height)> Column(int column) =>
+        Slots().Zip(Photos, (slot, photo) => (slot, photo)).Where(x => x.slot.Column == column).Select(x => (x.photo, x.slot.Height));
+
+    private static IEnumerable<(int Column, int Height)> Slots()
+    {
+        while (true)
+            for (var row = 0; row < 3; row++)
+                for (var c = 0; c < Heights.Length; c++)
+                    if (row < Heights[c].Length) yield return (c, Heights[c][row]);
+    }
+}

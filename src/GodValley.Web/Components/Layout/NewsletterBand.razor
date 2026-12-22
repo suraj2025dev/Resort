@@ -1,28 +1,45 @@
-<section class="newsletter" id="newsletter">
-    <div class="container text-center">
-        <h2 class="script-title display-5 mb-1">News Letter</h2>
-        <p>Subscribe to the newsletter to get updates on news and promotions</p>
-        @if (AssignedRenderMode is null && !RendererInfo.IsInteractive)
+@using GodValley.Application.Features.Cms
+@inject ServiceRunner Run
+
+@if (!Section.IsHidden)
+{
+    <section class="@(Offers ? "offers-band" : "newsletter")" id="newsletter" data-cms="@Section.Path">
+        @if (Offers)
         {
-            <a class="btn btn-gv" href="/#newsletter">Subscribe</a>
+            <p class="offers-text">@foreach (var line in SiteSection.SplitLines(Section.Body)) { <span>@line</span> }</p>
         }
-        else if (done)
+        else
         {
-            <p class="text-success fw-bold">Thank you! You are subscribed.</p>
+            <h2>@Section.Title</h2>
+            <p>@Section.Subtitle</p>
+        }
+        @if (done)
+        {
+            <p class="newsletter-done" role="status">Thank you! You are subscribed.</p>
+        }
+        else if (!RendererInfo.IsInteractive && AssignedRenderMode is null)
+        {
+            @* Sign-in pages are plain pages without live forms, so the box leads to the one on the home page. *@
+            <a class="newsletter-form" href="/#newsletter"><span class="field">Your Email Address</span><span class="send" aria-hidden="true"><img src="images/design/paper-plane.png" alt="" /></span></a>
         }
         else
         {
             <form class="newsletter-form" @onsubmit="Subscribe" @formname="newsletter">
-                <input type="email" class="form-control" placeholder="Your Email Address" aria-label="Email address" @bind="email" required />
-                <button type="submit" class="btn btn-gv" aria-label="Subscribe"><i class="bi bi-send"></i></button>
+                <input type="email" class="field" placeholder="@(Offers ? "your email address..." : "Your Email Address")" aria-label="Email address" @bind="email" required />
+                <button type="submit" class="send" aria-label="Subscribe">
+                    @if (Offers) { <span>SUBSCRIBE NOW</span> } else { <img src="images/design/paper-plane.png" alt="" /> }
+                </button>
             </form>
-            @if (error is not null) { <p class="text-danger small mt-2">@error</p> }
         }
-    </div>
-</section>
+        @if (error is not null) { <p class="newsletter-error" role="alert">@error</p> }
+    </section>
+}
 
 @code {
-    [Inject] private ServiceRunner Run { get; set; } = default!;
+    [Parameter, EditorRequired] public SiteSection Section { get; set; } = default!;
+    /// <summary>The green bar "Sign up for exclusive offers" instead of the "News Letter" box.</summary>
+    [Parameter] public bool Offers { get; set; }
+
     private string? email;
     private string? error;
     private bool done;
@@ -32,7 +49,7 @@
         error = null;
         try
         {
-            await Run.Do((GodValley.Application.Features.Cms.CmsService s) => s.SubscribeAsync(email ?? ""));
+            await Run.Do((CmsService s) => s.SubscribeAsync(email ?? ""));
             done = true;
         }
         catch (DomainException ex) { error = ex.Message; }

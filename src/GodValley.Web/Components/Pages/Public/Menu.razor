@@ -1,43 +1,57 @@
 @page "/restaurant/menu"
+@using GodValley.Application.Features.Cms
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Restaurant
 
 <PageTitle>Menu | God Valley Resort</PageTitle>
 
-<section class="container py-5">
-    <h1 class="text-center fw-bold h2 mb-0">OUR MENU</h1>
-    <p class="text-center script-title fs-2">Taste of the Himalayas</p>
-    <div class="d-flex justify-content-center gap-2 flex-wrap mb-4">
-        <button class="btn btn-sm @(category is null ? "btn-gv" : "btn-outline-secondary")" @onclick="() => category = null">ALL</button>
-        @foreach (var c in categories.Where(c => dishes.Any(d => d.CategoryId == c.Id)))
+@if (cms is not null)
+{
+    var intro = cms["intro"];
+    <PageHead Section="@intro" Script="@intro.Subtitle" />
+    <Ornament Kind="arrow" />
+
+    <section class="menu-panel">
+        @if (dishes.Count > 0)
         {
-            var id = c.Id;
-            <button class="btn btn-sm @(category == id ? "btn-gv" : "btn-outline-secondary")" @onclick="() => category = id">@c.Title.ToUpperInvariant()</button>
+            <div class="tab-row menu-tabs" role="group" aria-label="Kinds of dishes">
+                <button type="button" class="@(category is null ? "on" : "")" @onclick="() => category = null">ALL</button>
+                @foreach (var c in categories.Where(c => dishes.Any(d => d.CategoryId == c.Id)))
+                {
+                    var id = c.Id;
+                    <button type="button" class="@(category == id ? "on" : "")" @onclick="() => category = id">@c.Title</button>
+                }
+            </div>
         }
-    </div>
-    @foreach (var group in dishes.Where(d => category is null || d.CategoryId == category).GroupBy(d => d.Category))
-    {
-        <h2 class="h4 fw-bold mt-4 border-bottom pb-2">@group.Key</h2>
-        <div class="row g-3">
-            @foreach (var d in group)
+        @if (dishes.Count == 0) { <p class="empty-note">Our menu is being updated. Please ask our team what is cooking today.</p> }
+        <div class="dishes">
+            @foreach (var d in dishes.Where(d => category is null || d.CategoryId == category))
             {
-                <div class="col-md-6">
-                    <div class="d-flex gap-3 align-items-center">
-                        @if (d.Image is not null) { <img src="@d.Image" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:50%" loading="lazy" /> }
-                        <div class="flex-grow-1">
-                            <div class="d-flex justify-content-between"><strong>@d.Title</strong><strong>@Fmt.Npr(d.Rate)</strong></div>
-                            <div class="small text-muted">@d.Description</div>
-                        </div>
-                    </div>
-                </div>
+                <article class="dish" @key="d.Id">
+                    <img src="@(d.Image ?? "images/food/platter.jpg")" alt="" loading="lazy" />
+                    <div><h2>@d.Title</h2>@if (!string.IsNullOrWhiteSpace(d.Description)) { <p>@d.Description</p> }<strong>@Fmt.Npr(d.Rate)</strong></div>
+                </article>
             }
         </div>
+        @if (dishes.Count > 0) { <p class="menu-note">Prices are in Nepali Rupees. Service charge and VAT are added to the bill.</p> }
+    </section>
+    <Ornament />
+
+    @if (cms["promo"] is { IsHidden: false } promo)
+    {
+        <section class="menu-promo" data-cms="@promo.Path">
+            <div>
+                <p class="kicker-line">@promo.Subtitle</p>
+                <h2>@promo.Title</h2>
+                <div class="promo-cols">@foreach (var p in promo.Paragraphs.Take(2)) { <p>@p</p> }</div>
+            </div>
+            <img src="@promo.Image" alt="" loading="lazy" />
+        </section>
     }
-    <p class="small text-muted mt-4">Prices are in Nepali Rupees. 10% service charge and 13% VAT apply.</p>
-    <div class="text-center"><a href="restaurant/reserve" class="btn btn-gv">RESERVE A TABLE</a></div>
-</section>
+}
 
 @code {
+    private SitePage? cms;
     private List<FoodCategory> categories = [];
     private IReadOnlyList<DishDto> dishes = [];
     private Guid? category;
@@ -46,5 +60,6 @@
     {
         categories = await Run.Do((MenuService s) => s.ListCategoriesAsync());
         dishes = await Run.Do((MenuService s) => s.ListDishesAsync(availableOnly: true));
+        cms = await Run.Do((CmsService s) => s.GetPageAsync("MENU"));
     }
 }

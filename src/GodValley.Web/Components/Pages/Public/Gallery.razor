@@ -1,40 +1,70 @@
 @page "/gallery"
 @using GodValley.Application.Features.Cms
+@using GodValley.Application.Features.Settings
 @using GodValley.Domain.Cms
+@using GodValley.Domain.Settings
 
 <PageTitle>Gallery | God Valley Resort</PageTitle>
 
-<section class="container py-5 text-center">
-    <h1 class="fw-bold h2 mb-0">OUR GALLERY</h1>
-    <p class="script-title display-6">Some Memories Shared</p>
-    <div class="d-flex justify-content-center gap-2 flex-wrap mb-4">
-        <button class="btn btn-sm @(category is null ? "btn-gv" : "btn-outline-secondary")" @onclick="() => category = null">All</button>
-        @foreach (var c in images.Select(i => i.Category).Distinct())
-        {
-            var cat = c;
-            <button class="btn btn-sm @(category == cat ? "btn-gv" : "btn-outline-secondary")" @onclick="() => category = cat">@cat</button>
-        }
-    </div>
-    <div class="gallery-grid text-start">
-        @foreach (var g in images.Where(i => category is null || i.Category == category))
-        {
-            var img = g;
-            <img src="@img.Url" alt="@(img.Caption ?? "Gallery photo")" loading="lazy" @onclick="() => open = img" />
-        }
-    </div>
-</section>
-
-@if (open is not null)
+@if (cms is not null)
 {
-    <div class="lightbox" @onclick="() => open = null" role="dialog" aria-label="Photo">
-        <img src="@open.Url" alt="@(open.Caption ?? "")" />
-    </div>
+    var intro = cms["intro"];
+    <PageHead Section="@intro" Script="@intro.Subtitle" ScriptClass="montez" BookUrl="booking" Wide="true" />
+
+    <section class="gallery-panel">
+        @if (images.Count > 0)
+        {
+            <div class="tab-row" role="group" aria-label="Photo categories">
+                <button type="button" class="@(category is null ? "on" : "")" @onclick="() => Show(null)">ALL</button>
+                @foreach (var c in images.Select(i => i.Category).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    var cat = c;
+                    <button type="button" class="@(category == cat ? "on" : "")" @onclick="() => Show(cat)">@cat</button>
+                }
+            </div>
+        }
+        @if (images.Count == 0) { <p class="empty-note">Photos are coming soon.</p> }
+        <MasonryGallery Photos="@Shown.Take(limit).ToList()" />
+        @if (Shown.Count > limit) { <button type="button" class="view-more" @onclick="() => limit += MasonryGallery.PageSize">View More</button> }
+    </section>
+
+    @if (cms["promo"] is { IsHidden: false } promo)
+    {
+        <section class="promo" data-cms="@promo.Path">
+            <div class="promo-pictures">
+                <span class="promo-side">RESTAURANT</span>
+                @foreach (var picture in promo.Items.Where(i => i.Image is not null).Take(2)) { <img src="@picture.Image" alt="@picture.Title" loading="lazy" /> }
+                <span class="promo-side second">FRESH FOOD</span>
+            </div>
+            <div class="promo-text">
+                <p class="kicker-line">@promo.Subtitle</p>
+                <h2>@promo.Title</h2>
+                @if (profile is not null) { <p class="promo-hours">Open Daily: @Fmt.Time(profile.RestaurantOpens).ToLowerInvariant() - @Fmt.Time(profile.RestaurantCloses).ToLowerInvariant()</p> }
+                @if (promo.HasLink) { <a href="@promo.Href" class="btn-soft">@promo.LinkText</a> }
+            </div>
+        </section>
+    }
 }
 
 @code {
+    private SitePage? cms;
+    private ResortProfile? profile;
     private List<GalleryImage> images = [];
     private string? category;
-    private GalleryImage? open;
+    private int limit = MasonryGallery.PageSize;
 
-    protected override async Task OnInitializedAsync() => images = await Run.Do((CmsService s) => s.ListGalleryAsync(true));
+    private List<GalleryImage> Shown => images.Where(i => category is null || i.Category.Equals(category, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        images = await Run.Do((CmsService s) => s.ListGalleryAsync(true));
+        profile = await Run.Do((SettingsService s) => s.GetProfileAsync());
+        cms = await Run.Do((CmsService s) => s.GetPageAsync("GALLERY"));
+    }
+
+    private void Show(string? cat)
+    {
+        category = cat;
+        limit = MasonryGallery.PageSize;
+    }
 }

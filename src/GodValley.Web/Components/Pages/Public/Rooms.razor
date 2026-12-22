@@ -1,64 +1,100 @@
 @page "/rooms"
+@using GodValley.Application.Features.Branches
 @using GodValley.Application.Features.Cms
 @using GodValley.Application.Features.Rooms
-@using GodValley.Domain.Cms
 
 <PageTitle>Rooms &amp; Suites | God Valley Resort</PageTitle>
 
-<section class="page-banner" style="background-image:url('@(intro?.Image ?? "images/rooms/king-1.jpg")')">
-    <div class="container inner">
-        <h1>ROOMS &amp; SUITES</h1>
-        <a href="booking" class="btn btn-gv-outline bg-white">BOOK NOW</a>
-    </div>
-</section>
+@if (cms is not null)
+{
+    var intro = cms["intro"];
+    <PageHead Section="@intro" BookUrl="booking" />
+    @if (!string.IsNullOrWhiteSpace(intro.Body))
+    {
+        <div class="rooms-intro">@foreach (var p in intro.Paragraphs) { <p>@p</p> }</div>
+    }
 
-<section class="container py-5 text-center" style="max-width:900px">
-    <h2 class="script-title display-5">@(intro?.Title ?? "A tradition of warmth")</h2>
-    <p>@intro?.Body</p>
-</section>
-
-<section class="container pb-5">
-    <div class="row g-4">
-        @foreach (var room in rooms)
+    <section class="rooms-list">
+        @if (locations.Count > 1)
         {
-            <div class="col-md-6 col-lg-4">
-                <div class="card room-card">
-                    <img src="@room.CoverImage" class="card-img-top" alt="@room.Name" loading="lazy" />
-                    <div class="card-body d-flex flex-column">
-                        <h3 class="h5 mb-1">@room.Name</h3>
-                        @if (room.BranchName is not null) { <div class="small"><i class="bi bi-geo-alt" aria-hidden="true"></i> @room.BranchName</div> }
-                        <div class="price mb-2">@Fmt.Npr(room.RatePerNight) <small class="fw-normal text-muted">/ night</small></div>
-                        <p class="small text-muted mb-2">
-                            <i class="bi bi-people"></i> @room.MaxGuests Guests
-                            @if (room.BedInfo is not null) { <span class="ms-2"><i class="bi bi-hospital"></i> @room.BedInfo</span> }
-                            @if (room.Size is not null) { <span class="ms-2"><i class="bi bi-arrows-angle-expand"></i> @room.Size</span> }
-                        </p>
-                        <p class="small flex-grow-1">@room.Tagline</p>
-                        <div class="d-flex gap-2">
-                            <a href="rooms/@room.Id" class="btn btn-outline-dark flex-fill">SEE DETAILS</a>
-                            <a href="booking?room=@room.Id" class="btn btn-gv flex-fill">BOOK NOW</a>
-                        </div>
-                    </div>
-                </div>
+            <div class="tab-row spaced" role="group" aria-label="Locations">
+                <button type="button" class="@(at is null ? "on" : "")" @onclick="() => at = null">ALL LOCATIONS</button>
+                @foreach (var l in locations)
+                {
+                    var id = l.Id;
+                    <button type="button" class="@(at == id ? "on" : "")" @onclick="() => at = id">@l.Name</button>
+                }
             </div>
         }
-    </div>
-</section>
+        @if (kinds.Count > 1)
+        {
+            <div class="tab-row spaced" role="group" aria-label="Kinds of rooms">
+                <button type="button" class="@(only is null ? "on" : "")" @onclick="() => only = null">ALL</button>
+                @foreach (var kind in kinds)
+                {
+                    <button type="button" class="@(only == kind ? "on" : "")" @onclick="() => only = kind">@kind</button>
+                }
+            </div>
+        }
+        @if (rooms.Count == 0) { <p class="empty-note">Our rooms are being prepared for the website. Please contact us to book a stay.</p> }
+        <div class="room-cards">
+            @{ var shown = rooms.Where(r => (only is null || r.Name == only) && (at is null || r.BranchId == at)).ToList(); }
+            @if (shown.Count == 0 && rooms.Count > 0) { <p class="empty-note">This location has no rooms of this kind.</p> }
+            @for (var i = 0; i < shown.Count; i++)
+            {
+                var room = shown[i];
+                // Two cards side by side, then one across the page. A card left alone in its row is wide as well.
+                var wide = i % 3 == 2 || (i % 3 == 0 && i == shown.Count - 1);
+                <article class="room-card @(wide ? "wide" : "") @(room.BranchName is null ? "" : "located")" @key="room.Id">
+                    <img class="room-photo" src="@room.CoverImage" alt="@room.Name" loading="lazy" />
+                    <div class="room-info">
+                        <h2>@room.Name</h2>
+                        <p class="room-price">@Fmt.Npr(room.RatePerNight)</p>
+                        @if (room.BranchName is not null) { <p class="room-fact"><i class="bi bi-geo-alt" aria-hidden="true"></i> @room.BranchName</p> }
+                        @if (wide)
+                        {
+                            @if (room.Size is not null) { <p class="room-fact"><img src="images/design/size.png" alt="" /> @room.Size</p> }
+                            @if (room.BedInfo is not null) { <p class="room-fact"><img src="images/design/bed.png" alt="" /> @room.BedInfo</p> }
+                            <p class="room-fact"><img src="images/design/guests.png" alt="" /> @room.MaxGuests Guest Max</p>
+                            @if (AmenityIcons.For(room.Amenities).Any())
+                            {
+                                <h3>AMENITIES</h3>
+                                <p class="room-icons">@foreach (var (icon, label) in AmenityIcons.For(room.Amenities)) { <img src="images/design/@(icon).png" alt="@label" title="@label" /> }</p>
+                            }
+                        }
+                        else
+                        {
+                            <p class="room-fact"><img src="images/design/guests.png" alt="" /> @room.MaxGuests Guest</p>
+                        }
+                        <a href="rooms/@room.Id" class="btn-mint framed">SEE DETAILS</a>
+                    </div>
+                </article>
+            }
+        </div>
+    </section>
 
-<section class="bg-mint py-4">
-    <div class="container">
-        <h2 class="h4 fw-bold text-center mb-3">BOOK NOW</h2>
-        <BookingWidget />
-    </div>
-</section>
+    @if (cms["booking"] is { IsHidden: false } booking)
+    {
+        <section class="rooms-booking" data-cms="@booking.Path">
+            <h2>@booking.Title</h2>
+            <BookingWidget Style="BookingWidget.WidgetStyle.Bar" />
+        </section>
+    }
+}
 
 @code {
+    private SitePage? cms;
     private IReadOnlyList<RoomCardDto> rooms = [];
-    private ContentBlock? intro;
+    private List<string> kinds = [];
+    private IReadOnlyList<LocationDto> locations = [];
+    private string? only;
+    private Guid? at;
 
     protected override async Task OnInitializedAsync()
     {
         rooms = await Run.Do((RoomService s) => s.ListOffersAsync());
-        intro = (await Run.Do((CmsService s) => s.GetPageAsync("ROOMS"))).GetValueOrDefault("intro");
+        kinds = rooms.Select(r => r.Name).Distinct().ToList();
+        locations = await Run.Do((BranchService s) => s.ListForRoomsAsync());
+        cms = await Run.Do((CmsService s) => s.GetPageAsync("ROOMS"));
     }
 }

@@ -1,0 +1,16 @@
+@using GodValley.Domain.Settings
+
+@foreach (var (url, name, icon) in Links)
+{
+    <a href="@url" target="_blank" rel="noopener" title="@name"><img src="images/design/@(icon).png" alt="@name" /></a>
+}
+
+@code {
+    [Parameter] public ResortProfile? Profile { get; set; }
+
+    // Only the accounts filled in under Settings, General are shown.
+    private IEnumerable<(string Url, string Name, string Icon)> Links =>
+        new[] { (Profile?.FacebookUrl, "Facebook", "facebook"), (Profile?.TripAdvisorUrl, "TripAdvisor", "tripadvisor"), (Profile?.InstagramUrl, "Instagram", "instagram") }
+            .Where(l => l.Item1?.StartsWith("http", StringComparison.OrdinalIgnoreCase) == true)
+            .Select(l => (l.Item1!, l.Item2, l.Item3));
+}

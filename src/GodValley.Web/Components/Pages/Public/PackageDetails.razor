@@ -6,91 +6,73 @@
 @if (package is null)
 {
     <PageTitle>Package | God Valley Resort</PageTitle>
-    <div class="container py-5 text-center">@(loaded ? "This package could not be found." : "Loading…")</div>
+    <p class="empty-note tall">@(loaded ? "This package could not be found." : "Loading…")</p>
 }
 else
 {
     <PageTitle>@package.Title | God Valley Resort</PageTitle>
-    <section class="container pt-4 text-center">
-        <h1 class="fw-bold text-uppercase">@package.Title</h1>
-        <p class="script-title fs-2">@(package.Subtitle ?? "Experience our " + package.Title)</p>
-        <div class="position-relative">
-            <img src="@package.Images.ElementAtOrDefault(imageIndex)" alt="@package.Title" class="w-100" style="max-height:460px;object-fit:cover" />
-            @if (package.Images.Count > 1)
-            {
-                <button class="btn btn-link text-white fs-2 position-absolute top-50 start-0 translate-middle-y" aria-label="Previous photo" @onclick="() => imageIndex = (imageIndex + package.Images.Count - 1) % package.Images.Count"><i class="bi bi-chevron-left"></i></button>
-                <button class="btn btn-link text-white fs-2 position-absolute top-50 end-0 translate-middle-y" aria-label="Next photo" @onclick="() => imageIndex = (imageIndex + 1) % package.Images.Count"><i class="bi bi-chevron-right"></i></button>
-            }
-        </div>
-    </section>
+    <PageHead Title="@package.Title" Script="@(package.Subtitle ?? "Experience our " + package.Title)" />
 
-    <section class="container py-4">
-        <h2 class="h3">@package.Title</h2>
-        <p>@package.Description</p>
-        <ul class="nav nav-tabs mb-3"><li class="nav-item"><span class="nav-link active">@package.Duration</span></li></ul>
-        <div class="row g-4">
-            <div class="col-lg-7">
-                <h3 class="h5">This Package Includes:</h3>
-                <ul>
-                    @foreach (var i in package.Contents) { <li class="small">@i</li> }
-                </ul>
+    <section class="package-main">
+        <PhotoSlider @key="package.Id" Images="@(package.Images.Count > 0 ? package.Images : ["images/packages/winter.jpg"])" Alt="@package.Title" />
+        <h2>@package.Title</h2>
+        <p class="package-about">@package.Description</p>
+        <div class="tab-line"><span>@package.Duration</span></div>
+        <div class="package-cols">
+            <div class="package-includes">
+                <h3>This Package Includes:</h3>
+                <ul>@foreach (var i in package.Contents) { <li>@i</li> }</ul>
             </div>
-            <div class="col-lg-5">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <div><span class="fs-5 fw-bold">@Fmt.Npr(package.PricePerPerson)</span><br /><small>per person@(package.Items.Count > 0 ? $", for {package.PricedForGuests} guest(s)" : "")</small></div>
-                    <a href="booking?package=@package.Id" class="btn btn-gv-outline px-4">BOOK THIS PACKAGE</a>
+            <div class="package-side">
+                <div class="package-buy">
+                    <p>@Fmt.Npr(package.PricePerPerson)<small>per Person@(package.Items.Count > 0 ? $", for {package.PricedForGuests} guest(s)" : "")</small></p>
+                    <a href="packages/@package.Id/enquiry" class="btn-line round">ENQUIRE</a>
                 </div>
                 @if (package.IncludesRooms)
                 {
-                    <p class="small text-muted">The room is part of the package price. The price changes with the number of guests and nights you choose, and any other room you add is charged at its own rate.</p>
+                    <p class="package-note">The room is part of the package price. The price changes with the number of guests and nights you choose, and any other room you add is charged at its own rate.</p>
                 }
-                else
+                else if (rooms.Count > 0)
                 {
-                <h3 class="h6 fw-bold">Choice of Room</h3>
-                <table class="table table-sm small">
-                    <thead><tr><th>Room category</th><th class="text-end">Per night</th><th class="text-end">Sleeps</th></tr></thead>
-                    <tbody>
-                        @foreach (var r in rooms)
-                        {
-                            <tr><td>@r.Name</td><td class="text-end">@Fmt.Npr(r.RatePerNight)</td><td class="text-end">@r.MaxGuests</td></tr>
-                        }
-                    </tbody>
-                </table>
-                <p class="small text-muted">The package price is per guest and is added on top of the room you choose.</p>
+                    <div class="tab-line right"><span>Choice of Room</span></div>
+                    <table class="room-table">
+                        <thead><tr><th>ROOM CATEGORY</th><th>Room Price</th><th>Sleeps</th></tr></thead>
+                        <tbody>
+                            @foreach (var r in rooms)
+                            {
+                                <tr>
+                                    <td>@r.Name<span class="room-icons">@foreach (var (icon, label) in AmenityIcons.For(r.Amenities)) { <img src="images/design/@(icon).png" alt="@label" title="@label" /> }</span></td>
+                                    <td><strong>@Fmt.Npr(r.RatePerNight)</strong><small>per night</small></td>
+                                    <td><strong>@r.MaxGuests</strong><small>guests</small></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    <p class="package-note">The package price is per guest and is added on top of the room you choose.</p>
                 }
             </div>
         </div>
     </section>
 
-    @if (others.Count > 0)
-    {
-        <section class="bg-sand py-5">
-            <div class="container">
-                <span class="ornament"></span>
-                <h2 class="text-center h5 mb-0">View</h2>
-                <h2 class="text-center h3 mb-4">More Packages</h2>
-                <div class="row g-4">
-                    @foreach (var o in others)
-                    {
-                        <div class="col-md-4">
-                            <img src="@o.CoverImage" alt="@o.Title" class="w-100 shadow" style="height:240px;object-fit:cover" loading="lazy" />
-                            <h3 class="h5 mt-3">@o.Title</h3>
-                            <p class="small">@o.Subtitle</p>
-                            <a href="packages/@o.Id" class="fw-bold text-dark text-decoration-none small">SEE DETAILS <i class="bi bi-chevron-right"></i></a>
-                        </div>
-                    }
-                </div>
-            </div>
-        </section>
-    }
-
-    <section class="container py-5">
-        <div class="mx-auto text-center p-4" style="max-width:700px;background:#e9e9e9">
-            <h2 class="h3">BE OUR GUEST</h2>
-            <p class="fst-italic">Book with us for the best available rate</p>
-            <a href="booking?package=@package.Id" class="btn btn-gv btn-lg px-5">BOOK NOW</a>
-        </div>
-    </section>
+    <Ornament Class="on-edge" />
+    <div class="sand-band">
+        @if (others.Count > 0)
+        {
+            <h2 class="more-title">View<strong>More Packages</strong></h2>
+            <section class="more-cards">
+                @foreach (var o in others)
+                {
+                    <article>
+                        <a href="packages/@o.Id" class="more-photo"><img src="@(o.CoverImage ?? "images/packages/winter.jpg")" alt="@o.Title" loading="lazy" /></a>
+                        <h3>@o.Title</h3>
+                        <p class="more-text">@o.Subtitle</p>
+                        <a href="packages/@o.Id" class="more-link">SEE DETAILS <i class="bi bi-chevron-right"></i></a>
+                    </article>
+                }
+            </section>
+        }
+        <GuestBox Href="@($"booking?package={package.Id}")" />
+    </div>
 }
 
 @code {
@@ -99,11 +81,9 @@ else
     private List<Package> others = [];
     private IReadOnlyList<RoomCardDto> rooms = [];
     private bool loaded;
-    private int imageIndex;
 
     protected override async Task OnParametersSetAsync()
     {
-        imageIndex = 0;
         var all = await Run.Do((PackageService s) => s.ListAsync(activeOnly: true));
         package = all.FirstOrDefault(p => p.Id == Id);
         others = all.Where(p => p.Id != Id).Take(3).ToList();

@@ -1,59 +1,267 @@
 @page "/admin/cms"
 @using GodValley.Application.Features.Cms
-@using GodValley.Domain.Cms
+@inject IJSRuntime Js
+@implements IDisposable
 
 <PageTitle>Website Pages | God Valley Admin</PageTitle>
 
-<h1 class="admin-title">Website Pages</h1>
-<div class="d-flex flex-wrap gap-2 mb-3">
-    @foreach (var p in PageNames)
+<h1 class="admin-title">Website Page Content Management</h1>
+<div class="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="Pages">
+    @foreach (var p in SiteCatalog.Pages)
     {
-        var name = p;
-        <button class="cat-pill @(page == name ? "active" : "")" @onclick="() => SetPage(name)">@name</button>
+        var def = p;
+        <button type="button" class="cat-pill @(page == def ? "active" : "")" @onclick="() => OpenPage(def)">@def.Name</button>
     }
 </div>
 <Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
-<div class="small text-muted-2 mb-3">Edit the text and pictures of each section. Changes show on the website straight away.</div>
-<div class="row g-3">
-    @foreach (var b in blocks)
-    {
-        var block = b;
-        <div class="col-xl-6">
-            <div class="panel h-100">
-                <div class="d-flex justify-content-between mb-2"><strong class="text-accent">@block.Key</strong></div>
-                <div class="row g-2">
-                    <div class="col-12"><label class="form-label small" for="t-@block.Id">Title</label><input id="t-@block.Id" class="form-control form-control-sm" @bind="block.Title" /></div>
-                    <div class="col-12"><label class="form-label small" for="s-@block.Id">Subtitle</label><input id="s-@block.Id" class="form-control form-control-sm" @bind="block.Subtitle" /></div>
-                    <div class="col-12"><label class="form-label small" for="b-@block.Id">Text</label><textarea id="b-@block.Id" class="form-control form-control-sm" rows="4" @bind="block.Body"></textarea></div>
-                    <div class="col-12"><label class="form-label small">Picture</label><ImageUpload Images="block.Images" ImagesChanged="v => block.Images = v" Max="1" Folder="cms" /></div>
-                </div>
-                <div class="text-end mt-2"><button class="btn btn-sm btn-accent" disabled="@Busy" @onclick="() => Save(block)">Save section</button></div>
-            </div>
+
+<div class="cms-editor">
+    <div class="cms-preview" @ref="box">
+        <iframe @ref="frame" src="/@route" title="Preview of the page"></iframe>
+    </div>
+
+    <div class="cms-side">
+        <div class="cms-box">
+            <label class="form-label" for="cms-section">Section of the page</label>
+            <select id="cms-section" class="form-select" value="@part?.Def.Key" @onchange="e => Select(e.Value?.ToString(), true)">
+                @if (content is not null)
+                {
+                    @foreach (var s in content.Sections) { <option value="@s.Def.Key">@s.Def.Name@(s.IsHidden ? " (hidden)" : "")</option> }
+                }
+            </select>
+            <p class="cms-hint">Or press a pencil in the page on the left. Changes show on the website straight away.</p>
+            @if (DataLink is { } link) { <p class="cms-hint">@link.Text <a href="@link.Url">@link.Label</a></p> }
         </div>
-    }
+
+        @if (part is not null && HasFields(part.Def.Fields))
+        {
+            var f = part.Def.Fields;
+            @if (f.Image is not null)
+            {
+                <div class="cms-box">
+                    <h2>Select your Image to Replace</h2>
+                    <p class="cms-hint">@f.Image</p>
+                    <ImageUpload Images="form.Images" ImagesChanged="v => form.Images = v" Max="1" Folder="cms" />
+                    <button type="button" class="cms-update" disabled="@Busy" @onclick="SaveSection">Update</button>
+                </div>
+            }
+            <div class="cms-box">
+                <h2>Content To be Replaced</h2>
+                <CmsFields Fields="f" Form="form" Prefix="section" />
+                <label class="cms-check"><input type="checkbox" class="form-check-input" @bind="form.Hidden" /> Hide this section on the website</label>
+                <button type="button" class="cms-update" disabled="@Busy" @onclick="SaveSection">Update</button>
+            </div>
+        }
+        else if (part is not null)
+        {
+            <div class="cms-box">
+                <label class="cms-check"><input type="checkbox" class="form-check-input" @bind="form.Hidden" @bind:after="SaveSection" /> Hide this section on the website</label>
+            </div>
+        }
+
+        @if (part?.Def.List is { } list)
+        {
+            <div class="cms-box">
+                <div class="cms-list-head">
+                    <h2>Entries (@part.AllItems.Count)</h2>
+                    <button type="button" class="cms-add" disabled="@(part.AllItems.Count >= list.Max)" @onclick="() => EditItem(null)"><i class="bi bi-plus-lg"></i> Add @list.EntryName</button>
+                </div>
+                @if (part.AllItems.Count == 0) { <p class="cms-hint">Nothing here yet, so this part of the page is empty.</p> }
+                <ul class="cms-list">
+                    @for (var i = 0; i < part.AllItems.Count; i++)
+                    {
+                        var item = part.AllItems[i];
+                        var entry = new SiteItemRef(item.Id, i);
+                        <li class="@(item.IsHidden ? "off" : "")">
+                            @if (item.Image is not null) { <img src="@item.Image" alt="" /> }
+                            <span>@(item.Title ?? item.Body ?? "Picture")@(item.IsHidden ? " (hidden)" : "")</span>
+                            <button type="button" class="action-btn" title="Move up" disabled="@(Busy || i == 0)" @onclick="() => Move(entry, true)"><i class="bi bi-arrow-up"></i></button>
+                            <button type="button" class="action-btn" title="Move down" disabled="@(Busy || i == part.AllItems.Count - 1)" @onclick="() => Move(entry, false)"><i class="bi bi-arrow-down"></i></button>
+                            <button type="button" class="action-btn" title="Edit" @onclick="() => EditItem(entry)"><i class="bi bi-pencil"></i></button>
+                            <button type="button" class="action-btn danger" title="Delete" @onclick="() => deleting = entry"><i class="bi bi-trash"></i></button>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+
+        @if (part is { } current && (current.IsEdited || current.AllItems.Any(i => i.Id is not null)))
+        {
+            <button type="button" class="link-btn" @onclick="() => resetting = true">Put this section back to the original design</button>
+        }
+    </div>
 </div>
 
+@if (part?.Def.List is { } listDef)
+{
+    <Modal Show="editing" ShowChanged="v => editing = v" Title="@($"{(editingEntry is null ? "Add" : "Edit")} {listDef.EntryName}")" Size="md">
+        <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+        <CmsFields Fields="listDef.Fields" Form="itemForm" Prefix="item" />
+        @if (listDef.Fields.Image is not null)
+        {
+            <label class="form-label mt-2">@listDef.Fields.Image</label>
+            @if (listDef.Fields.IconPicker)
+            {
+                <div class="cms-icons">
+                    @foreach (var icon in SiteCatalog.IconChoices)
+                    {
+                        var url = icon;
+                        <button type="button" class="@(itemForm.Images.FirstOrDefault() == url ? "on" : "")" aria-label="@Path.GetFileNameWithoutExtension(url)" @onclick="() => itemForm.Images = [url]"><img src="@url" alt="" /></button>
+                    }
+                </div>
+            }
+            <ImageUpload Images="itemForm.Images" ImagesChanged="v => itemForm.Images = v" Max="1" Folder="cms" />
+        }
+        <label class="cms-check"><input type="checkbox" class="form-check-input" @bind="itemForm.Hidden" /> Hide on the website</label>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-ghost" @onclick="() => editing = false">Cancel</button>
+            <button type="button" class="btn btn-accent" disabled="@Busy" @onclick="SaveItem">Save</button>
+        </div>
+    </Modal>
+}
+
+<ConfirmDialog Show="deleting is not null" ShowChanged="v => { if (!v) deleting = null; }" Title="Delete this entry?"
+               Message="It will be removed from the website. This cannot be undone." ConfirmText="Delete" OnConfirm="DeleteItem" />
+<ConfirmDialog Show="resetting" ShowChanged="v => resetting = v" Title="Put this section back to the original design?"
+               Message="Your own text, pictures and entries in this section will be removed." ConfirmText="Put back" OnConfirm="Reset" />
+
 @code {
-    private static readonly string[] PageNames = ["HOME", "ABOUT", "ROOMS", "PACKAGES", "RESTAURANT", "SERVICES", "CONTACT"];
-    private string page = "HOME";
-    private List<BlockForm> blocks = [];
+    private SitePageDef page = SiteCatalog.Pages[0];
+    private string route = "";
+    private SitePage? content;
+    private SiteSection? part;
+    private CmsForm form = new();
+    private CmsForm itemForm = new();
+    private SiteItemRef? editingEntry;
+    private SiteItemRef? deleting;
+    private bool editing;
+    private bool resetting;
+    private ElementReference box;
+    private ElementReference frame;
+    private DotNetObjectReference<CmsPages>? self;
 
-    private sealed class BlockForm
+    /// <summary>Parts of a page that are filled from another admin screen.</summary>
+    private (string Text, string Label, string Url)? DataLink => part?.Path switch
     {
-        public Guid Id; public string Key = "";
-        public string? Title { get; set; } public string? Subtitle { get; set; } public string? Body { get; set; }
-        public List<string> Images { get; set; } = [];
+        "HOME/rooms" or "ROOMS/intro" => ("The rooms themselves are edited in", "Settings, Resort", "admin/settings/resort"),
+        "HOME/gallery" or "GALLERY/intro" => ("The photos are edited in", "Gallery & Reviews", "admin/cms/gallery"),
+        "HOME/reviews" => ("The reviews are edited in", "Gallery & Reviews", "admin/cms/gallery"),
+        "CONTACT/about" or "CONTACT/map" => ("Address, phone, emails and map link are edited in", "Settings, General", "admin/settings/general"),
+        "PACKAGES/intro" or "BOOKING/services" => ("Packages and services are edited in", "Settings, Resort", "admin/settings/resort"),
+        "RESTAURANT/specialities" or "RESTAURANT/highlights" or "MENU/intro" => ("The dishes are edited in", "Settings, Restaurant", "admin/settings/restaurant"),
+        "RESTAURANT/dining" => ("Opening hours and phone are edited in", "Settings, General", "admin/settings/general"),
+        _ => null,
+    };
+
+    private static bool HasFields(SiteFields f) => (f.Title ?? f.Subtitle ?? f.Body ?? f.Image) is not null || f.Link;
+
+    protected override async Task OnInitializedAsync()
+    {
+        route = page.Route;
+        await Load(page.Sections[0].Key);
     }
 
-    protected override Task OnInitializedAsync() => Load();
-    private Task SetPage(string p) { page = p; ClearMessages(); return Load(); }
-
-    private async Task Load()
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        var list = await Run.Do((CmsService s) => s.ListBlocksAsync(page));
-        blocks = list.Select(b => new BlockForm { Id = b.Id, Key = b.Key, Title = b.Title, Subtitle = b.Subtitle, Body = b.Body, Images = b.Image is null ? [] : [b.Image] }).ToList();
+        if (!firstRender) return;
+        self = DotNetObjectReference.Create(this);
+        await Js.InvokeVoidAsync("gv.cmsPreview.start", box, frame, self);
+        await Highlight(false);
     }
 
-    private Task Save(BlockForm b) =>
-        Attempt(() => Run.Do((CmsService s) => s.UpdateBlockAsync(b.Id, b.Title, b.Subtitle, b.Body, b.Images.FirstOrDefault())), $"Section \"{b.Key}\" saved.");
+    private async Task OpenPage(SitePageDef def)
+    {
+        page = def;
+        route = def.Route;
+        ClearMessages();
+        await Load(def.Sections[0].Key);
+        await Highlight(false);
+    }
+
+    private async Task Load(string key)
+    {
+        content = await Run.Do((CmsService s) => s.GetPageAsync(page.Key));
+        part = content[key];
+        form = CmsForm.From(part);
+    }
+
+    private async Task Select(string? key, bool scroll)
+    {
+        if (content is null || page.Sections.All(s => s.Key != key)) return;
+        ClearMessages();
+        part = content[key!];
+        form = CmsForm.From(part);
+        // Some sections are shown on another address, such as the sign-in text.
+        route = part.Def.Route ?? page.Route;
+        await Highlight(scroll);
+    }
+
+    [JSInvokable]
+    public async Task SelectFromPreview(string path)
+    {
+        var parts = path.Split('/');
+        if (parts.Length != 2) return;
+        if (parts[0] != page.Key)
+        {
+            // The footer and other shared boxes belong to their own page in the list. The preview stays where it is.
+            if (SiteCatalog.Pages.FirstOrDefault(p => p.Key == parts[0]) is not { } other) return;
+            var shown = route;
+            page = other;
+            content = await Run.Do((CmsService s) => s.GetPageAsync(page.Key));
+            await Select(parts[1], false);
+            route = shown;
+        }
+        else await Select(parts[1], false);
+        StateHasChanged();
+    }
+
+    private async Task Highlight(bool scroll) => await Js.InvokeVoidAsync("gv.cmsPreview.select", frame, part?.Path, scroll);
+
+    private async Task Changed()
+    {
+        await Load(part!.Def.Key);
+        await Js.InvokeVoidAsync("gv.cmsPreview.reload", frame);
+    }
+
+    private async Task SaveSection()
+    {
+        if (await Attempt(() => Run.Do((CmsService s) => s.SaveSectionAsync(page.Key, part!.Def.Key, form.ToText(), form.Hidden)), $"\"{part!.Def.Name}\" was updated."))
+            await Changed();
+    }
+
+    private async Task Reset()
+    {
+        resetting = false;
+        if (await Attempt(() => Run.Do((CmsService s) => s.ResetSectionAsync(page.Key, part!.Def.Key)), $"\"{part!.Def.Name}\" is back to the original design."))
+            await Changed();
+    }
+
+    private void EditItem(SiteItemRef? entry)
+    {
+        ClearMessages();
+        editingEntry = entry;
+        itemForm = entry is null ? new CmsForm() : CmsForm.From(part!.AllItems[entry.Index]);
+        editing = true;
+    }
+
+    private async Task SaveItem()
+    {
+        if (!await Attempt(() => Run.Do((CmsService s) => s.SaveItemAsync(page.Key, part!.Def.Key, editingEntry, itemForm.ToText(), itemForm.Hidden)), "Saved.")) return;
+        editing = false;
+        await Changed();
+    }
+
+    private async Task DeleteItem()
+    {
+        if (deleting is not { } entry) return;
+        deleting = null;
+        if (await Attempt(() => Run.Do((CmsService s) => s.DeleteItemAsync(page.Key, part!.Def.Key, entry)), "The entry was deleted.")) await Changed();
+    }
+
+    private async Task Move(SiteItemRef entry, bool up)
+    {
+        if (await Attempt(() => Run.Do((CmsService s) => s.MoveItemAsync(page.Key, part!.Def.Key, entry, up)))) await Changed();
+    }
+
+    public void Dispose() => self?.Dispose();
 }

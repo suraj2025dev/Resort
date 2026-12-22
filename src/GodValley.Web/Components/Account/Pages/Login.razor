@@ -5,58 +5,58 @@
 @using Microsoft.AspNetCore.Identity
 @using GodValley.Infrastructure.Identity
 @using GodValley.Application.Abstractions
+@using GodValley.Application.Features.Cms
+@using GodValley.Application.Features.Settings
+@using GodValley.Domain.Settings
 
 @inject IRoleAccess Access
 @inject UserManager<ApplicationUser> UserManager
 @inject SignInManager<ApplicationUser> SignInManager
 @inject ILogger<Login> Logger
 @inject IdentityRedirectManager RedirectManager
+@inject ServiceRunner Run
 
 <PageTitle>Sign in | God Valley Resort</PageTitle>
 
-<section class="auth-hero text-center">
-    <h1 class="script-title display-3 mb-0">Welcome</h1>
-    <p class="fs-4 mb-0">to</p>
-    <h2 class="h3">God Valley Resort &amp; Restaurant</h2>
-    <p class="text-muted">Log in to immerse yourself in our hospitality and your vacation details.</p>
-</section>
+@if (text is not null)
+{
+    <section class="auth-head" data-cms="@text.Path">
+        <h1>@text.Title</h1>
+        <p class="auth-to">to</p>
+        <h2>@(profile?.Name ?? "God Valley Resort & Restaurant")</h2>
+        <p>@text.Subtitle</p>
+        <a class="auth-admin" href="admin">ADMIN</a>
+    </section>
+}
 
 <section class="auth-band">
-    <div class="container" style="max-width:560px">
-        <StatusMessage Message="@errorMessage" />
-        <EditForm EditContext="editContext" method="post" OnSubmit="LoginUser" FormName="login">
-            <DataAnnotationsValidator />
-            <div class="row mb-3 align-items-center">
-                <label for="login-user" class="col-sm-3 col-form-label fs-5">Username</label>
-                <div class="col-sm-9">
-                    <InputText @bind-Value="Input.UserNameOrEmail" id="login-user" class="form-control form-control-lg" autocomplete="username" placeholder="Enter your email or username" />
-                    <ValidationMessage For="() => Input.UserNameOrEmail" class="text-danger small" />
-                </div>
+    <StatusMessage Message="@errorMessage" />
+    <EditForm EditContext="editContext" method="post" OnSubmit="LoginUser" FormName="login">
+        <DataAnnotationsValidator />
+        <div class="auth-row">
+            <label for="login-user">Username</label>
+            <div><InputText @bind-Value="Input.UserNameOrEmail" id="login-user" autocomplete="username" placeholder="Enter your Email or Username" />
+                <ValidationMessage For="() => Input.UserNameOrEmail" /></div>
+        </div>
+        <div class="auth-row">
+            <label for="login-password">Password</label>
+            <div><InputText type="password" @bind-Value="Input.Password" id="login-password" autocomplete="current-password" placeholder="Enter your password" />
+                <ValidationMessage For="() => Input.Password" /></div>
+        </div>
+        <div class="auth-extra">
+            <label><InputCheckbox @bind-Value="Input.RememberMe" /> Remember me</label>
+            <div>
+                <a href="Account/ForgotPassword">Forgot Password</a>
+                <a href="Account/Register@(string.IsNullOrEmpty(ReturnUrl) ? "" : "?ReturnUrl=" + Uri.EscapeDataString(ReturnUrl))">Create New Account</a>
             </div>
-            <div class="row mb-3 align-items-center">
-                <label for="login-password" class="col-sm-3 col-form-label fs-5">Password</label>
-                <div class="col-sm-9">
-                    <InputText type="password" @bind-Value="Input.Password" id="login-password" class="form-control form-control-lg" autocomplete="current-password" placeholder="Enter your password" />
-                    <ValidationMessage For="() => Input.Password" class="text-danger small" />
-                </div>
-            </div>
-            <div class="row mb-4">
-                <div class="col-sm-9 offset-sm-3 d-flex justify-content-between flex-wrap gap-2">
-                    <label class="form-check-label"><InputCheckbox @bind-Value="Input.RememberMe" class="form-check-input me-1" /> Remember me</label>
-                    <div class="text-end">
-                        <a href="Account/ForgotPassword" class="d-block">Forgot password</a>
-                        <a href="Account/Register@(string.IsNullOrEmpty(ReturnUrl) ? "" : "?ReturnUrl=" + Uri.EscapeDataString(ReturnUrl))" class="d-block">Create new account</a>
-                    </div>
-                </div>
-            </div>
-            <div class="text-center">
-                <button type="submit" class="btn btn-gv btn-lg px-5">SIGN IN</button>
-            </div>
-        </EditForm>
-    </div>
+        </div>
+        <button type="submit" class="green-btn auth-go">SIGN IN</button>
+    </EditForm>
 </section>
 
 @code {
+    private SiteSection? text;
+    private ResortProfile? profile;
     private string? errorMessage;
     private EditContext editContext = default!;
 
@@ -68,6 +68,8 @@
     {
         Input ??= new();
         editContext = new EditContext(Input);
+        text = (await Run.Do((CmsService s) => s.GetPageAsync("SHARED")))["login"];
+        profile = await Run.Do((SettingsService s) => s.GetProfileAsync());
         if (HttpMethods.IsGet(HttpContext.Request.Method))
             await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
     }

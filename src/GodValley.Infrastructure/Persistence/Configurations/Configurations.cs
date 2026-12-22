@@ -367,7 +367,10 @@ public class ContentBlockConfig : IEntityTypeConfiguration<ContentBlock>
     {
         b.IgnoreEvents();
         b.HasIndex(x => new { x.Page, x.Key }).IsUnique();
+        b.Property(x => x.Section).HasMaxLength(80);
         b.Property(x => x.Body).HasMaxLength(8000);
+        b.Property(x => x.LinkText).HasMaxLength(100);
+        b.Property(x => x.LinkUrl).HasMaxLength(500);
     }
 }
 

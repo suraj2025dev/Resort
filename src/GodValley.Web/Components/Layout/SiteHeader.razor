@@ -1,0 +1,63 @@
+@using GodValley.Domain.Settings
+@inject IRoleAccess Access
+
+<header class="site-header @(Style switch { HeaderStyle.OverPicture => "over-picture", HeaderStyle.Booking => "with-booking", _ => "" })">
+    @if (Style != HeaderStyle.Booking)
+    {
+        <div class="head-contact">
+            @if (AddressLines.Count > 0)
+            {
+                <div class="head-address"><strong>LOCATION</strong>@foreach (var line in AddressLines) { <span>@line</span> }</div>
+            }
+            @if (Phones.Count > 0)
+            {
+                <div class="head-phones"><strong>CALL FREE</strong>@foreach (var phone in Phones.Take(2)) { <a href="tel:@phone.Replace(" ", "")">@phone</a> }</div>
+            }
+        </div>
+    }
+    <a href="" class="head-logo" aria-label="@(Profile?.Name ?? "God Valley Resort") home"><img src="images/site/logo.png" alt="" /></a>
+    <div class="head-icons">
+        <AuthorizeView>
+            <Authorized><a href="@(Access.Allows(context.User, Permissions.Backoffice) ? "admin" : "account/dashboard")" title="My account"><img src="images/design/customer.png" alt="My account" /></a></Authorized>
+            <NotAuthorized><a href="Account/Login" title="Sign in"><img src="images/design/customer.png" alt="Sign in" /></a></NotAuthorized>
+        </AuthorizeView>
+        <SocialLinks Profile="Profile" />
+    </div>
+    <button class="nav-toggle" type="button" aria-label="Menu" onclick="this.closest('header').classList.toggle('menu-open')"><i class="bi bi-list"></i></button>
+    @* The menu opens without Blazor because the sign-in pages are plain pages. *@
+    <nav class="mainnav" aria-label="Main" onclick="this.closest('header').classList.remove('menu-open')">
+        <NavLink href="" Match="NavLinkMatch.All">HOME</NavLink>
+        <NavLink href="packages">PACKAGES</NavLink>
+        <NavLink href="rooms">ROOMS</NavLink>
+        <NavLink href="gallery">PORTFOLIO</NavLink>
+        <NavLink href="restaurant">RESTAURANT</NavLink>
+        <NavLink href="about">ABOUT US</NavLink>
+        <NavLink href="contact">CONTACT US</NavLink>
+    </nav>
+    @if (Style == HeaderStyle.Booking)
+    {
+        <div class="head-booking"><BookingWidget Style="BookingWidget.WidgetStyle.Header" /></div>
+    }
+</header>
+
+@code {
+    public enum HeaderStyle { Normal, OverPicture, Booking }
+
+    [Parameter] public ResortProfile? Profile { get; set; }
+    [Parameter] public HeaderStyle Style { get; set; }
+
+    private IReadOnlyList<string> Phones => (Profile?.Phones ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>The address on two lines, split at the comma nearest to the middle.</summary>
+    private IReadOnlyList<string> AddressLines
+    {
+        get
+        {
+            var address = Profile?.Address?.Trim() ?? "";
+            if (address == "") return [];
+            var cut = Enumerable.Range(0, address.Length).Where(i => address[i] == ',' && i < address.Length - 1)
+                .OrderBy(i => Math.Abs(i - address.Length / 2)).Cast<int?>().FirstOrDefault();
+            return cut is { } c ? [address[..(c + 1)], address[(c + 1)..].Trim()] : [address];
+        }
+    }
+}

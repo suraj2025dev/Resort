@@ -1,0 +1,7 @@
+<img class="ornament-line @Class" src="images/design/ornament-@(Kind).png" alt="" aria-hidden="true" loading="lazy" />
+
+@code {
+    /// <summary>fleur (grey line), flower (rose garland) or arrow (black arrows).</summary>
+    [Parameter] public string Kind { get; set; } = "fleur";
+    [Parameter] public string? Class { get; set; }
+}

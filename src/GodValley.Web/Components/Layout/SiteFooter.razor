@@ -1,0 +1,58 @@
+@using GodValley.Application.Features.Cms
+@using GodValley.Domain.Settings
+
+<footer class="site-footer @(Dark ? "dark" : "")">
+    <div class="foot-cols">
+        <div class="foot-about" data-cms="@Section.Path">
+            @if (!Section.IsHidden)
+            {
+                <h2>@Section.Title</h2>
+                <p class="foot-name">@Section.Subtitle</p>
+                @for (var i = 0; i < Section.Paragraphs.Count; i++)
+                {
+                    <p class="@(i == 0 ? "" : "foot-welcome")">@foreach (var line in SiteSection.SplitLines(Section.Paragraphs[i])) { <span>@line</span> }</p>
+                }
+            }
+        </div>
+        <div class="foot-brand">
+            <img src="images/site/logo.png" alt="" class="foot-logo" />
+            <div class="foot-script">God Valley Resort</div>
+            <div class="foot-stars" aria-hidden="true"><span>★★★★★</span></div>
+            @if (!string.IsNullOrWhiteSpace(Profile?.Address)) { <h3>LOCATION</h3><p>@Profile.Address</p> }
+            @if (!string.IsNullOrWhiteSpace(Profile?.Phones) || !string.IsNullOrWhiteSpace(Profile?.InfoEmail))
+            {
+                <h3>CONTACT</h3>
+                @if (!string.IsNullOrWhiteSpace(Profile?.Phones)) { <p>@Profile.Phones</p> }
+                @if (!string.IsNullOrWhiteSpace(Profile?.InfoEmail)) { <p><a href="mailto:@Profile.InfoEmail">@Profile.InfoEmail</a></p> }
+            }
+        </div>
+        <div class="foot-links">
+            <h2>CATEGORIES</h2>
+            <ul>
+                <li><a href="">Home</a></li>
+                <li><a href="packages">Packages</a></li>
+                <li><a href="booking">Booking</a></li>
+                <li><a href="rooms">Rooms</a></li>
+                <li><a href="restaurant">Restaurant</a></li>
+                <li><a href="gallery">Gallery</a></li>
+                <li><a href="contact">Contact Us</a></li>
+                <li><a href="my-booking">My Booking</a></li>
+            </ul>
+            @if (HasSocial)
+            {
+                <p class="foot-find">Find Us Online | Follow Us</p>
+                <div class="foot-social"><SocialLinks Profile="Profile" /></div>
+            }
+        </div>
+        <a href="#" class="scroll-up" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;"><i class="bi bi-arrow-up" aria-hidden="true"></i><span>SCROLL UP</span></a>
+    </div>
+    <p class="foot-copy">© @DateTime.Now.Year @(Profile?.Name ?? "God Valley Resort"). All Rights Reserved</p>
+</footer>
+
+@code {
+    [Parameter] public ResortProfile? Profile { get; set; }
+    [Parameter, EditorRequired] public SiteSection Section { get; set; } = default!;
+    [Parameter] public bool Dark { get; set; }
+
+    private bool HasSocial => !string.IsNullOrWhiteSpace($"{Profile?.FacebookUrl}{Profile?.InstagramUrl}{Profile?.TripAdvisorUrl}");
+}
