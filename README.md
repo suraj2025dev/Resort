@@ -49,6 +49,7 @@ In Production nothing is created until you set `Seed:AdminPassword` (environment
 |---|---|
 | `ConnectionStrings:DefaultConnection` | PostgreSQL connection string. |
 | `Seed:AdminUserName`, `Seed:AdminEmail`, `Seed:AdminPassword` | First administrator account. |
+| `Seed:DemoData` | `true` (default) fills empty tables with sample rooms, packages, menu, lookups and website text on start. Set `false` on the live site so it starts empty and deleted data doesn't come back. |
 | `Smtp:*` | Mail server for booking confirmations and password resets. While `Smtp:Host` is empty, emails are written to the log instead of being sent. |
 | `Site:BaseUrl` | Public address of the website, for example `https://godvalley.com.np`. Used for the "View or manage your booking" link in confirmation emails. |
 | `Storage:UploadsPath` | Folder for uploaded pictures. Defaults to `wwwroot/uploads`; set it in production to a folder outside the app so redeploys keep the pictures. |
