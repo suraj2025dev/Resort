@@ -1,5 +1,5 @@
 @page "/admin/table-reservations"
-@attribute [Authorize(Roles = Roles.TableBooking)]
+@attribute [Authorize(Policy = Permissions.TablesManage)]
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Restaurant
 

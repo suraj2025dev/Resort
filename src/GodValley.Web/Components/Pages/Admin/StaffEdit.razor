@@ -1,6 +1,6 @@
 @page "/admin/staff/new"
 @page "/admin/staff/{Id:guid}"
-@attribute [Authorize(Roles = Roles.Admin)]
+@attribute [Authorize(Policy = Permissions.StaffManage)]
 @using GodValley.Application.Features.Staff
 @using GodValley.Domain.Staff
 
@@ -60,8 +60,8 @@
                     <p class="small">Username: <strong>@input.UserName</strong></p>
                     <div class="mb-3">
                         <label class="form-label" for="st-role">Role</label>
-                        <InputSelect id="st-role" class="form-select" @bind-Value="input.Role">@foreach (var r in Roles.StaffRoles) { <option value="@r.Role">@r.Role</option> }</InputSelect>
-                        <div class="form-text">@Roles.StaffRoles.FirstOrDefault(r => r.Role == input.Role).Description. Saved with the form.</div>
+                        <InputSelect id="st-role" class="form-select" @bind-Value="input.Role">@foreach (var r in RoleNames) { <option value="@r">@r</option> }</InputSelect>
+                        <div class="form-text">@RoleHelp Saved with the form.</div>
                     </div>
                     <label class="form-label" for="st-np">Reset password</label>
                     <div class="d-flex gap-2"><input id="st-np" type="password" class="form-control" @bind="newPassword" autocomplete="new-password" /><button type="button" class="btn btn-ghost" @onclick="ResetPassword">Reset</button></div>
@@ -75,8 +75,8 @@
                         <div class="mb-2"><label class="form-label" for="st-pw">Password</label><InputText id="st-pw" type="password" class="form-control" @bind-Value="input.Password" autocomplete="new-password" /></div>
                         <div class="mb-2"><label class="form-label" for="st-cpw">Confirm password</label><InputText id="st-cpw" type="password" class="form-control" @bind-Value="input.ConfirmPassword" autocomplete="new-password" /></div>
                         <label class="form-label" for="st-role-new">Role</label>
-                        <InputSelect id="st-role-new" class="form-select" @bind-Value="input.Role">@foreach (var r in Roles.StaffRoles) { <option value="@r.Role">@r.Role</option> }</InputSelect>
-                        <div class="form-text">@Roles.StaffRoles.FirstOrDefault(r => r.Role == input.Role).Description</div>
+                        <InputSelect id="st-role-new" class="form-select" @bind-Value="input.Role">@foreach (var r in RoleNames) { <option value="@r">@r</option> }</InputSelect>
+                        <div class="form-text">@RoleHelp @if (Can(Permissions.RolesManage)) { <a href="admin/settings/roles">Create or change roles</a> }</div>
                         <div class="small text-muted-2 mt-1">Passwords need at least 8 characters with upper and lower case letters and a digit.</div>
                     }
                 }
@@ -99,12 +99,18 @@
     private List<Department> departments = [];
     private List<Designation> designations = [];
     private List<StaffMember> supervisors = [];
+    private IReadOnlyList<StaffRoleDto> roles = [];
     private bool created;
     private string? createdName;
     private string? newPassword;
 
+    /// <summary>Roles this user may give, plus the one the staff member already has.</summary>
+    private IEnumerable<string> RoleNames => roles.Select(r => r.Name).Union(string.IsNullOrEmpty(input.Role) ? [] : [input.Role]);
+    private string? RoleHelp => roles.FirstOrDefault(r => r.Name == input.Role)?.Description is { Length: > 0 } d ? d.TrimEnd('.') + "." : null;
+
     protected override async Task OnParametersSetAsync()
     {
+        roles = await Run.Do((StaffRoleService s) => s.ListAssignableAsync());
         branches = await Run.Do((StaffService s) => s.ListBranchesAsync());
         departments = await Run.Do((StaffService s) => s.ListDepartmentsAsync());
         designations = await Run.Do((StaffService s) => s.ListDesignationsAsync());

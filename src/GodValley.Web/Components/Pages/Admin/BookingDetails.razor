@@ -1,5 +1,5 @@
 @page "/admin/bookings/{Id:guid}"
-@attribute [Authorize(Roles = Roles.FrontOffice)]
+@attribute [Authorize(Policy = Permissions.BookingsView)]
 @using GodValley.Application.Features.Bookings
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Application.Features.Settings
@@ -78,7 +78,7 @@ else
                 <div class="panel-2">
                     <div class="fw-bold mb-1">Internal note</div>
                     <textarea class="form-control form-control-sm" rows="2" @bind="note"></textarea>
-                    <button class="btn btn-sm btn-ghost mt-2" @onclick="SaveNote">Save note</button>
+                    @if (canManage) { <button class="btn btn-sm btn-ghost mt-2" @onclick="SaveNote">Save note</button> }
                 </div>
             </div>
         </div>
@@ -96,30 +96,31 @@ else
         </div>
     }
 
-    <AuthorizeView Roles="@Roles.Admin" Context="historyAuth">
+    @if (Can(Permissions.ActivityView))
+    {
         <details class="panel mb-3">
             <summary class="h6 fw-bold mb-0" style="cursor:pointer">History</summary>
-            <div class="mt-2"><ActivityTable Items="history" /></div>
+            <div class="mt-2"><ActivityTable Items="history" ShowRecord="true" /></div>
         </details>
-    </AuthorizeView>
+    }
 
     <div class="d-flex flex-wrap gap-2">
-        @if (booking.Status == BookingStatus.Pending) { <button class="btn btn-accent" @onclick="ConfirmBooking">Confirm booking</button> }
-        @if (booking.Status is BookingStatus.Pending or BookingStatus.Confirmed)
+        @if (canManage && booking.Status == BookingStatus.Pending) { <button class="btn btn-accent" @onclick="ConfirmBooking">Confirm booking</button> }
+        @if (canManage && booking.Status is (BookingStatus.Pending or BookingStatus.Confirmed))
         {
             <button class="btn btn-accent" @onclick="OpenCheckIn">Check in</button>
             <button class="btn btn-ghost" @onclick="() => showPayment = true">Record advance payment</button>
             <button class="btn btn-danger" @onclick="() => showCancel = true">Cancel booking</button>
         }
-        @if (booking.Status == BookingStatus.CheckedIn)
+        @if (booking.Status == BookingStatus.CheckedIn && Can(Permissions.OrdersCreate))
         {
             <a class="btn btn-ghost" href="admin/room-service/new?booking=@Id">Room service order</a>
         }
-        @if (booking.Status == BookingStatus.CheckedIn && booking.PaymentStatus != PaymentStatus.Paid)
+        @if (booking.Status == BookingStatus.CheckedIn && booking.PaymentStatus != PaymentStatus.Paid && Can(Permissions.BillingTake))
         {
             <a class="btn btn-accent" href="admin/billing?booking=@Id"><i class="bi bi-receipt"></i> Bill &amp; check out</a>
         }
-        @if (booking.Status == BookingStatus.CheckedIn && booking.PaymentStatus == PaymentStatus.Paid)
+        @if (canManage && booking.Status == BookingStatus.CheckedIn && booking.PaymentStatus == PaymentStatus.Paid)
         {
             <button class="btn btn-accent" @onclick="CheckOut">Check out</button>
         }
@@ -157,6 +158,7 @@ else
 @code {
     [Parameter] public Guid Id { get; set; }
     [SupplyParameterFromQuery(Name = "checkin")] public int? CheckInFlag { get; set; }
+    private bool canManage;
     private bool showCheckIn;
     private int arrivedAdults;
     private int arrivedChildren;
@@ -172,8 +174,9 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
+        canManage = Can(Permissions.BookingsManage);
         await Load();
-        if (CheckInFlag == 1 && booking?.Status is BookingStatus.Pending or BookingStatus.Confirmed) OpenCheckIn();
+        if (canManage && CheckInFlag == 1 && booking?.Status is (BookingStatus.Pending or BookingStatus.Confirmed)) OpenCheckIn();
     }
 
     private void OpenCheckIn()
@@ -188,7 +191,7 @@ else
         booking = await Run.Do((BookingService s) => s.GetAsync(Id));
         roomOrders = await Run.Do((FoodOrderService s) => s.ListForBookingAsync(Id));
         note = booking?.InternalNote;
-        history = await Run.Do((GodValley.Application.Features.Audit.ActivityLogService s) => s.ForRecordAsync(Id));
+        if (Can(Permissions.ActivityView)) history = await Run.Do((GodValley.Application.Features.Audit.ActivityLogService s) => s.ForBookingAsync(Id));
         loaded = true;
     }
 

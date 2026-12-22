@@ -1,7 +1,9 @@
 @page "/admin/restaurant/current"
+@attribute [Authorize(Policy = Permissions.OrdersView)]
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Restaurant
 @implements IDisposable
+@inject ILiveUpdates Live
 
 <PageTitle>Current Orders | God Valley Admin</PageTitle>
 
@@ -9,7 +11,7 @@
     <h1 class="admin-title">Current Orders</h1>
     <div class="d-flex gap-2">
         <button class="btn btn-ghost" @onclick="Load"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
-        <a class="btn btn-accent" href="admin/restaurant/order"><i class="bi bi-plus-lg"></i> New Order</a>
+        @if (canOrder) { <a class="btn btn-accent" href="admin/restaurant/order"><i class="bi bi-plus-lg"></i> New Order</a> }
     </div>
 </div>
 <div class="d-flex gap-2 mb-3">
@@ -28,6 +30,7 @@
                     <div>
                         <div class="fw-bold">@order.Where</div>
                         <div class="small text-muted-2">#@order.Code · @Clock.ToLocal(order.CreatedAtUtc).ToString("h:mm tt") · @(order.CustomerName ?? "Walk-in")</div>
+                        @if (order.PlacedBy is not null) { <div class="small text-muted-2">Taken by @order.PlacedBy</div> }
                     </div>
                     <span class="badge-soft">@(order.Type == FoodOrderType.DineIn ? "Dine in" : "Room service")</span>
                 </div>
@@ -40,9 +43,9 @@
                             @if (item.Status == FoodItemStatus.Cooking)
                             {
                                 <span class="d-flex align-items-center gap-2"><span class="text-warning small"><i class="bi bi-fire"></i> Cooking</span>
-                                <button class="btn btn-sm btn-ghost" @onclick="() => Serve(order.Id, item.Id)">Mark served</button></span>
+                                @if (canServe) { <button class="btn btn-sm btn-ghost" disabled="@Busy" @onclick="() => Serve(order.Id, item.Id)">Mark served</button> }</span>
                             }
-                            else { <span class="text-success small"><i class="bi bi-check2"></i> Served</span> }
+                            else { <span class="text-success small"><i class="bi bi-check2"></i> Served @(item.ServedBy is null ? "" : $"by {item.ServedBy}")</span> }
                         </li>
                     }
                 </ul>
@@ -55,7 +58,7 @@
                         {
                             <a class="btn btn-sm btn-accent" href="admin/billing?order=@order.Id">Bill</a>
                         }
-                        else if (order.Type == FoodOrderType.RoomService && canOrder)
+                        else if (order.Type == FoodOrderType.RoomService && (canOrder || canBill))
                         {
                             <button class="btn btn-sm btn-accent" @onclick="() => ChargeToRoom(order.Id)">Charge to room</button>
                         }
@@ -68,27 +71,39 @@
 </div>
 
 @code {
-    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
     private bool canBill;
     private bool canOrder;
-
-    protected override async Task OnParametersSetAsync()
-    {
-        var user = AuthState is null ? null : (await AuthState).User;
-        canBill = user is not null && Roles.Billing.Split(',').Any(user.IsInRole);
-        canOrder = user is not null && Roles.Ordering.Split(',').Any(user.IsInRole);
-    }
+    private bool canServe;
 
     private FoodOrderType? type;
     private IReadOnlyList<FoodOrderRowDto> orders = [];
     private Timer? timer;
+    private bool disposed;
 
     protected override async Task OnInitializedAsync()
     {
+        canBill = Can(Permissions.BillingTake);
+        canOrder = Can(Permissions.OrdersCreate);
+        canServe = Can(Permissions.OrdersServe) || Can(Permissions.OrdersOverride);
         await Load();
-        // Refresh every 30 seconds so the floor sees orders placed from other screens.
-        timer = new Timer(_ => InvokeAsync(async () => { await Load(); StateHasChanged(); }), null, 30_000, 30_000);
     }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender) return;
+        // Orders placed or served on other screens show up here straight away; the timer is a safety net.
+        Live.Changed += OnChanged;
+        timer = new Timer(_ => Queue(), null, 60_000, 60_000);
+    }
+
+    private void OnChanged(string topic) { if (topic == ILiveUpdates.Orders) Queue(); }
+
+    private void Queue() => _ = InvokeAsync(async () =>
+    {
+        if (disposed) return;
+        try { await Load(); StateHasChanged(); }
+        catch (Exception) when (disposed) { }
+    });
 
     private Task SetType(FoodOrderType? t) { type = t; return Load(); }
 
@@ -96,7 +111,7 @@
 
     private async Task Serve(Guid orderId, Guid itemId)
     {
-        if (await Attempt(() => Run.Do((FoodOrderService s) => s.SetItemStatusAsync(orderId, itemId, FoodItemStatus.Served)))) await Load();
+        if (await Attempt(() => Run.Do((FoodOrderService s) => s.ServeItemAsync(orderId, itemId)))) await Load();
     }
 
     private async Task ChargeToRoom(Guid orderId)
@@ -104,5 +119,10 @@
         if (await Attempt(() => Run.Do((FoodOrderService s) => s.ChargeToRoomAsync(orderId)))) await Load();
     }
 
-    public void Dispose() => timer?.Dispose();
+    public void Dispose()
+    {
+        disposed = true;
+        Live.Changed -= OnChanged;
+        timer?.Dispose();
+    }
 }

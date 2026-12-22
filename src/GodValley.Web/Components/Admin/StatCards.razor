@@ -1,17 +1,20 @@
 @using GodValley.Application.Features.Dashboard
-@inject ServiceRunner Run
+@inherits AppComponentBase
 
 <div class="row g-3 mb-3">
     <div class="col-sm-6 col-xl-3"><div class="stat-card"><i class="bi bi-door-open"></i><div><div class="label">Available Rooms</div><div class="value">@stats?.AvailableRooms/@stats?.TotalRooms</div></div></div></div>
     <div class="col-sm-6 col-xl-3"><div class="stat-card"><i class="bi bi-egg-fried"></i><div><div class="label">Current Food Order</div><div class="value">@stats?.OpenFoodOrders</div></div></div></div>
     <div class="col-sm-6 col-xl-3"><div class="stat-card"><i class="bi bi-journal-check"></i><div><div class="label">Current Reservation</div><div class="value">@stats?.ActiveReservations</div></div></div></div>
+    @if (Can(Permissions.FinanceView))
+    {
     <div class="col-sm-6 col-xl-3"><div class="stat-card"><i class="bi bi-cash-stack"></i><div><div class="label">Revenue This Month</div><div class="value fs-5">@Fmt.Npr(stats?.RevenueThisMonth ?? 0)</div></div></div></div>
+    }
 </div>
 <div class="d-flex flex-wrap gap-3 mb-3">
-    <a class="quick-btn" href="admin/bookings/new"><i class="bi bi-calendar-plus"></i> New Booking</a>
-    <a class="quick-btn" href="admin/room-service/new"><i class="bi bi-bell"></i> Room Food Order</a>
-    <a class="quick-btn" href="admin/restaurant/order"><i class="bi bi-cup-hot"></i> Restaurant Order</a>
-    <a class="quick-btn" href="admin/table-reservations/new"><i class="bi bi-calendar2-week"></i> Table Reservation</a>
+    @if (Can(Permissions.BookingsManage)) { <a class="quick-btn" href="admin/bookings/new"><i class="bi bi-calendar-plus"></i> New Booking</a> }
+    @if (Can(Permissions.OrdersCreate)) { <a class="quick-btn" href="admin/room-service/new"><i class="bi bi-bell"></i> Room Food Order</a> }
+    @if (Can(Permissions.OrdersCreate)) { <a class="quick-btn" href="admin/restaurant/order"><i class="bi bi-cup-hot"></i> Restaurant Order</a> }
+    @if (Can(Permissions.TablesManage)) { <a class="quick-btn" href="admin/table-reservations/new"><i class="bi bi-calendar2-week"></i> Table Reservation</a> }
     @if (stats is not null)
     {
         <span class="ms-auto small text-muted-2 align-self-center">Today: @stats.ArrivalsToday arrival(s), @stats.DeparturesToday departure(s), @stats.PendingBookings pending booking(s), @stats.TableReservationsToday table reservation(s)</span>

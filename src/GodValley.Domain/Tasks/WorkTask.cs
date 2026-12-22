@@ -15,16 +15,18 @@ public class WorkTask : AggregateRoot
     public Guid? AssignedToStaffId { get; private set; }
     public string? AssignedToName { get; private set; }
     public string? AssignedByName { get; private set; }
+    public string? AssignedByUserId { get; private set; }
     public WorkTaskStatus Status { get; private set; } = WorkTaskStatus.Pending;
     public DateTime? CompletedAtUtc { get; private set; }
 
     private WorkTask() { }
 
     public WorkTask(string code, string title, DateTime startAt, DateTime dueAt, TaskPriority priority, TaskCategory category,
-        string? details, Guid? assignedToStaffId, string? assignedToName, string? assignedByName)
+        string? details, Guid? assignedToStaffId, string? assignedToName, string? assignedByName, string? assignedByUserId = null)
     {
         Code = Guard.NotEmpty(code, "Code", 30);
         AssignedByName = assignedByName;
+        AssignedByUserId = assignedByUserId;
         Update(title, startAt, dueAt, priority, category, details, assignedToStaffId, assignedToName);
     }
 

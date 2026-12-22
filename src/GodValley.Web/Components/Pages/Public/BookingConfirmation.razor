@@ -39,7 +39,7 @@
         var user = (await Auth.GetAuthenticationStateAsync()).User;
         var userId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
         var allowed = found is not null && (Recent.Contains(found.Code) || (userId is not null && found.CustomerUserId == userId)
-                                            || user.IsInRole(Roles.Admin) || user.IsInRole(Roles.Staff));
+                                            || Can(Permissions.BookingsView));
         booking = allowed ? found : null;
         loaded = true;
     }

@@ -1,6 +1,6 @@
 @page "/admin/restaurant/order"
 @page "/admin/room-service/new"
-@attribute [Authorize(Roles = Roles.Ordering)]
+@attribute [Authorize(Policy = Permissions.OrdersCreate)]
 @using GodValley.Application.Features.Bookings
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Restaurant
@@ -113,8 +113,8 @@
 
 <SuccessDialog @bind-Show="done" OnOk="AfterDone">
     @if (RoomMode) { <h4>Your Order Has Been Placed</h4> }
-    else { <h4>Your food order for table no: @table?.Title has been completed</h4> }
-    <p class="mb-0">Thank you for your order.</p>
+    else { <h4>Your food order for table no: @table?.Title has been placed</h4> }
+    <p class="mb-0">@tickets</p>
 </SuccessDialog>
 
 @code {
@@ -139,6 +139,7 @@
     private bool showTables;
     private bool done;
     private Guid lastOrderId;
+    private string? tickets;
     private readonly List<(DishDto Dish, int Quantity)> cart = [];
 
     protected override async Task OnInitializedAsync()
@@ -195,14 +196,25 @@
         {
             if (bookingId is null || roomNumber is null) { ErrorMessage = "Select the guest and room."; return; }
             if (await Attempt(async () => lastOrderId = await Run.Do((FoodOrderService s) => s.OrderForRoomAsync(bookingId.Value, roomNumber, note, items))))
-                done = true;
+                await ShowDone();
         }
         else
         {
             if (table is null) { showTables = true; return; }
             if (await Attempt(async () => lastOrderId = await Run.Do((FoodOrderService s) => s.OrderForTableAsync(table.Id, customer, null, note, items))))
-                done = true;
+                await ShowDone();
         }
+    }
+
+    /// <summary>Says which tickets went out for this order.</summary>
+    private async Task ShowDone()
+    {
+        var order = await Run.Do((FoodOrderService s) => s.GetAsync(lastOrderId));
+        var latest = order?.Items.Max(i => i.TicketedAtUtc);
+        var codes = order?.Items.Where(i => i.TicketCode is not null && i.TicketedAtUtc >= latest - TimeSpan.FromSeconds(5))
+            .OrderBy(i => i.Station).Select(i => $"{i.TicketCode} to the {(i.Station == PrepStation.Bar ? "bar" : "kitchen")}").Distinct();
+        tickets = $"Sent {string.Join(" and ", codes ?? [])}.";
+        done = true;
     }
 
     private void AfterDone()

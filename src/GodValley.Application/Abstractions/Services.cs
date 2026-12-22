@@ -1,3 +1,5 @@
+using GodValley.Domain.Common;
+
 namespace GodValley.Application.Abstractions;
 
 public interface IClock
@@ -41,6 +43,19 @@ public interface ICurrentUser
     string? UserName { get; }
     string? DisplayName { get; }
     bool IsInRole(string role);
+    /// <summary>True when one of the user's roles has the permission (see <see cref="Permissions"/>).</summary>
+    bool Can(string permission);
+}
+
+public static class CurrentUserExtensions
+{
+    public static Actor ToActor(this ICurrentUser user) => new(user.UserId, user.DisplayName ?? user.UserName ?? "System");
+
+    /// <summary>Stops the operation unless the user has one of the permissions.</summary>
+    public static void Demand(this ICurrentUser user, string message, params string[] anyOf)
+    {
+        if (!anyOf.Any(user.Can)) throw new DomainException(message);
+    }
 }
 
 public interface IIdentityService
@@ -50,10 +65,18 @@ public interface IIdentityService
     Task<IdentityResultDto> ResetPasswordAsync(string userId, string newPassword);
     Task<IdentityResultDto> ChangePasswordAsync(string userId, string currentPassword, string newPassword);
     Task<IdentityResultDto> SetLockedOutAsync(string userId, bool lockedOut);
-    /// <summary>The user's back-office role (Admin, Staff, Waiter, Cashier or Kitchen), if any.</summary>
+    /// <summary>The user's back-office role, if any.</summary>
     Task<string?> GetStaffRoleAsync(string userId);
     /// <summary>Replaces the user's back-office role.</summary>
     Task<IdentityResultDto> SetStaffRoleAsync(string userId, string role);
+    Task<IdentityResultDto> CreateRoleAsync(string name);
+    /// <summary>Renames a role. Its users are asked to sign in again, because their sign-in carries the old name.</summary>
+    Task<IdentityResultDto> RenameRoleAsync(string name, string newName);
+    Task<IdentityResultDto> DeleteRoleAsync(string name);
+    /// <summary>Users per role, for the given roles.</summary>
+    Task<IReadOnlyDictionary<string, int>> CountUsersByRoleAsync();
+    /// <summary>Ids of the users who can sign in and have any of the roles.</summary>
+    Task<IReadOnlyList<string>> ListUserIdsInRolesAsync(IReadOnlyCollection<string> roles, CancellationToken cancellationToken = default);
     Task<UserProfileDto?> GetProfileAsync(string userId);
     Task<IdentityResultDto> UpdateProfileAsync(string userId, string fullName, string? phone, string? address, string? country, string? city, string? zipCode);
     Task<IReadOnlyList<UserProfileDto>> ListUsersInRoleAsync(string role);
@@ -67,40 +90,3 @@ public sealed record IdentityResultDto(bool Succeeded, string? UserId, IReadOnly
 
 public sealed record UserProfileDto(string UserId, string UserName, string Email, string FullName, string? Phone,
     string? Address, string? Country, string? City, string? ZipCode, DateTime CreatedAtUtc, bool IsLockedOut);
-
-public static class Roles
-{
-    public const string Admin = "Admin";
-    /// <summary>Front office: reservations, rooms, restaurant and billing.</summary>
-    public const string Staff = "Staff";
-    /// <summary>Takes restaurant and room-service orders and table reservations.</summary>
-    public const string Waiter = "Waiter";
-    /// <summary>Bills guests and tables, takes payments, sees invoices.</summary>
-    public const string Cashier = "Cashier";
-    /// <summary>Kitchen and bar: sees orders to cook, prints KOT/BOT, marks dishes served.</summary>
-    public const string Kitchen = "Kitchen";
-    public const string Customer = "Customer";
-
-    /// <summary>Everyone who signs in to the admin panel.</summary>
-    public const string Backoffice = Admin + "," + Staff + "," + Waiter + "," + Cashier + "," + Kitchen;
-    /// <summary>Hotel reservations, rooms, calendar, staff list.</summary>
-    public const string FrontOffice = Admin + "," + Staff;
-    /// <summary>Billing and invoices.</summary>
-    public const string Billing = Admin + "," + Staff + "," + Cashier;
-    /// <summary>Taking and listing food orders.</summary>
-    public const string Ordering = Admin + "," + Staff + "," + Waiter + "," + Cashier;
-    /// <summary>Restaurant table reservations.</summary>
-    public const string TableBooking = Admin + "," + Staff + "," + Waiter;
-    /// <summary>Stock and inventory.</summary>
-    public const string Stock = Admin + "," + Staff + "," + Kitchen;
-
-    /// <summary>Roles a staff login can have, with a short description for the staff form.</summary>
-    public static readonly IReadOnlyList<(string Role, string Description)> StaffRoles =
-    [
-        (Staff, "Front office: reservations, rooms, restaurant and billing"),
-        (Waiter, "Restaurant and room-service orders, table reservations"),
-        (Cashier, "Billing, payments and invoices"),
-        (Kitchen, "Kitchen and bar: current orders, KOT/BOT, mark served"),
-        (Admin, "Administrator: full access including settings and finance"),
-    ];
-}

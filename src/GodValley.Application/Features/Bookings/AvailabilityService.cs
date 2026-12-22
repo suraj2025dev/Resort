@@ -17,19 +17,8 @@ public class AvailabilityService(IAppDbContext db)
     {
         StayPeriod.Create(checkIn, checkOut);
         var busy = await BusyUnitIdsAsync(checkIn, checkOut, null, ct);
-        var rooms = await db.Rooms.AsNoTracking().Include(r => r.Units)
-            .Where(r => r.IsActive).OrderBy(r => r.RatePerNight).ThenBy(r => r.Name).ToListAsync(ct);
-        return rooms
-            .Select(r => new RoomAvailabilityDto(RoomService.ToCard(r),
-                r.Units.Count(u => (u.Status == RoomUnitStatus.InService || u.Status == RoomUnitStatus.Cleaning) && !busy.Contains(u.Id))))
-            .ToList();
-    }
-
-    public async Task<int> FreeCountAsync(Guid roomId, DateOnly checkIn, DateOnly checkOut, CancellationToken ct = default)
-    {
-        var busy = await BusyUnitIdsAsync(checkIn, checkOut, null, ct);
-        return await db.Rooms.Where(r => r.Id == roomId)
-            .SelectMany(r => r.Units).CountAsync(u => (u.Status == RoomUnitStatus.InService || u.Status == RoomUnitStatus.Cleaning) && !busy.Contains(u.Id), ct);
+        var types = await db.Rooms.AsNoTracking().Include(r => r.Units).ToListAsync(ct);
+        return RoomOffer.From(types).Select(o => new RoomAvailabilityDto(o.ToCard(), Free(o.Units, busy).Count())).ToList();
     }
 
     internal async Task<HashSet<Guid>> BusyUnitIdsAsync(DateOnly checkIn, DateOnly checkOut, Guid? ignoreBookingId, CancellationToken ct)
@@ -42,8 +31,9 @@ public class AvailabilityService(IAppDbContext db)
         return ids.ToHashSet();
     }
 
-    /// <summary>Picks free physical rooms for a booking line, lowest room numbers first.</summary>
-    internal static List<RoomUnit> Pick(Room room, HashSet<Guid> busy, int quantity) =>
-        room.Units.Where(u => (u.Status == RoomUnitStatus.InService || u.Status == RoomUnitStatus.Cleaning) && !busy.Contains(u.Id))
-            .OrderBy(u => u.Status == RoomUnitStatus.Cleaning).ThenBy(u => u.RoomNumber).Take(quantity).ToList();
+    /// <summary>Picks free physical rooms for a booking line: ready rooms before ones being cleaned, lowest numbers first.</summary>
+    internal static List<RoomUnit> Pick(IEnumerable<RoomUnit> units, HashSet<Guid> busy, int quantity) =>
+        Free(units, busy).OrderBy(u => u.Status == RoomUnitStatus.Cleaning).ThenBy(u => u.RoomNumber).Take(quantity).ToList();
+
+    private static IEnumerable<RoomUnit> Free(IEnumerable<RoomUnit> units, HashSet<Guid> busy) => units.Where(u => u.IsUsable && !busy.Contains(u.Id));
 }

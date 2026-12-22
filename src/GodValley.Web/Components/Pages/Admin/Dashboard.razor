@@ -7,7 +7,7 @@
 
 <StatCards @ref="cards" />
 
-<div class="panel">
+<div class="panel" hidden="@(tabs.Length == 0)">
     <div class="d-flex flex-wrap align-items-center gap-3">
         <div class="admin-tabs flex-grow-1 mb-0 border-0">
             @foreach (var (key, label) in tabs)
@@ -41,8 +41,8 @@
 </div>
 
 @code {
-    private readonly (string, string)[] tabs = [("bookings", "Booking List"), ("orders", "Restaurant Orders"), ("roomservice", "Room Service Orders"), ("tables", "Restaurant Reservation")];
-    private string tab = "bookings";
+    private (string Key, string Label)[] tabs = [];
+    private string tab = "";
     private string? search;
     private int page = 1;
     private StatCards? cards;
@@ -50,17 +50,22 @@
     private PagedResult<FoodOrderRowDto> orders = new([], 0, 1, 10);
     private PagedResult<TableReservationRowDto> tables = new([], 0, 1, 10);
 
-    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
-
     protected override async Task OnInitializedAsync()
     {
         // Kitchen and waiters work from the live order board, not the front-office dashboard.
-        var user = AuthState is null ? null : (await AuthState).User;
-        if (user is not null && !user.IsInRole(Roles.Admin) && !user.IsInRole(Roles.Staff) && !user.IsInRole(Roles.Cashier))
+        if (!Can(Permissions.BookingsView) && !Can(Permissions.BillingTake) && !Can(Permissions.FinanceView))
         {
-            Nav.NavigateTo("admin/restaurant/current", replace: true);
+            Nav.NavigateTo(Can(Permissions.TicketsKitchen) || Can(Permissions.TicketsBar) ? "admin/restaurant/tickets"
+                : Can(Permissions.OrdersView) ? "admin/restaurant/current"
+                : Can(Permissions.RoomsView) ? "admin/rooms" : "admin/tasks", replace: true);
             return;
         }
+        tabs = new[]
+        {
+            (Permissions.BookingsView, "bookings", "Booking List"), (Permissions.OrdersView, "orders", "Restaurant Orders"),
+            (Permissions.OrdersView, "roomservice", "Room Service Orders"), (Permissions.TablesManage, "tables", "Restaurant Reservation"),
+        }.Where(t => Can(t.Item1)).Select(t => (t.Item2, t.Item3)).ToArray();
+        tab = tabs.FirstOrDefault().Key ?? "";
         await Load();
     }
 

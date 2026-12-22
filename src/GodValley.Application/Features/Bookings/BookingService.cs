@@ -1,10 +1,13 @@
 using System.Net;
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
+using GodValley.Application.Features.Notifications;
+using GodValley.Application.Features.Rooms;
 using GodValley.Application.Features.Settings;
 using GodValley.Domain.Bookings;
 using GodValley.Domain.Rooms;
 using GodValley.Domain.Common;
+using GodValley.Domain.Notifications;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -18,6 +21,8 @@ public class BookingService(
     IClock clock,
     IEmailService email,
     IBookingLinks links,
+    NotificationService notifications,
+    ICurrentUser user,
     ILogger<BookingService> logger)
 {
     public const string CodePrefix = "GVR";
@@ -69,6 +74,9 @@ public class BookingService(
             return b;
         }, ct);
 
+        // Saved separately, after the room lock is released.
+        await NotifyAsync(booking, "New booking", ct);
+        await db.SaveChangesAsync(ct);
         await TrySendConfirmationAsync(booking.Id, ct);
         return (booking.Id, booking.Code);
     }
@@ -81,30 +89,28 @@ public class BookingService(
         var booking = Booking.Create(code, cmd.Source, guest, stay, tax, cmd.CustomerUserId, cmd.SpecialRequest, clock.Today);
 
         var roomIds = cmd.Rooms.Select(r => r.RoomId).Distinct().ToList();
-        var query = db.Rooms.Include(r => r.Units).Where(r => roomIds.Contains(r.Id));
-        var rooms = tracked ? await query.ToListAsync(ct) : await query.AsNoTracking().ToListAsync(ct);
+        var query = db.Rooms.Include(r => r.Units).Where(r => r.Units.Any(u => roomIds.Contains(u.Id)));
+        var types = tracked ? await query.ToListAsync(ct) : await query.AsNoTracking().ToListAsync(ct);
 
-        foreach (var group in cmd.Rooms.Where(r => r.Quantity > 0).GroupBy(r => r.RoomId))
+        var offers = RoomOffer.From(types);
+        foreach (var line in cmd.Rooms.Where(r => r.Quantity > 0))
         {
-            var room = rooms.FirstOrDefault(r => r.Id == group.Key);
-            if (room is null || !room.IsActive) { problems.Add("A selected room is no longer offered."); continue; }
-            foreach (var line in group)
+            var offer = offers.FirstOrDefault(o => o.Units.Any(u => u.Id == line.RoomId));
+            if (offer is null) { problems.Add("A selected room is no longer offered."); continue; }
+            var units = AvailabilityService.Pick(offer.Units, busy, line.Quantity);
+            if (units.Count < line.Quantity)
             {
-                var units = AvailabilityService.Pick(room, busy, line.Quantity);
-                if (units.Count < line.Quantity)
-                {
-                    problems.Add(units.Count == 0
-                        ? $"{room.Name} is fully booked for these dates."
-                        : $"Only {units.Count} {room.Name} room(s) are free for these dates.");
-                    continue;
-                }
-                try
-                {
-                    booking.AddRoom(room, line.Quantity, line.Adults, line.Children, units);
-                    foreach (var u in units) busy.Add(u.Id);
-                }
-                catch (DomainException ex) { problems.Add(ex.Message); }
+                problems.Add(units.Count == 0
+                    ? $"{offer.Type.Name} is fully booked for these dates."
+                    : $"Only {units.Count} {offer.Type.Name} room(s) are free for these dates.");
+                continue;
             }
+            try
+            {
+                booking.AddRoom(offer.Type, line.Quantity, line.Adults, line.Children, units);
+                foreach (var u in units) busy.Add(u.Id);
+            }
+            catch (DomainException ex) { problems.Add(ex.Message); }
         }
 
         if (cmd.PackageId is { } packageId)
@@ -205,6 +211,8 @@ public class BookingService(
     /// <summary>Checks the guests out and sends their rooms to housekeeping (status Cleaning).</summary>
     public async Task CheckOutAsync(Guid id, CancellationToken ct = default)
     {
+        // The cashier may check the guest out right after settling the final bill.
+        user.Demand(Denied, Permissions.BookingsManage, Permissions.BillingTake);
         var booking = await db.Bookings.Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services)
             .FirstOrDefaultAsync(b => b.Id == id, ct) ?? throw new NotFoundException("Booking");
         booking.CheckOut(clock.UtcNow);
@@ -213,6 +221,9 @@ public class BookingService(
         foreach (var room in rooms)
             foreach (var unit in room.Units.Where(u => unitIds.Contains(u.Id) && u.Status == RoomUnitStatus.InService).ToList())
                 room.SetUnitStatus(unit.Id, RoomUnitStatus.Cleaning);
+        var numbers = string.Join(", ", booking.Rooms.SelectMany(r => r.Units).Select(u => u.RoomNumber));
+        await notifications.AddForPermissionAsync(Permissions.RoomsStatus, NotificationKind.Room, $"Room {numbers} needs cleaning",
+            $"{booking.Guest.FullName} checked out.", "admin/rooms?tab=housekeeping", ct: ct);
         await db.SaveChangesAsync(ct);
     }
     public Task CancelAsync(Guid id, string reason, string? remarks, CancellationToken ct = default) =>
@@ -227,6 +238,7 @@ public class BookingService(
         var booking = await db.Bookings.FirstOrDefaultAsync(b => b.Id == id && b.CustomerUserId == userId, ct)
                       ?? throw new NotFoundException("Booking");
         CancelOnline(booking);
+        await NotifyAsync(booking, "Booking cancelled by the guest", ct);
         await db.SaveChangesAsync(ct);
     }
 
@@ -246,6 +258,7 @@ public class BookingService(
         var found = await FindForGuestAsync(code, email, ct) ?? throw new NotFoundException("Booking");
         var booking = await db.Bookings.FirstAsync(b => b.Id == found.Id, ct);
         CancelOnline(booking);
+        await NotifyAsync(booking, "Booking cancelled by the guest", ct);
         await db.SaveChangesAsync(ct);
     }
 
@@ -271,8 +284,15 @@ public class BookingService(
 
     private static string Fmt(BookingStatus s) => s switch { BookingStatus.CheckedIn => "checked in", BookingStatus.CheckedOut => "checked out", _ => s.ToString().ToLower() };
 
+    private const string Denied = "You don't have access to manage bookings.";
+
+    private Task NotifyAsync(Booking b, string what, CancellationToken ct) =>
+        notifications.AddForPermissionAsync(Permissions.BookingsManage, NotificationKind.Booking, $"{what}: {b.Guest.FullName}",
+            $"#{b.Code}, {b.Stay.CheckIn:dd MMM} to {b.Stay.CheckOut:dd MMM}", $"admin/bookings/{b.Id}", ct: ct);
+
     private async Task MutateAsync(Guid id, Action<Booking> action, CancellationToken ct)
     {
+        user.Demand(Denied, Permissions.BookingsManage);
         var booking = await db.Bookings.Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services)
             .FirstOrDefaultAsync(b => b.Id == id, ct) ?? throw new NotFoundException("Booking");
         action(booking);

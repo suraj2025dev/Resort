@@ -1,6 +1,6 @@
 @page "/admin/restaurant/orders"
 @page "/admin/room-service"
-@attribute [Authorize(Roles = Roles.Ordering)]
+@attribute [Authorize(Policy = Permissions.OrdersView)]
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Restaurant
 

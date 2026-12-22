@@ -6,6 +6,7 @@
 @using GodValley.Infrastructure.Identity
 @using GodValley.Application.Abstractions
 
+@inject IRoleAccess Access
 @inject UserManager<ApplicationUser> UserManager
 @inject SignInManager<ApplicationUser> SignInManager
 @inject ILogger<Login> Logger
@@ -87,7 +88,7 @@
         if (result.Succeeded)
         {
             Logger.LogInformation("User {User} logged in.", user.UserName);
-            var isBackOffice = await UserManager.IsInRoleAsync(user, Roles.Admin) || await UserManager.IsInRoleAsync(user, Roles.Staff);
+            var isBackOffice = Access.Allows(await UserManager.GetRolesAsync(user), Permissions.Backoffice);
             RedirectManager.RedirectTo(!string.IsNullOrEmpty(ReturnUrl) && ReturnUrl != "/" ? ReturnUrl : isBackOffice ? "admin" : "account/dashboard");
         }
         else if (result.IsLockedOut)

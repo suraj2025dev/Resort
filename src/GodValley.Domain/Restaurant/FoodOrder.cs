@@ -21,6 +21,9 @@ public class FoodOrder : AggregateRoot
     public string? CancellationReason { get; private set; }
     public string? CancellationRemarks { get; private set; }
     public Guid? InvoiceId { get; private set; }
+    /// <summary>Who took the order.</summary>
+    public string? PlacedByUserId { get; private set; }
+    public string? PlacedByName { get; private set; }
     public IReadOnlyCollection<FoodOrderItem> Items => _items;
 
     public decimal Total => _items.Where(i => i.Status != FoodItemStatus.Cancelled).Sum(i => i.LineTotal);
@@ -40,7 +43,8 @@ public class FoodOrder : AggregateRoot
 
     private FoodOrder() { }
 
-    public static FoodOrder ForTable(string code, DiningTable table, string? customerName, string? customerPhone, string? note) =>
+    public static FoodOrder ForTable(string code, DiningTable table, string? customerName, string? customerPhone, string? note,
+        Actor placedBy) =>
         new()
         {
             Code = Guard.NotEmpty(code, "Code", 30),
@@ -50,9 +54,12 @@ public class FoodOrder : AggregateRoot
             CustomerName = Guard.Optional(customerName, "Customer", 200),
             CustomerPhone = Guard.Optional(customerPhone, "Contact", 30),
             Note = Guard.Optional(note, "Note", 1000),
+            PlacedByUserId = placedBy.UserId,
+            PlacedByName = placedBy.Name,
         };
 
-    public static FoodOrder ForRoom(string code, Guid bookingId, string bookingCode, string roomNumber, string guestName, string? phone, string? note) =>
+    public static FoodOrder ForRoom(string code, Guid bookingId, string bookingCode, string roomNumber, string guestName, string? phone, string? note,
+        Actor placedBy) =>
         new()
         {
             Code = Guard.NotEmpty(code, "Code", 30),
@@ -63,11 +70,11 @@ public class FoodOrder : AggregateRoot
             CustomerName = guestName,
             CustomerPhone = phone,
             Note = Guard.Optional(note, "Note", 1000),
+            PlacedByUserId = placedBy.UserId,
+            PlacedByName = placedBy.Name,
         };
 
-    public void AddItem(Dish dish, int quantity, string? remarks = null) => AddItem(dish, quantity, remarks, PrepStation.Kitchen);
-
-    public void AddItem(Dish dish, int quantity, string? remarks, PrepStation station)
+    public void AddItem(Dish dish, int quantity, string? remarks, PrepStation station, Actor addedBy)
     {
         EnsureOpen();
         if (!dish.IsAvailable) throw new DomainException($"{dish.Title} is not available right now.");
@@ -75,16 +82,39 @@ public class FoodOrder : AggregateRoot
         // Merge only into a line the kitchen hasn't had a ticket for yet, so every ticket shows exactly what to prepare.
         var pending = _items.FirstOrDefault(i => i.DishId == dish.Id && i.Status == FoodItemStatus.Cooking && i.Remarks == remarks && i.TicketCode is null);
         if (pending is not null) pending.Increase(quantity);
-        else _items.Add(new FoodOrderItem(Id, dish.Id, dish.Title, dish.Rate, quantity, Guard.Optional(remarks, "Remarks", 300), station));
+        else _items.Add(new FoodOrderItem(Id, dish.Id, dish.Title, dish.Rate, quantity, Guard.Optional(remarks, "Remarks", 300), station, addedBy.Name));
     }
 
-    public void SetItemStatus(Guid itemId, FoodItemStatus status)
+    /// <summary>Marks a dish as served and records who served it. The kitchen or bar must have its ticket first.</summary>
+    public void ServeItem(Guid itemId, Actor servedBy, DateTime nowUtc)
     {
         EnsureOpen();
-        if (status == FoodItemStatus.Completed) throw new DomainException("Items are completed when the order is paid or charged to the room.");
-        var item = _items.FirstOrDefault(i => i.Id == itemId) ?? throw new DomainException("Order item not found.");
-        item.SetStatus(status);
+        Item(itemId).Serve(servedBy, nowUtc);
     }
+
+    /// <summary>Marks every dish still cooking (optionally only one ticket's) as served.</summary>
+    public void ServeAll(Actor servedBy, DateTime nowUtc, string? ticketCode = null)
+    {
+        EnsureOpen();
+        foreach (var i in _items.Where(i => i.Status == FoodItemStatus.Cooking && (ticketCode is null || i.TicketCode == ticketCode)))
+            i.Serve(servedBy, nowUtc);
+    }
+
+    /// <summary>Supervisor correction: puts a served dish back to cooking.</summary>
+    public void ReturnItemToCooking(Guid itemId)
+    {
+        EnsureOpen();
+        Item(itemId).ReturnToCooking();
+    }
+
+    /// <summary>Supervisor correction: takes a dish off the bill.</summary>
+    public void CancelItem(Guid itemId)
+    {
+        EnsureOpen();
+        Item(itemId).SetStatus(FoodItemStatus.Cancelled);
+    }
+
+    private FoodOrderItem Item(Guid itemId) => _items.FirstOrDefault(i => i.Id == itemId) ?? throw new DomainException("Order item not found.");
 
     public void UpdateNote(string? note) => Note = Guard.Optional(note, "Note", 1000);
 
@@ -99,11 +129,21 @@ public class FoodOrder : AggregateRoot
         if (!_items.Any(i => i.Status != FoodItemStatus.Cancelled)) throw new DomainException("Add at least one dish to the order.");
     }
 
+    /// <summary>An order can only be settled once every dish went out on a ticket and was marked served.</summary>
+    public void EnsureAllServed()
+    {
+        var waiting = _items.Where(i => i.Status == FoodItemStatus.Cooking).Select(i => i.Title).Distinct().ToList();
+        if (waiting.Count > 0)
+            throw new DomainException($"Order {Code} still has dishes cooking: {string.Join(", ", waiting)}. " +
+                                      "Kitchen staff or a waiter must mark them served before the bill is settled.");
+    }
+
     /// <summary>Closes the order after a restaurant invoice has been paid.</summary>
     public void MarkPaid(Guid invoiceId)
     {
         EnsureOpen();
         EnsureHasItems();
+        EnsureAllServed();
         InvoiceId = invoiceId;
         Status = FoodOrderStatus.Paid;
         CompleteItems();
@@ -115,6 +155,7 @@ public class FoodOrder : AggregateRoot
         EnsureOpen();
         if (Type != FoodOrderType.RoomService) throw new DomainException("Only room service orders can be charged to a room.");
         EnsureHasItems();
+        EnsureAllServed();
         Status = FoodOrderStatus.ChargedToRoom;
         CompleteItems();
     }
@@ -139,13 +180,6 @@ public class FoodOrder : AggregateRoot
         if (items.Count == 0) throw new DomainException($"There are no new {(station == PrepStation.Bar ? "bar" : "kitchen")} items to send.");
         foreach (var i in items) i.SetTicket(ticketCode, nowUtc);
         return items;
-    }
-
-    /// <summary>Marks every dish still cooking as served.</summary>
-    public void ServeAll()
-    {
-        EnsureOpen();
-        foreach (var i in _items.Where(i => i.Status == FoodItemStatus.Cooking)) i.SetStatus(FoodItemStatus.Served);
     }
 
     /// <summary>Once the order is closed (paid or charged to the room) no dish is left cooking or waiting.</summary>
@@ -180,14 +214,20 @@ public class FoodOrderItem : Entity
     /// <summary>The KOT or BOT number this item was sent on; null until sent.</summary>
     public string? TicketCode { get; private set; }
     public DateTime? TicketedAtUtc { get; private set; }
+    public string? AddedByName { get; private set; }
+    public string? ServedByUserId { get; private set; }
+    public string? ServedByName { get; private set; }
+    public DateTime? ServedAtUtc { get; private set; }
     public FoodItemStatus Status { get; private set; } = FoodItemStatus.Cooking;
     public decimal LineTotal => Rate * Quantity;
 
     private FoodOrderItem() { }
 
-    internal FoodOrderItem(Guid orderId, Guid dishId, string title, decimal rate, int quantity, string? remarks, PrepStation station)
+    internal FoodOrderItem(Guid orderId, Guid dishId, string title, decimal rate, int quantity, string? remarks, PrepStation station,
+        string addedByName)
     {
         Station = station;
+        AddedByName = addedByName;
         FoodOrderId = orderId;
         DishId = dishId;
         Title = title;
@@ -202,6 +242,25 @@ public class FoodOrderItem : Entity
     {
         TicketCode = code;
         TicketedAtUtc = nowUtc;
+    }
+
+    internal void Serve(Actor by, DateTime nowUtc)
+    {
+        if (Status == FoodItemStatus.Served) throw new DomainException($"{Title} was already marked served by {ServedByName ?? "someone else"}.");
+        if (TicketCode is null) throw new DomainException($"{Title} has not been sent to the {(Station == PrepStation.Bar ? "bar" : "kitchen")} yet.");
+        SetStatus(FoodItemStatus.Served);
+        ServedByUserId = by.UserId;
+        ServedByName = by.Name;
+        ServedAtUtc = nowUtc;
+    }
+
+    internal void ReturnToCooking()
+    {
+        if (Status != FoodItemStatus.Served) throw new DomainException("Only a served item can go back to cooking.");
+        SetStatus(FoodItemStatus.Cooking);
+        ServedByUserId = null;
+        ServedByName = null;
+        ServedAtUtc = null;
     }
 
     internal void SetStatus(FoodItemStatus status)

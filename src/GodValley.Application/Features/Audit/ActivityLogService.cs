@@ -28,10 +28,35 @@ public class ActivityLogService(IAppDbContext db)
         return new PagedResult<ActivityLogEntry>(rows, total, page, pageSize);
     }
 
-    /// <summary>The history of one record and of the records inside it (for example an invoice and its lines).</summary>
-    public async Task<IReadOnlyList<ActivityLogEntry>> ForRecordAsync(Guid id, CancellationToken ct = default) =>
-        await db.ActivityLog.AsNoTracking().Where(e => e.SubjectId == id || e.ParentId == id)
-            .OrderByDescending(e => e.AtUtc).Take(200).ToListAsync(ct);
+    /// <summary>
+    /// Everything that happened to an invoice from the first dish or booking to the payment: the invoice with the order(s) and
+    /// booking it settles, so each step shows the user who did it and not only the cashier.
+    /// </summary>
+    public async Task<IReadOnlyList<ActivityLogEntry>> ForInvoiceAsync(Guid id, CancellationToken ct = default)
+    {
+        var invoice = await db.Invoices.AsNoTracking().Where(i => i.Id == id).Select(i => new { i.BookingId, i.FoodOrderId }).FirstOrDefaultAsync(ct);
+        if (invoice?.BookingId is { } bookingId) return await ForBookingAsync(bookingId, ct);
+        return invoice?.FoodOrderId is { } orderId ? await ForOrderAsync(orderId, ct) : await ForRecordsAsync([id], ct);
+    }
+
+    /// <summary>History of a food order together with its bill.</summary>
+    public async Task<IReadOnlyList<ActivityLogEntry>> ForOrderAsync(Guid id, CancellationToken ct = default)
+    {
+        var invoices = await db.Invoices.AsNoTracking().Where(i => i.FoodOrderId == id).Select(i => i.Id).ToListAsync(ct);
+        return await ForRecordsAsync([id, .. invoices], ct);
+    }
+
+    /// <summary>History of a booking together with its room-service orders and bills.</summary>
+    public async Task<IReadOnlyList<ActivityLogEntry>> ForBookingAsync(Guid id, CancellationToken ct = default)
+    {
+        var orders = await db.FoodOrders.AsNoTracking().Where(o => o.BookingId == id).Select(o => o.Id).ToListAsync(ct);
+        var invoices = await db.Invoices.AsNoTracking().Where(i => i.BookingId == id).Select(i => i.Id).ToListAsync(ct);
+        return await ForRecordsAsync([id, .. orders, .. invoices], ct);
+    }
+
+    private async Task<IReadOnlyList<ActivityLogEntry>> ForRecordsAsync(List<Guid> ids, CancellationToken ct) =>
+        await db.ActivityLog.AsNoTracking().Where(e => ids.Contains(e.SubjectId) || (e.ParentId != null && ids.Contains(e.ParentId.Value)))
+            .OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.Id).Take(500).ToListAsync(ct);
 
     public async Task<IReadOnlyList<string>> ListSubjectsAsync(CancellationToken ct = default) =>
         await db.ActivityLog.AsNoTracking().Select(e => e.Subject).Distinct().OrderBy(s => s).ToListAsync(ct);

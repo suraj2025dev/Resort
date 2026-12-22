@@ -2,8 +2,10 @@ using System.ComponentModel.DataAnnotations;
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
 using GodValley.Application.Features.Bookings;
+using GodValley.Application.Features.Notifications;
 using GodValley.Application.Features.Settings;
 using GodValley.Domain.Common;
+using GodValley.Domain.Notifications;
 using GodValley.Domain.Restaurant;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -26,7 +28,7 @@ public sealed record TableReservationRowDto(Guid Id, string Code, DateOnly Date,
     string? Email, int Guests, string? TableTitle, string? SpecialRequest, TableReservationStatus Status, DateTime CreatedAtUtc);
 
 public class TableReservationService(IAppDbContext db, SettingsService settings, ICodeGenerator codes, IClock clock,
-    IEmailService email, ILogger<TableReservationService> logger)
+    IEmailService email, ILogger<TableReservationService> logger, NotificationService notifications, ICurrentUser user)
 {
     /// <summary>Returns the free tables that seat the party at the given time, smallest table first.</summary>
     public async Task<IReadOnlyList<DiningTable>> FindFreeTablesAsync(DateOnly date, TimeOnly time, int guests, CancellationToken ct = default)
@@ -61,6 +63,8 @@ public class TableReservationService(IAppDbContext db, SettingsService settings,
             await db.SaveChangesAsync(ct);
             return r;
         }, ct);
+        await NotifyAsync(reservation, "New table reservation", ct);
+        await db.SaveChangesAsync(ct);
 
         try
         {
@@ -117,11 +121,17 @@ public class TableReservationService(IAppDbContext db, SettingsService settings,
             ?? throw new NotFoundException("Reservation");
         if (r.Date.ToDateTime(r.Time) <= clock.LocalNow) throw new DomainException("This reservation time has passed and can no longer be cancelled online.");
         r.Cancel("Cancelled by guest online");
+        await NotifyAsync(r, "Table reservation cancelled by the guest", ct);
         await db.SaveChangesAsync(ct);
     }
 
+    private Task NotifyAsync(TableReservation r, string what, CancellationToken ct) =>
+        notifications.AddForPermissionAsync(Permissions.TablesManage, NotificationKind.TableReservation, $"{what}: {r.Guest.FullName}",
+            $"{r.TableTitle}, {r.Date:dd MMM} at {r.Time:h:mm tt}, {r.Guests} guest(s)", "admin/table-reservations", ct: ct);
+
     private async Task MutateAsync(Guid id, Action<TableReservation> action, CancellationToken ct)
     {
+        user.Demand("You don't have access to manage table reservations.", Permissions.TablesManage);
         var r = await db.TableReservations.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Reservation");
         action(r);
         await db.SaveChangesAsync(ct);

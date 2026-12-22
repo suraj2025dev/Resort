@@ -44,7 +44,9 @@ builder.Services.ConfigureApplicationCookie(o =>
     o.ExpireTimeSpan = TimeSpan.FromDays(7);
     o.SlidingExpiration = true;
 });
-builder.Services.AddAuthorization();
+builder.Services.AddPermissionPolicies();
+// A changed role or a locked login takes effect within this time; what a role may do changes immediately.
+builder.Services.Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.FromMinutes(5));
 builder.Services.AddIdentityStores()
     .AddSignInManager()
     .AddDefaultTokenProviders()

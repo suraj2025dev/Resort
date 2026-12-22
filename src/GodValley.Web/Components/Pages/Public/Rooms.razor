@@ -57,7 +57,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        rooms = await Run.Do((RoomService s) => s.ListAsync(activeOnly: true));
+        rooms = await Run.Do((RoomService s) => s.ListOffersAsync());
         intro = (await Run.Do((CmsService s) => s.GetPageAsync("ROOMS"))).GetValueOrDefault("intro");
     }
 }

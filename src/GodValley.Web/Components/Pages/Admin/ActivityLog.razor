@@ -1,5 +1,5 @@
 @page "/admin/activity"
-@attribute [Authorize(Roles = Roles.Admin)]
+@attribute [Authorize(Policy = Permissions.ActivityView)]
 @using GodValley.Application.Features.Audit
 @using GodValley.Domain.Audit
 

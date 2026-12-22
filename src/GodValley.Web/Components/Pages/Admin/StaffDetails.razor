@@ -1,5 +1,5 @@
 @page "/admin/staff/{Id:guid}/details"
-@attribute [Authorize(Roles = Roles.FrontOffice)]
+@attribute [Authorize(Policy = Permissions.StaffView)]
 @using GodValley.Application.Features.Staff
 @using GodValley.Domain.Staff
 
@@ -7,7 +7,7 @@
 
 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <a class="btn btn-sm btn-ghost" href="admin/staff"><i class="bi bi-arrow-left"></i> Back to list</a>
-    <AuthorizeView Roles="@Roles.Admin"><a class="btn btn-sm btn-accent ms-auto" href="admin/staff/@Id"><i class="bi bi-pencil-square"></i> Edit</a></AuthorizeView>
+    <AuthorizeView Policy="@Permissions.StaffManage"><a class="btn btn-sm btn-accent ms-auto" href="admin/staff/@Id"><i class="bi bi-pencil-square"></i> Edit</a></AuthorizeView>
 </div>
 
 @if (staff is null)
@@ -57,7 +57,7 @@ else
                     @Row("Supervisor", supervisor)
                     @Row("Join date", Fmt.Date(staff.JoinDate))
                     @Row("Employment status", Fmt.Words(staff.EmploymentStatus))
-                    <AuthorizeView Roles="@Roles.Admin">
+                    <AuthorizeView Policy="@Permissions.StaffManage">
                         @Row("Monthly salary", staff.MonthlySalary is { } sal ? Fmt.Npr(sal) : null)
                     </AuthorizeView>
                     @Row("Login", staff.UserName ?? "No login")

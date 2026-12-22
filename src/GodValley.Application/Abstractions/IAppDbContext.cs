@@ -44,6 +44,8 @@ public interface IAppDbContext
     DbSet<ResortProfile> ResortProfiles { get; }
     DbSet<CancellationReason> CancellationReasons { get; }
     DbSet<GodValley.Domain.Audit.ActivityLogEntry> ActivityLog { get; }
+    DbSet<StaffRole> StaffRoles { get; }
+    DbSet<GodValley.Domain.Notifications.StaffNotification> StaffNotifications { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 

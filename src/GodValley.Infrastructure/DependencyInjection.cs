@@ -20,10 +20,12 @@ public static class DependencyInjection
         {
             npgsql.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName);
             npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
-        }).AddInterceptors(new ActivityLogInterceptor(sp.GetService<ICurrentUser>())));
+        }).AddInterceptors(new ActivityLogInterceptor(sp.GetService<ICurrentUser>()), new LiveUpdateInterceptor(sp.GetRequiredService<ILiveUpdates>())));
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
         services.AddSingleton<IClock, NepalClock>();
+        services.AddSingleton<ILiveUpdates, LiveUpdates>();
+        services.AddSingleton<IRoleAccess, RoleAccess>();
         services.AddScoped<ICodeGenerator, CodeGenerator>();
         services.Configure<SmtpOptions>(configuration.GetSection("Smtp"));
         services.AddScoped<IEmailService, SmtpEmailService>();

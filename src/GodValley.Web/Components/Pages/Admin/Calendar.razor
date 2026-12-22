@@ -1,5 +1,5 @@
 @page "/admin/calendar"
-@attribute [Authorize(Roles = Roles.FrontOffice)]
+@attribute [Authorize(Policy = Permissions.CalendarView)]
 @using GodValley.Application.Features.Bookings
 @using GodValley.Application.Features.Tasks
 @using GodValley.Domain.Tasks
@@ -13,7 +13,7 @@
         <strong style="min-width:150px" class="text-center">@month.ToString("MMMM yyyy")</strong>
         <button class="btn btn-ghost" @onclick="() => Move(1)" aria-label="Next month"><i class="bi bi-chevron-right"></i></button>
         <button class="btn btn-ghost" @onclick="Today">Today</button>
-        <button class="btn btn-accent" @onclick="() => New(Clock.Today)"><i class="bi bi-plus-lg"></i> Create</button>
+        @if (canManage) { <button class="btn btn-accent" @onclick="() => New(Clock.Today)"><i class="bi bi-plus-lg"></i> Create</button> }
     </div>
 </div>
 <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
@@ -37,7 +37,7 @@
         }
     </div>
 </div>
-<div class="small text-muted-2 mt-2">Double-click a day to add a task or event. Arrival counts come from bookings.</div>
+<div class="small text-muted-2 mt-2">@(canManage ? "Double-click a day to add a task or event. " : "")Arrival counts come from bookings.</div>
 
 <Modal Show="selected is not null" ShowChanged='v => { if (!v) selected = null; }' Title="@(selected?.Title ?? "")">
     <ChildContent>
@@ -58,7 +58,7 @@
     <Footer>
         @if (selected is not null)
         {
-            <button class="btn btn-ghost" @onclick="Edit">Edit</button>
+            @if (canManage) { <button class="btn btn-ghost" @onclick="Edit">Edit</button> }
             @if (selected.Status != WorkTaskStatus.Completed) { <button class="btn btn-accent" @onclick="Complete">Mark complete</button> }
         }
     </Footer>
@@ -66,6 +66,7 @@
 <TaskEditor @bind-Input="editing" OnSaved="Load" />
 
 @code {
+    private bool canManage;
     private DateOnly month;
     private DateOnly gridStart;
     private List<WorkTask> tasks = [];
@@ -73,7 +74,12 @@
     private WorkTask? selected;
     private TaskInput? editing;
 
-    protected override Task OnInitializedAsync() => Today();
+    protected override Task OnInitializedAsync()
+    {
+        canManage = Can(Permissions.TasksManage);
+        return Today();
+    }
+
 
     private Task Today() { month = new DateOnly(Clock.Today.Year, Clock.Today.Month, 1); return Load(); }
     private Task Move(int months) { month = month.AddMonths(months); return Load(); }
@@ -89,6 +95,7 @@
 
     private void New(DateOnly date)
     {
+        if (!canManage) return;
         var start = date.ToDateTime(new TimeOnly(10, 0));
         editing = new TaskInput { StartAt = start, DueAt = start.AddHours(1), Category = TaskCategory.Event };
     }

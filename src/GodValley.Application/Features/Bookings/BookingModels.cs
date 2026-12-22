@@ -22,6 +22,7 @@ public class GuestInput
 
 public class BookingRoomRequest
 {
+    /// <summary>The room card chosen (<see cref="RoomCardDto.Id"/>): any free room of the same type, price and occupancy.</summary>
     public Guid RoomId { get; set; }
     public int Quantity { get; set; } = 1;
     public int Adults { get; set; } = 2;

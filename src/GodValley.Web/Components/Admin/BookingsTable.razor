@@ -1,5 +1,4 @@
-@inject ServiceRunner Run
-@inject NavigationManager Nav
+@inherits AppComponentBase
 
 <div class="table-responsive">
     <table class="table table-hover align-middle">
@@ -45,16 +44,16 @@
                     <td><StatusBadge Text="@Fmt.Words(item.PaymentStatus)" /></td>
                     <td class="text-end text-nowrap">
                         <a class="action-btn" title="Open" href="admin/bookings/@item.Id"><i class="bi bi-pencil-square"></i></a>
-                        @if (item.Status == BookingStatus.Pending)
+                        @if (item.Status == BookingStatus.Pending && Can(Permissions.BookingsManage))
                         {
                             <button class="action-btn" title="Confirm" @onclick="() => Act(item, s => s.ConfirmAsync(item.Id))"><i class="bi bi-check2-circle"></i></button>
                         }
-                        @if (item.Status is BookingStatus.Pending or BookingStatus.Confirmed)
+                        @if (Can(Permissions.BookingsManage) && item.Status is (BookingStatus.Pending or BookingStatus.Confirmed))
                         {
                             <a class="action-btn" title="Check in" href="admin/bookings/@item.Id?checkin=1"><i class="bi bi-box-arrow-in-right"></i></a>
                             <button class="action-btn danger" title="Cancel" @onclick="() => cancelTarget = item"><i class="bi bi-x-circle"></i></button>
                         }
-                        @if (item.Status == BookingStatus.CheckedIn)
+                        @if (item.Status == BookingStatus.CheckedIn && Can(Permissions.BillingTake))
                         {
                             <a class="action-btn" title="Bill and check out" href="admin/billing?booking=@item.Id"><i class="bi bi-receipt"></i></a>
                         }

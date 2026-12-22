@@ -1,5 +1,5 @@
 @page "/admin/invoices/{Id:guid}"
-@attribute [Authorize(Roles = Roles.Billing)]
+@attribute [Authorize(Policy = Permissions.InvoicesView)]
 @using GodValley.Application.Features.Billing
 @using GodValley.Application.Features.Bookings
 @using GodValley.Domain.Bookings
@@ -20,8 +20,8 @@ else
         <h1 class="admin-title">Invoice @invoice.InvoiceNumber</h1>
         <div class="d-flex gap-2">
             <a class="btn btn-ghost" href="admin/invoices"><i class="bi bi-arrow-left"></i> Invoices</a>
-            @if (invoice.BookingId is not null) { <a class="btn btn-ghost" href="admin/bookings/@invoice.BookingId">Booking</a> }
-            @if (invoice.Status == InvoiceStatus.Paid && IsAdmin) { <button class="btn btn-outline-danger" @onclick="() => voiding = true">Void</button> }
+            @if (invoice.BookingId is not null && Can(Permissions.BookingsView)) { <a class="btn btn-ghost" href="admin/bookings/@invoice.BookingId">Booking</a> }
+            @if (invoice.Status == InvoiceStatus.Paid && Can(Permissions.InvoicesVoid)) { <button class="btn btn-outline-danger" @onclick="() => voiding = true">Void</button> }
             <button class="btn btn-accent" @onclick="Print"><i class="bi bi-printer"></i> Print</button>
         </div>
     </div>
@@ -109,11 +109,12 @@ else
     </Modal>
 }
 
-@if (invoice is not null && IsAdmin)
+@if (invoice is not null && canHistory)
 {
     <div class="panel mt-3 no-print">
         <h2 class="h6 fw-bold">History</h2>
-        <ActivityTable Items="history" />
+        <p class="small text-muted-2">Every step from the order or booking to this bill, with the user who did it.</p>
+        <ActivityTable Items="history" ShowRecord="true" />
     </div>
 }
 
@@ -134,14 +135,13 @@ else
 @code {
     [Parameter] public Guid Id { get; set; }
     [SupplyParameterFromQuery(Name = "paid")] public int? PaidFlag { get; set; }
-    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
     private Invoice? invoice;
     private ResortProfile? profile;
     private bool loaded;
     private bool voiding;
     private string? voidReason;
-    private bool IsAdmin;
+    private bool canHistory;
     private Booking? checkoutPrompt;
     private IReadOnlyList<GodValley.Domain.Audit.ActivityLogEntry> history = [];
     private bool Paid => PaidFlag == 1 && invoice?.Status == InvoiceStatus.Paid;
@@ -150,15 +150,20 @@ else
     {
         profile = await Run.Do((SettingsService s) => s.GetProfileAsync());
         invoice = await Run.Do((BillingService s) => s.GetAsync(Id));
-        if (AuthState is not null) IsAdmin = (await AuthState).User.IsInRole(Roles.Admin);
-        if (IsAdmin) history = await Run.Do((GodValley.Application.Features.Audit.ActivityLogService s) => s.ForRecordAsync(Id));
+        canHistory = Can(Permissions.ActivityView);
+        await LoadHistory();
         // Right after the final resort bill is paid, offer to check the guest out.
-        if (Paid && invoice!.BookingId is { } bookingId)
+        if (Paid && Can(Permissions.BookingsManage) && invoice!.BookingId is { } bookingId)
         {
             var booking = await Run.Do((BookingService s) => s.GetAsync(bookingId));
             checkoutPrompt = booking?.Status == BookingStatus.CheckedIn && booking.BalanceDue <= 0 ? booking : null;
         }
         loaded = true;
+    }
+
+    private async Task LoadHistory()
+    {
+        if (canHistory) history = await Run.Do((GodValley.Application.Features.Audit.ActivityLogService s) => s.ForInvoiceAsync(Id));
     }
 
     private async Task CheckOut()
@@ -178,7 +183,7 @@ else
         if (await Attempt(() => Run.Do((BillingService s) => s.VoidAsync(Id, reason)), "Invoice voided."))
         {
             invoice = await Run.Do((BillingService s) => s.GetAsync(Id));
-            history = await Run.Do((GodValley.Application.Features.Audit.ActivityLogService s) => s.ForRecordAsync(Id));
+            await LoadHistory();
         }
     }
 }

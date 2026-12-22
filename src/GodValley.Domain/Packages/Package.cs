@@ -8,7 +8,6 @@ public class Package : AggregateRoot
     public string Code { get; private set; } = "";
     public string Title { get; private set; } = "";
     public string? Subtitle { get; private set; }
-    public string? Category { get; private set; }
     public string? Description { get; private set; }
     public int DurationDays { get; private set; }
     public int DurationNights { get; private set; }
@@ -26,15 +25,14 @@ public class Package : AggregateRoot
     public Package(string code, string title, decimal ratePerPerson, int durationDays, int durationNights)
     {
         Code = Guard.NotEmpty(code, "Code", 20).ToUpperInvariant();
-        Update(title, null, null, null, ratePerPerson, durationDays, durationNights);
+        Update(title, null, null, ratePerPerson, durationDays, durationNights);
     }
 
-    public void Update(string title, string? subtitle, string? category, string? description, decimal ratePerPerson,
+    public void Update(string title, string? subtitle, string? description, decimal ratePerPerson,
         int durationDays, int durationNights)
     {
         Title = Guard.NotEmpty(title, "Title", 150);
         Subtitle = Guard.Optional(subtitle, "Subtitle", 200);
-        Category = Guard.Optional(category, "Category", 100);
         Description = Guard.Optional(description, "Description", 6000);
         if (ratePerPerson <= 0) throw new DomainException("Package rate must be greater than zero.");
         RatePerPerson = ratePerPerson;

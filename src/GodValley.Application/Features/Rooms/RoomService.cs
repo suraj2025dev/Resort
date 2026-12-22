@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
 using GodValley.Domain.Bookings;
@@ -8,42 +7,52 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GodValley.Application.Features.Rooms;
 
-/// <summary>A room type (rate, occupancy, photos) with how many rooms of that type are ready.</summary>
-public sealed record RoomCardDto(Guid Id, string Code, string Name, string? Tagline, string? Description,
+/// <summary>A room type: heading and code only, with how many rooms have it.</summary>
+public sealed record RoomTypeDto(Guid Id, string Code, string Name, int RoomCount);
+
+/// <summary>
+/// What guests choose from: the rooms of one type that share price and occupancy, shown as one card.
+/// <paramref name="Id"/> is one of those rooms and stands for "a room like this one" in links and booking requests.
+/// </summary>
+public sealed record RoomCardDto(Guid Id, Guid RoomTypeId, string Code, string Name, string? Tagline, string? Description,
     decimal RatePerNight, int MaxAdults, int MaxChildren, string? BedInfo, string? Size, IReadOnlyList<string> Amenities,
-    IReadOnlyList<string> Images, int UnitCount, bool IsActive, bool IsFeatured)
+    IReadOnlyList<string> Images, IReadOnlyList<Guid> UnitIds, bool IsFeatured)
 {
-    public string? CoverImage => Images.FirstOrDefault();
+    /// <summary>First photo, or a view of the resort while the room has none.</summary>
+    public string CoverImage => Images.FirstOrDefault() ?? "/images/site/valley.jpg";
     public int MaxGuests => MaxAdults + MaxChildren;
+    /// <summary>True when the id is this card, one of its rooms, or its room type.</summary>
+    public bool Matches(Guid id) => UnitIds.Contains(id) || RoomTypeId == id;
+}
+
+/// <summary>Rooms of one type with the same price and occupancy, so any free one can be given to the guest.</summary>
+internal sealed record RoomOffer(Room Type, IReadOnlyList<RoomUnit> Units)
+{
+    public static IReadOnlyList<RoomOffer> From(IEnumerable<Room> types) =>
+        types.SelectMany(t => t.Units.Where(u => u.IsActive)
+                .GroupBy(u => (u.RatePerNight, u.MaxAdults, u.MaxChildren))
+                .Select(g => new RoomOffer(t, g.OrderBy(u => u.RoomNumber, StringComparer.Ordinal).ToList())))
+            .OrderBy(o => o.Units[0].RatePerNight).ThenBy(o => o.Type.Name).ToList();
+
+    public RoomCardDto ToCard()
+    {
+        // Show the most complete room of the group: photos first, then a description.
+        var u = Units.OrderByDescending(x => x.Images.Count > 0).ThenByDescending(x => x.Description is not null).First();
+        return new RoomCardDto(Units[0].Id, Type.Id, Type.Code, Type.Name, u.Tagline, u.Description, u.RatePerNight, u.MaxAdults, u.MaxChildren,
+            u.BedInfo, u.Size, u.Amenities, u.Images, Units.Select(x => x.Id).ToList(), Units.Any(x => x.IsFeatured));
+    }
 }
 
 /// <summary>A physical room. Occupancy is Occupied, Booked, Available, Cleaning, Maintenance or Out of order.</summary>
 public sealed record RoomUnitRowDto(Guid UnitId, Guid RoomId, string RoomNumber, string? Floor, string RoomType, int MaxAdults,
     int MaxChildren, string? Phone, IReadOnlyList<string> Amenities, decimal Rate, RoomUnitStatus UnitStatus, string Occupancy,
-    string? GuestName, Guid? BookingId, DateOnly? From, DateOnly? Until);
+    string? GuestName, Guid? BookingId, DateOnly? From, DateOnly? Until, string? Photo, bool IsActive);
 
-public class RoomService(IAppDbContext db, IClock clock)
+public class RoomService(IAppDbContext db, IClock clock, ICurrentUser user)
 {
-    private static readonly BookingStatus[] Active = [BookingStatus.Pending, BookingStatus.Confirmed, BookingStatus.CheckedIn];
-
-    public async Task<IReadOnlyList<RoomCardDto>> ListAsync(bool activeOnly, CancellationToken ct = default)
-    {
-        var rooms = await db.Rooms.AsNoTracking().Include(r => r.Units)
-            .Where(r => !activeOnly || r.IsActive)
-            .OrderBy(r => r.RatePerNight).ThenBy(r => r.Name)
-            .ToListAsync(ct);
-        return rooms.Select(ToCard).ToList();
-    }
-
-    public async Task<RoomCardDto?> GetAsync(Guid id, CancellationToken ct = default)
-    {
-        var room = await db.Rooms.AsNoTracking().Include(r => r.Units).FirstOrDefaultAsync(r => r.Id == id, ct);
-        return room is null ? null : ToCard(room);
-    }
-
-    public static RoomCardDto ToCard(Room r) => new(r.Id, r.Code, r.Name, r.Tagline, r.Description,
-        r.RatePerNight, r.MaxAdults, r.MaxChildren, r.BedInfo, r.Size, r.Amenities, r.Images,
-        r.Units.Count(u => u.Status is RoomUnitStatus.InService or RoomUnitStatus.Cleaning), r.IsActive, r.IsFeatured);
+    /// <summary>Rooms offered to guests, cheapest first.</summary>
+    public async Task<IReadOnlyList<RoomCardDto>> ListOffersAsync(CancellationToken ct = default) =>
+        RoomOffer.From(await db.Rooms.AsNoTracking().Include(r => r.Units).ToListAsync(ct)).Select(o => o.ToCard()).ToList();
 
     /// <summary>
     /// Every physical room with what is happening in it (for the admin Rooms screen). A checked-in stay makes the room
@@ -70,8 +79,7 @@ public class RoomService(IAppDbContext db, IClock clock)
                 var occupancy = b?.Status == BookingStatus.CheckedIn ? "Occupied"
                     : u.Status != RoomUnitStatus.InService ? Fmt(u.Status)
                     : b is not null ? "Booked" : "Available";
-                return new RoomUnitRowDto(u.Id, r.Id, u.RoomNumber, u.Floor, r.Name, r.MaxAdults, r.MaxChildren, u.PhoneExtension,
-                    r.Amenities, r.RatePerNight, u.Status, occupancy, b?.Guest.FullName, b?.Id, b?.Stay.CheckIn, b?.Stay.CheckOut);
+                return Row(r, u, occupancy, b);
             }))
             .OrderBy(r => r.RoomNumber).ToList();
 
@@ -82,9 +90,7 @@ public class RoomService(IAppDbContext db, IClock clock)
             rows = stays
                 .SelectMany(b => b.Rooms.SelectMany(r => r.Units).Where(u => units.ContainsKey(u.RoomUnitId)).Select(u => (b, x: units[u.RoomUnitId])))
                 .OrderBy(p => p.b.Status == BookingStatus.CheckedIn ? 0 : 1).ThenBy(p => p.b.Stay.CheckIn).ThenBy(p => p.x.Unit.RoomNumber)
-                .Select(p => new RoomUnitRowDto(p.x.Unit.Id, p.x.Room.Id, p.x.Unit.RoomNumber, p.x.Unit.Floor, p.x.Room.Name, p.x.Room.MaxAdults,
-                    p.x.Room.MaxChildren, p.x.Unit.PhoneExtension, p.x.Room.Amenities, p.x.Room.RatePerNight, p.x.Unit.Status,
-                    p.b.Status == BookingStatus.CheckedIn ? "Occupied" : "Booked", p.b.Guest.FullName, p.b.Id, p.b.Stay.CheckIn, p.b.Stay.CheckOut))
+                .Select(p => Row(p.x.Room, p.x.Unit, p.b.Status == BookingStatus.CheckedIn ? "Occupied" : "Booked", p.b))
                 .ToList();
         }
 
@@ -102,6 +108,10 @@ public class RoomService(IAppDbContext db, IClock clock)
         return rows;
     }
 
+    private static RoomUnitRowDto Row(Room type, RoomUnit u, string occupancy, Booking? b) => new(u.Id, type.Id, u.RoomNumber, u.Floor, type.Name,
+        u.MaxAdults, u.MaxChildren, u.PhoneExtension, u.Amenities, u.RatePerNight, u.Status, occupancy, b?.Guest.FullName, b?.Id, b?.Stay.CheckIn,
+        b?.Stay.CheckOut, u.Images.FirstOrDefault(), u.IsActive);
+
     private static string Fmt(RoomUnitStatus s) => s switch
     {
         RoomUnitStatus.Cleaning => "Cleaning",
@@ -110,77 +120,89 @@ public class RoomService(IAppDbContext db, IClock clock)
         _ => "Available",
     };
 
-    public async Task<Guid> SaveAsync(RoomInput input, CancellationToken ct = default)
+    // Room types (settings) ---------------------------------------------------
+
+    public Task<List<RoomTypeDto>> ListTypesAsync(CancellationToken ct = default) =>
+        db.Rooms.AsNoTracking().OrderBy(r => r.Name).Select(r => new RoomTypeDto(r.Id, r.Code, r.Name, r.Units.Count)).ToListAsync(ct);
+
+    public async Task SaveTypeAsync(Guid? id, string code, string name, CancellationToken ct = default)
     {
-        if (await db.Rooms.AnyAsync(r => r.Code == input.Code.Trim().ToUpper() && r.Id != input.Id, ct))
-            throw new DomainException($"Room type code {input.Code} is already used.");
-        Room room;
-        if (input.Id is null)
-        {
-            room = new Room(input.Code, input.Name, input.RatePerNight, input.MaxAdults, input.MaxChildren);
-            db.Rooms.Add(room);
-        }
-        else
-        {
-            room = await db.Rooms.Include(r => r.Units).FirstOrDefaultAsync(r => r.Id == input.Id, ct) ?? throw new NotFoundException("Room");
-        }
-        room.UpdateDetails(input.Name, input.RatePerNight, input.MaxAdults, input.MaxChildren, input.Tagline,
-            input.Description, input.BedInfo, input.Size);
-        room.SetAmenities(SplitLines(input.Amenities));
-        room.SetImages(input.Images);
-        room.SetVisibility(input.IsActive, input.IsFeatured);
+        user.Demand("You don't have access to change room types.", Permissions.SettingsManage);
+        var c = code.Trim().ToUpperInvariant();
+        if (await db.Rooms.AnyAsync(r => r.Code == c && r.Id != id, ct)) throw new DomainException($"Room type code {c} is already used.");
+        if (id is null) db.Rooms.Add(new Room(code, name));
+        else (await db.Rooms.FirstOrDefaultAsync(r => r.Id == id, ct) ?? throw new NotFoundException("Room type")).Update(code, name);
         await db.SaveChangesAsync(ct);
-        return room.Id;
     }
 
-    public async Task<RoomInput> GetInputAsync(Guid id, CancellationToken ct = default)
+    public async Task DeleteTypeAsync(Guid id, CancellationToken ct = default)
     {
-        var r = await db.Rooms.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Room");
+        user.Demand("You don't have access to change room types.", Permissions.SettingsManage);
+        var type = await db.Rooms.Include(r => r.Units).FirstOrDefaultAsync(r => r.Id == id, ct);
+        if (type is null) return;
+        if (type.Units.Count > 0)
+            throw new DomainException($"{type.Units.Count} room(s) have the type {type.Name}. Delete them or change their type first.");
+        db.Rooms.Remove(type);
+        await db.SaveChangesAsync(ct);
+    }
+
+    // Rooms ------------------------------------------------------------------
+
+    /// <summary>Creates a room, or changes its details. Bookings already made keep the price they were made with.</summary>
+    public async Task SaveRoomAsync(RoomInput input, CancellationToken ct = default)
+    {
+        user.Demand(DeniedRooms, Permissions.RoomsManage);
+        var number = input.RoomNumber.Trim().ToUpperInvariant();
+        if (await db.Rooms.AnyAsync(r => r.Units.Any(u => u.RoomNumber == number && u.Id != input.Id), ct))
+            throw new DomainException($"Room number {number} is already used.");
+        var type = await db.Rooms.Include(r => r.Units).FirstOrDefaultAsync(r => r.Id == input.RoomTypeId, ct)
+                   ?? throw new DomainException("Choose a room type.");
+        var details = new RoomDetails(input.RatePerNight, input.MaxAdults, input.MaxChildren)
+        {
+            Tagline = input.Tagline, Description = input.Description, BedInfo = input.BedInfo, Size = input.Size,
+            Amenities = SplitLines(input.Amenities), Images = input.Images, IsActive = input.IsActive, IsFeatured = input.IsFeatured,
+        };
+        if (input.Id is not { } id) type.AddUnit(number, input.Phone, input.Floor, details);
+        else
+        {
+            var current = await LoadTypeOfAsync(id, ct);
+            if (current.Id != type.Id) current.MoveUnitTo(id, type);
+            type.UpdateUnit(id, number, input.Phone, input.Floor, details);
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<RoomInput> GetRoomInputAsync(Guid unitId, CancellationToken ct = default)
+    {
+        var u = await db.Rooms.AsNoTracking().SelectMany(r => r.Units).FirstOrDefaultAsync(x => x.Id == unitId, ct) ?? throw new NotFoundException("Room");
         return new RoomInput
         {
-            Id = r.Id, Code = r.Code, Name = r.Name, RatePerNight = r.RatePerNight, MaxAdults = r.MaxAdults,
-            MaxChildren = r.MaxChildren, Tagline = r.Tagline, Description = r.Description, BedInfo = r.BedInfo, Size = r.Size,
-            Amenities = string.Join(Environment.NewLine, r.Amenities), Images = r.Images.ToList(), IsActive = r.IsActive,
-            IsFeatured = r.IsFeatured,
+            Id = u.Id, RoomTypeId = u.RoomId, RoomNumber = u.RoomNumber, Phone = u.PhoneExtension, Floor = u.Floor, RatePerNight = u.RatePerNight,
+            MaxAdults = u.MaxAdults, MaxChildren = u.MaxChildren, Tagline = u.Tagline, Description = u.Description, BedInfo = u.BedInfo, Size = u.Size,
+            Amenities = string.Join(Environment.NewLine, u.Amenities), Images = u.Images.ToList(), IsActive = u.IsActive, IsFeatured = u.IsFeatured,
         };
     }
 
-    public async Task AddUnitAsync(Guid roomId, string roomNumber, string? phone, string? floor, CancellationToken ct = default)
+    public async Task SetUnitStatusAsync(Guid unitId, RoomUnitStatus status, CancellationToken ct = default)
     {
-        var number = roomNumber.Trim().ToUpperInvariant();
-        var taken = await db.Rooms.AnyAsync(r => r.Units.Any(u => u.RoomNumber == number), ct);
-        if (taken) throw new DomainException($"Room number {number} is already used.");
-        var room = await db.Rooms.Include(r => r.Units).FirstOrDefaultAsync(r => r.Id == roomId, ct) ?? throw new NotFoundException("Room");
-        room.AddUnit(number, phone, floor);
+        user.Demand("You don't have access to change the room status.", Permissions.RoomsStatus);
+        (await LoadTypeOfAsync(unitId, ct)).SetUnitStatus(unitId, status);
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task SetUnitStatusAsync(Guid roomId, Guid unitId, RoomUnitStatus status, CancellationToken ct = default)
+    public async Task RemoveRoomAsync(Guid unitId, CancellationToken ct = default)
     {
-        var room = await db.Rooms.Include(r => r.Units).FirstOrDefaultAsync(r => r.Id == roomId, ct) ?? throw new NotFoundException("Room");
-        room.SetUnitStatus(unitId, status);
+        user.Demand(DeniedRooms, Permissions.RoomsManage);
+        if (await db.Bookings.AnyAsync(b => b.Rooms.Any(r => r.Units.Any(u => u.RoomUnitId == unitId)), ct))
+            throw new DomainException("This room has bookings. Set it to Maintenance or Out of order instead of deleting it.");
+        (await LoadTypeOfAsync(unitId, ct)).RemoveUnit(unitId);
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task RemoveUnitAsync(Guid roomId, Guid unitId, CancellationToken ct = default)
-    {
-        var used = await db.Bookings.AnyAsync(b => b.Rooms.Any(r => r.Units.Any(u => u.RoomUnitId == unitId)), ct);
-        if (used) throw new DomainException("This room has bookings. Set it to Maintenance or Out of order instead of deleting it.");
-        var room = await db.Rooms.Include(r => r.Units).FirstOrDefaultAsync(r => r.Id == roomId, ct) ?? throw new NotFoundException("Room");
-        room.RemoveUnit(unitId);
-        await db.SaveChangesAsync(ct);
-    }
+    private const string DeniedRooms = "You don't have access to add or edit rooms.";
 
-    /// <summary>Deletes a room type that has never been booked, together with its rooms.</summary>
-    public async Task DeleteAsync(Guid id, CancellationToken ct = default)
-    {
-        if (await db.Bookings.AnyAsync(b => b.Rooms.Any(r => r.RoomId == id), ct))
-            throw new DomainException("This room type has bookings. Untick \"Show on website\" to hide it instead.");
-        var room = await db.Rooms.Include(r => r.Units).FirstOrDefaultAsync(r => r.Id == id, ct);
-        if (room is null) return;
-        db.Rooms.Remove(room);
-        await db.SaveChangesAsync(ct);
-    }
+    private async Task<Room> LoadTypeOfAsync(Guid unitId, CancellationToken ct) =>
+        await db.Rooms.Include(r => r.Units).FirstOrDefaultAsync(r => r.Units.Any(u => u.Id == unitId), ct) ?? throw new NotFoundException("Room");
 
     internal static IEnumerable<string> SplitLines(string? text) =>
         (text ?? "").Split(['\n', '\r', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -189,12 +211,14 @@ public class RoomService(IAppDbContext db, IClock clock)
 public class RoomInput
 {
     public Guid? Id { get; set; }
-    [Required, StringLength(20)] public string Code { get; set; } = "";
-    [Required, StringLength(150)] public string Name { get; set; } = "";
-    [Range(1, 10_000_000)] public decimal RatePerNight { get; set; } = 5000;
-    [Range(1, 20)] public int MaxAdults { get; set; } = 2;
-    [Range(0, 20)] public int MaxChildren { get; set; } = 1;
-    [StringLength(200)] public string? Tagline { get; set; }
+    public Guid RoomTypeId { get; set; }
+    public string RoomNumber { get; set; } = "";
+    public string? Phone { get; set; }
+    public string? Floor { get; set; }
+    public decimal RatePerNight { get; set; }
+    public int MaxAdults { get; set; } = 2;
+    public int MaxChildren { get; set; } = 1;
+    public string? Tagline { get; set; }
     public string? Description { get; set; }
     public string? BedInfo { get; set; }
     public string? Size { get; set; }

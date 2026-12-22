@@ -33,7 +33,7 @@ public sealed class ServiceRunner(IServiceScopeFactory scopes, AuthenticationSta
 }
 
 /// <summary>The signed-in user for the current operation.</summary>
-public sealed class CurrentUser(IHttpContextAccessor http) : ICurrentUser
+public sealed class CurrentUser(IHttpContextAccessor http, IRoleAccess access) : ICurrentUser
 {
     public ClaimsPrincipal? Principal { get; set; }
 
@@ -43,4 +43,5 @@ public sealed class CurrentUser(IHttpContextAccessor http) : ICurrentUser
     public string? UserName => User?.Identity?.Name;
     public string? DisplayName => User?.FindFirstValue("full_name") ?? UserName;
     public bool IsInRole(string role) => User?.IsInRole(role) ?? false;
+    public bool Can(string permission) => access.Allows(User, permission);
 }

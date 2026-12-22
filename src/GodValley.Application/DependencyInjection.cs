@@ -3,6 +3,7 @@ using GodValley.Application.Features.Bookings;
 using GodValley.Application.Features.Cms;
 using GodValley.Application.Features.Dashboard;
 using GodValley.Application.Features.Inventory;
+using GodValley.Application.Features.Notifications;
 using GodValley.Application.Features.Packages;
 using GodValley.Application.Features.Restaurant;
 using GodValley.Application.Features.Rooms;
@@ -28,6 +29,8 @@ public static class DependencyInjection
         services.AddScoped<FoodOrderService>();
         services.AddScoped<BillingService>();
         services.AddScoped<StaffService>();
+        services.AddScoped<StaffRoleService>();
+        services.AddScoped<NotificationService>();
         services.AddScoped<TaskService>();
         services.AddScoped<InventoryService>();
         services.AddScoped<CmsService>();
