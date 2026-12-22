@@ -27,6 +27,14 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleM
         await db.Database.MigrateAsync(ct);
         await SeedIdentityAsync();
         await SeedSettingsAsync(ct);
+        // Sample rooms, menu, packages, lookups and website text. Turn off with Seed:DemoData=false for a live site
+        // that starts empty, otherwise anything deleted there comes back on the next restart.
+        if (!config.GetValue("Seed:DemoData", true))
+        {
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+        await SeedLookupsAsync(ct);
         await SeedRoomsAsync(ct);
         await SeedPackagesAsync(ct);
         await SeedRestaurantAsync(ct);
@@ -71,6 +79,10 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleM
                 "https://tripadvisor.com", null);
             db.ResortProfiles.Add(p);
         }
+    }
+
+    private async Task SeedLookupsAsync(CancellationToken ct)
+    {
         if (!await db.CancellationReasons.AnyAsync(ct))
         {
             db.CancellationReasons.AddRange(

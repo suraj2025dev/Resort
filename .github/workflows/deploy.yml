@@ -73,6 +73,7 @@ jobs:
             echo "Seed__AdminUserName='admin'"
             echo "Seed__AdminEmail='admin@$SITE_DOMAIN'"
             echo "Seed__AdminPassword='$ADMIN_PASSWORD'"
+            echo "Seed__DemoData='false'"
             echo "Smtp__Host='$SMTP_HOST'"
             echo "Smtp__UserName='$SMTP_USERNAME'"
             echo "Smtp__Password='$SMTP_PASSWORD'"
