@@ -12,14 +12,17 @@
     <Ornament Kind="arrow" />
 
     <section class="menu-panel">
-        <div class="tab-row menu-tabs" role="group" aria-label="Kinds of dishes">
-            <button type="button" class="@(category is null ? "on" : "")" @onclick="() => category = null">ALL</button>
-            @foreach (var c in categories.Where(c => dishes.Any(d => d.CategoryId == c.Id)))
-            {
-                var id = c.Id;
-                <button type="button" class="@(category == id ? "on" : "")" @onclick="() => category = id">@c.Title</button>
-            }
-        </div>
+        @if (dishes.Count > 0)
+        {
+            <div class="tab-row menu-tabs" role="group" aria-label="Kinds of dishes">
+                <button type="button" class="@(category is null ? "on" : "")" @onclick="() => category = null">ALL</button>
+                @foreach (var c in categories.Where(c => dishes.Any(d => d.CategoryId == c.Id)))
+                {
+                    var id = c.Id;
+                    <button type="button" class="@(category == id ? "on" : "")" @onclick="() => category = id">@c.Title</button>
+                }
+            </div>
+        }
         @if (dishes.Count == 0) { <p class="empty-note">Our menu is being updated. Please ask our team what is cooking today.</p> }
         <div class="dishes">
             @foreach (var d in dishes.Where(d => category is null || d.CategoryId == category))

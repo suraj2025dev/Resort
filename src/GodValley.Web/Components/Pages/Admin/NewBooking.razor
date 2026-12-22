@@ -19,8 +19,9 @@
                 {
                     <div class="col-md-6">
                         <label class="form-label" for="nb-pkg">Select your package <span class="text-danger">*</span></label>
-                        <select id="nb-pkg" class="form-select" value="@packageId" @onchange="PackageChanged">
+                        <select id="nb-pkg" class="form-select" value="@PackageValue" @onchange="PackageChanged">
                             <option value="">Select a package</option>
+                            <option value="custom">Make a new one for this guest</option>
                             @foreach (var p in packages) { <option value="@p.Id">@p.Title (@p.Duration)</option> }
                         </select>
                     </div>
@@ -32,8 +33,9 @@
                     <div class="col-md-3"><label class="form-label">Total Nights</label><input class="form-control" value="@(checkOut.DayNumber - checkIn.DayNumber)" disabled /></div>
                     <div class="col-md-3">
                         <label class="form-label" for="nb-pkg2">Package (optional)</label>
-                        <select id="nb-pkg2" class="form-select" value="@packageId" @onchange="PackageChanged">
+                        <select id="nb-pkg2" class="form-select" value="@PackageValue" @onchange="PackageChanged">
                             <option value="">No package</option>
+                            <option value="custom">Make one for this guest</option>
                             @foreach (var p in packages) { <option value="@p.Id">@p.Title</option> }
                         </select>
                     </div>
@@ -47,6 +49,17 @@
                 </div>
             </div>
         </div>
+
+        @if (custom is not null)
+        {
+            <div class="panel mb-3">
+                <h2 class="h6 fw-bold">Package for this guest</h2>
+                <p class="small text-muted-2">Add, remove or reprice anything the guest asks for. This changes only this booking, not the package you sell.</p>
+                <label class="form-label" for="nb-pkg-title">Package name</label>
+                <input id="nb-pkg-title" class="form-control mb-3" style="max-width:420px" maxlength="150" @bind="custom.Title" @bind:after="Requote" />
+                <PackageLinesEditor Items="custom.Items" Choices="choices" @bind-RatePerPerson="custom.RatePerPerson" Guests="PartySize" Nights="checkOut.DayNumber - checkIn.DayNumber" OnChanged="PackageEdited" />
+            </div>
+        }
 
         <div class="panel mb-3">
             <div class="d-flex justify-content-between"><h2 class="h6 fw-bold">Available Rooms</h2><span class="small text-muted-2">@(checkOut.DayNumber - checkIn.DayNumber) night(s)</span></div>
@@ -77,7 +90,7 @@
                 var line = l;
                 var room = availability.FirstOrDefault(a => a.Room.Id == line.RoomId)?.Room;
                 <div class="panel-2 d-flex justify-content-between align-items-center mb-2 small">
-                    <span>Quantity: <strong>@line.Quantity</strong> · Room: <strong>@room?.Name</strong> · Nights: <strong>@(checkOut.DayNumber - checkIn.DayNumber)</strong> · Guests: <strong>@line.Adults Adult @line.Children Children</strong>@(packageTitle is null ? "" : " · Package: " + packageTitle)</span>
+                    <span>Quantity: <strong>@line.Quantity</strong> · Room: <strong>@room?.Name</strong> · Nights: <strong>@(checkOut.DayNumber - checkIn.DayNumber)</strong> · Guests: <strong>@line.Adults Adult @line.Children Children</strong>@(custom is null ? "" : " · Package: " + custom.Title)</span>
                     <button class="action-btn danger" title="Remove" @onclick="() => RemoveLine(line)"><i class="bi bi-trash"></i></button>
                 </div>
             }
@@ -177,7 +190,7 @@
 </Modal>
 
 <SuccessDialog @bind-Show="showDone" OnOk="@(() => Nav.NavigateTo($"admin/bookings/{createdId}"))">
-    <h4>@(PackageMode ? $"Your order for package {packageTitle} has been completed" : "Your Booking Has Been Completed")</h4>
+    <h4>@(PackageMode ? $"Your order for package {custom?.Title} has been completed" : "Your Booking Has Been Completed")</h4>
     <p class="mb-0">Booking #@createdCode. Thank you for your booking.</p>
 </SuccessDialog>
 
@@ -194,7 +207,9 @@
     private readonly List<BookingRoomRequest> lines = [];
     private readonly List<BookingServiceRequest> chosenServices = [];
     private Guid? packageId;
-    private string? packageTitle;
+    /// <summary>The chosen package as agreed with this guest. Starts as a copy of the catalogue package.</summary>
+    private PackageCustomisation? custom;
+    private IReadOnlyList<PackageChoiceDto> choices = [];
     private GuestInput guest = new();
     private string? specialRequest;
     private decimal advance;
@@ -211,7 +226,18 @@
         checkOut = checkIn.AddDays(1);
         packages = await Run.Do((PackageService s) => s.ListAsync(true));
         services = await Run.Do((PackageService s) => s.ListServicesAsync(true));
+        choices = await Run.Do((PackageService s) => s.ListChoicesAsync());
         await LoadAvailability();
+    }
+
+    private int PartySize => Math.Max(1, lines.Count > 0 ? lines.Sum(l => l.Adults + l.Children) : SelectedPackage?.PricedForGuests ?? 2);
+
+    private void FitPackageRooms() => PackageRooms.Fit(lines, availability, custom?.Items, PartySize, 0);
+
+    private async Task PackageEdited()
+    {
+        FitPackageRooms();
+        await Requote();
     }
 
     private async Task LoadAvailability()
@@ -221,6 +247,7 @@
             availability = await Run.Do((AvailabilityService s) => s.SearchAsync(checkIn, checkOut));
             drafts = availability.ToDictionary(a => a.Room.Id, a => new BookingRoomRequest { RoomId = a.Room.Id, Quantity = 1, Adults = a.Room.MaxAdults, Children = 0 });
             lines.RemoveAll(l => (availability.FirstOrDefault(a => a.Room.Id == l.RoomId)?.FreeRooms ?? 0) < l.Quantity);
+            FitPackageRooms();
             await Requote();
         });
     }
@@ -243,16 +270,19 @@
     {
         packageId = Guid.TryParse(e.Value?.ToString(), out var id) ? id : null;
         var pkg = packages.FirstOrDefault(p => p.Id == packageId);
-        packageTitle = pkg?.Title;
+        custom = pkg is not null
+            ? new PackageCustomisation { Title = pkg.Title, RatePerPerson = pkg.RatePerPerson, Items = PackageLineInput.From(pkg.Items, keepIds: false) }
+            : e.Value?.ToString() == "custom" ? new PackageCustomisation { Title = "Custom package" } : null;
         if (pkg is not null && checkOut < checkIn.AddDays(MinNights))
         {
             checkOut = checkIn.AddDays(MinNights);
             await LoadAvailability();
         }
-        else await Requote();
+        else await PackageEdited();
     }
 
     private Package? SelectedPackage => packages.FirstOrDefault(p => p.Id == packageId);
+    private string PackageValue => packageId?.ToString() ?? (custom is null ? "" : "custom");
     private int MinNights => Math.Max(1, SelectedPackage?.DurationNights ?? 1);
 
     private async Task AddLine(RoomAvailabilityDto a)
@@ -282,7 +312,7 @@
 
     private PlaceBookingCommand Command() => new()
     {
-        Source = source, Guest = guest, CheckIn = checkIn, CheckOut = checkOut, Rooms = lines.ToList(), PackageId = packageId,
+        Source = source, Guest = guest, CheckIn = checkIn, CheckOut = checkOut, Rooms = lines.ToList(), PackageId = packageId, CustomPackage = custom,
         Services = chosenServices.ToList(), SpecialRequest = specialRequest, AdvancePayment = advance, AdvancePaymentMethod = advanceMethod,
     };
 
@@ -290,7 +320,7 @@
 
     private async Task Review()
     {
-        if (PackageMode && packageId is null) { ErrorMessage = "Select a package."; return; }
+        if (PackageMode && custom is null) { ErrorMessage = "Select a package."; return; }
         await Requote();
         if (quote is { IsBookable: true }) showReview = true;
     }

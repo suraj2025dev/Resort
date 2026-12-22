@@ -29,7 +29,7 @@
                     @foreach (var line in new[] { profile?.InfoEmail, profile?.ReservationEmail, profile?.Phones }.Where(l => !string.IsNullOrWhiteSpace(l)).Distinct()) { <span>@line</span> }
                 </div>
                 <div class="enquiry-package">@package.Title</div>
-                <div class="enquiry-price"><strong>@Fmt.Npr(package.RatePerPerson)</strong> per person</div>
+                <div class="enquiry-price"><strong>@Fmt.Npr(package.PricePerPerson)</strong> per person</div>
             </div>
             @if (sent)
             {

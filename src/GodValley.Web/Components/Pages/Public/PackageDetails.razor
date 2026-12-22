@@ -21,14 +21,18 @@ else
         <div class="package-cols">
             <div class="package-includes">
                 <h3>This Package Includes:</h3>
-                <ul>@foreach (var i in package.Inclusions) { <li>@i</li> }</ul>
+                <ul>@foreach (var i in package.Contents) { <li>@i</li> }</ul>
             </div>
             <div class="package-side">
                 <div class="package-buy">
-                    <p>@Fmt.Npr(package.RatePerPerson)<small>per Person</small></p>
+                    <p>@Fmt.Npr(package.PricePerPerson)<small>per Person@(package.Items.Count > 0 ? $", for {package.PricedForGuests} guest(s)" : "")</small></p>
                     <a href="packages/@package.Id/enquiry" class="btn-line round">ENQUIRE</a>
                 </div>
-                @if (rooms.Count > 0)
+                @if (package.IncludesRooms)
+                {
+                    <p class="package-note">The room is part of the package price. The price changes with the number of guests and nights you choose, and any other room you add is charged at its own rate.</p>
+                }
+                else if (rooms.Count > 0)
                 {
                     <div class="tab-line right"><span>Choice of Room</span></div>
                     <table class="room-table">

@@ -6,6 +6,7 @@ using GodValley.Domain.Audit;
 using GodValley.Domain.Billing;
 using GodValley.Domain.Common;
 using GodValley.Domain.Notifications;
+using GodValley.Domain.Packages;
 using GodValley.Domain.Restaurant;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -81,7 +82,9 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
     private static string? Changes(EntityEntry<Entity> entry)
     {
         var sb = new StringBuilder();
-        foreach (var p in entry.Properties.Where(p => p.IsModified && !Ignored.Contains(p.Metadata.Name) && !p.Metadata.IsShadowProperty()))
+        // Taking one line out of a package renumbers the others, which nobody asked for.
+        foreach (var p in entry.Properties.Where(p => p.IsModified && !Ignored.Contains(p.Metadata.Name) && !p.Metadata.IsShadowProperty()
+                                                      && !(entry.Entity is PackageLine && p.Metadata.Name == nameof(PackageLine.DisplayOrder))))
         {
             var before = Show(p.OriginalValue);
             var after = Show(p.CurrentValue);
@@ -104,7 +107,7 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
     /// <summary>A few headline values for a created or deleted record (status, amounts, quantities).</summary>
     private static string? Summary(EntityEntry<Entity> entry)
     {
-        string[] keys = ["Status", "TicketCode", "GrandTotal", "AmountDue", "Amount", "Quantity", "Rate", "Method", "Reason", "VoidReason"];
+        string[] keys = ["Status", "TicketCode", "GrandTotal", "AmountDue", "Amount", "Quantity", "Rate", "Price", "Method", "Reason", "VoidReason"];
         var parts = entry.Properties.Where(p => keys.Contains(p.Metadata.Name) && p.CurrentValue is not null)
             .Select(p => $"{Friendly(p.Metadata.Name)}: {Show(p.CurrentValue)}").ToList();
         return parts.Count == 0 ? null : string.Join("; ", parts);

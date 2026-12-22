@@ -107,11 +107,11 @@
                                             <label class="choice-package">Include a package
                                                 <select value="@packageId" @onchange="SetPackage">
                                                     <option value="">No package</option>
-                                                    @foreach (var p in packages) { <option value="@p.Id">@p.Title, @p.Duration (@Fmt.Npr(p.RatePerPerson) per person)</option> }
+                                                    @foreach (var p in packages) { <option value="@p.Id">@p.Title, @p.Duration (@Fmt.Npr(p.PricePerPerson) per person)</option> }
                                                 </select>
                                             </label>
                                         }
-                                        @if (SelectedPackage is { } sp && line is not null) { <p class="choice-hint">The package covers your whole booking: stay at least @sp.DurationNights night(s).</p> }
+                                        @if (SelectedPackage is { } sp && line is not null) { <p class="choice-hint">The package covers your whole booking: stay at least @sp.DurationNights night(s).@(sp.Contents.Count > 0 ? $" Includes {string.Join(", ", sp.Contents)}." : "")</p> }
                                     </div>
                                     <div class="choice-price"><strong>@Fmt.Npr(item.Room.RatePerNight)</strong><small>per night</small></div>
                                 </div>
@@ -352,6 +352,7 @@
                 var free = availability.FirstOrDefault(a => a.Room.Id == l.RoomId)?.FreeRooms ?? 0;
                 if (free == 0) lines.Remove(l); else l.Quantity = Math.Min(l.Quantity, free);
             }
+            FitPackageRooms();
             searched = true;
             await Requote();
         });
@@ -395,8 +396,17 @@
         var before = checkOut;
         ApplyPackageDates();
         // New dates change which rooms are free, so search again before pricing.
-        if (checkOut != before) await Search(); else await Requote();
+        if (checkOut != before) await Search();
+        else
+        {
+            FitPackageRooms();
+            await Requote();
+        }
     }
+
+    /// <summary>Puts the rooms that the package includes into the booking, so the guest doesn't have to find them.</summary>
+    private void FitPackageRooms() => PackageRooms.Fit(lines, availability,
+        SelectedPackage is { } p ? PackageLineInput.From(p.Items, keepIds: false) : null, adults, children);
 
     private async Task AddService(AdditionalService s)
     {

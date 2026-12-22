@@ -106,10 +106,18 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
         foreach (var r in booking.Rooms)
         {
             var numbers = r.RoomNumbers.Length > 0 ? $" ({r.RoomNumbers})" : "";
-            invoice.AddLine("Resort", $"{r.RoomName}{numbers}, {booking.Nights} night(s)", r.Quantity * booking.Nights, r.RatePerNight);
+            if (r.PackageQuantity > 0)
+                invoice.AddLine("Resort", $"{r.RoomName}{numbers}, {booking.Nights} night(s), included in the package", r.PackageQuantity * booking.Nights, 0);
+            if (r.ChargedQuantity > 0)
+                invoice.AddLine("Resort", $"{r.RoomName}{(r.PackageQuantity > 0 ? ", extra room" : numbers)}, {booking.Nights} night(s)", r.ChargedQuantity * booking.Nights, r.RatePerNight);
         }
-        if (booking.PackageId is not null)
+        if (booking.HasPackage && booking.PackageItems.Count == 0)
             invoice.AddLine("Resort", $"Package: {booking.PackageTitle}", booking.PackageGuests, booking.PackageRatePerPerson);
+        else if (booking.HasPackage)
+        {
+            var text = $"Package: {booking.PackageTitle} ({booking.PackageContents})";
+            invoice.AddLine("Resort", text.Length > 300 ? text[..299] + "…" : text, 1, booking.PackageTotal);
+        }
         foreach (var s in booking.Services)
             invoice.AddLine("Resort", s.Title, s.BillableUnits, s.Rate);
         foreach (var item in orders.SelectMany(o => o.Items).Where(i => i.Status != FoodItemStatus.Cancelled))

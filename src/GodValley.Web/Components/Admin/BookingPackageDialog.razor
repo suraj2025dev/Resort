@@ -1,0 +1,138 @@
+@inherits AppComponentBase
+@using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Packages
+@using GodValley.Domain.Bookings
+@using GodValley.Domain.Packages
+
+@* Changes the package of one booking to what the guest asked for, with the new price before saving. *@
+<Modal Show="true" ShowChanged="_ => OnClose.InvokeAsync()" Title="@(Booking.HasPackage ? "Change package for this guest" : "Add a package for this guest")" Size="xl">
+    <ChildContent>
+        <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+        <p class="small text-muted-2">Add, remove or reprice anything. This changes only this booking, not the package you sell.</p>
+        <div class="row g-2 mb-3">
+            <div class="col-md-6"><label class="form-label" for="bp-title">Package name</label><input id="bp-title" class="form-control" maxlength="150" @bind="command.Package.Title" @bind:after="Preview" /></div>
+            <div class="col-md-6">
+                <label class="form-label" for="bp-start">Start again from a package</label>
+                <select id="bp-start" class="form-select" value="@startFrom" @onchange="StartFrom">
+                    <option value="">Keep what is below</option>
+                    @foreach (var p in packages) { <option value="@p.Id">@p.Title</option> }
+                </select>
+            </div>
+        </div>
+        <PackageLinesEditor Items="command.Package.Items" Choices="choices" @bind-RatePerPerson="command.Package.RatePerPerson"
+                            Guests="@Guests" Nights="Booking.Nights" NeedsGuests="AddsRooms" OnChanged="Preview" />
+
+        @if (Booking.Status != BookingStatus.CheckedIn)
+        {
+            <h6 class="fw-bold mt-3 mb-1">Rooms in this booking</h6>
+            <p class="small text-muted-2 mb-1">A room type you add above is reserved when you save. Tick a room the guest no longer needs. A room that stays but is not in the package is charged at its own rate.</p>
+            @foreach (var r in Booking.Rooms)
+            {
+                var room = r;
+                <label class="d-block small"><input type="checkbox" class="form-check-input me-1" checked="@command.ReleaseRoomLineIds.Contains(room.Id)" @onchange="e => Release(room.Id, (bool)e.Value!)" />
+                    Release @room.Quantity x @room.RoomName (@room.RoomNumbers), @Fmt.Npr(room.RatePerNight) per night</label>
+            }
+        }
+
+        <div class="panel-2 mt-3 small">
+            @if (preview is null)
+            {
+                <span class="text-danger">@(problem ?? "Working out the price…")</span>
+            }
+            else
+            {
+                <div class="d-flex flex-wrap gap-4">
+                    <span>Package <strong>@Fmt.Npr(preview.PackageTotal)</strong></span>
+                    <span>Rooms outside the package <strong>@Fmt.Npr(preview.RoomsTotal)</strong></span>
+                    <span>Other services <strong>@Fmt.Npr(preview.ServicesTotal)</strong></span>
+                    <span>New grand total <strong>@Fmt.Npr(preview.Price.GrandTotal)</strong> (was @Fmt.Npr(Booking.GrandTotal))</span>
+                    <span>@(preview.AmountPaid > preview.Price.GrandTotal ? "Paid too much, to refund" : "Still to pay") <strong>@Fmt.Npr(Math.Abs(preview.Price.GrandTotal - preview.AmountPaid))</strong></span>
+                </div>
+                <div class="text-muted-2 mt-1">Rooms: @string.Join("; ", preview.Rooms)</div>
+            }
+        </div>
+    </ChildContent>
+    <Footer>
+        @if (Booking.HasPackage && Booking.Status != BookingStatus.CheckedIn)
+        {
+            <button class="btn btn-ghost me-auto" disabled="@Busy" @onclick="Remove">Remove the package</button>
+        }
+        <button class="btn btn-ghost" @onclick="() => OnClose.InvokeAsync()">Cancel</button>
+        <button class="btn btn-accent" disabled="@(Busy || preview is null)" @onclick="Save">Save package</button>
+    </Footer>
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public Booking Booking { get; set; } = default!;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private readonly ChangePackageCommand command = new();
+    private List<Package> packages = [];
+    private IReadOnlyList<PackageChoiceDto> choices = [];
+    private PackageChangeDto? preview;
+    private string? problem;
+    private string? startFrom;
+
+    protected override async Task OnInitializedAsync()
+    {
+        command.BookingId = Booking.Id;
+        command.PackageId = Booking.PackageId;
+        command.Package.Title = Booking.PackageTitle ?? "Custom package";
+        command.Package.RatePerPerson = Booking.PackageRatePerPerson;
+        command.Package.Items = PackageLineInput.From(Booking.PackageItems, keepIds: true);
+        packages = await Run.Do((PackageService s) => s.ListAsync(true));
+        choices = await Run.Do((PackageService s) => s.ListChoicesAsync());
+        await Preview();
+    }
+
+    /// <summary>The party after rooms are released or added.</summary>
+    private int Guests => Math.Max(1, KeptRooms.Sum(r => r.Adults + r.Children)
+        + command.Package.Items.Where(AddsRooms).GroupBy(i => i.SourceId).Sum(g => g.Max(i => i.Adults) + g.Max(i => i.Children)));
+
+    private IEnumerable<BookingRoom> KeptRooms => Booking.Rooms.Where(r => !command.ReleaseRoomLineIds.Contains(r.Id));
+
+    private bool AddsRooms(PackageLineInput line) => line.Kind == PackageItemKind.Room
+        && command.Package.Items.Where(i => i.Kind == PackageItemKind.Room && i.SourceId == line.SourceId).Sum(i => i.Quantity)
+           > KeptRooms.Where(r => r.RoomId == line.SourceId).Sum(r => r.Quantity);
+
+    private async Task StartFrom(ChangeEventArgs e)
+    {
+        startFrom = e.Value?.ToString();
+        if (packages.FirstOrDefault(p => p.Id.ToString() == startFrom) is not { } p) return;
+        command.PackageId = p.Id;
+        command.Package = new PackageCustomisation { Title = p.Title, RatePerPerson = p.RatePerPerson, Items = PackageLineInput.From(p.Items, keepIds: false) };
+        await Preview();
+    }
+
+    private async Task Release(Guid lineId, bool on)
+    {
+        command.ReleaseRoomLineIds.Remove(lineId);
+        if (on) command.ReleaseRoomLineIds.Add(lineId);
+        await Preview();
+    }
+
+    private async Task Preview()
+    {
+        try
+        {
+            preview = await Run.Do((BookingService s) => s.PreviewPackageAsync(command));
+            problem = null;
+        }
+        catch (GodValley.Domain.Common.DomainException ex)
+        {
+            preview = null;
+            problem = ex.Message;
+        }
+    }
+
+    private async Task Remove()
+    {
+        if (await Attempt(() => Run.Do((BookingService s) => s.RemovePackageAsync(Booking.Id)))) await OnSaved.InvokeAsync();
+    }
+
+    private async Task Save()
+    {
+        if (await Attempt(() => Run.Do((BookingService s) => s.ChangePackageAsync(command)))) await OnSaved.InvokeAsync();
+    }
+}

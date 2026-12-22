@@ -51,7 +51,7 @@
                         <h2>Our Packages</h2>
                         @foreach (var p in packages.Take(3))
                         {
-                            <a href="packages/@p.Id"><img src="@p.CoverImage" alt="" /><span><b>@p.Title</b><b>@Fmt.Npr(p.RatePerPerson) /-<br />per person</b></span></a>
+                            <a href="packages/@p.Id"><img src="@p.CoverImage" alt="" /><span><b>@p.Title</b><b>@Fmt.Npr(p.PricePerPerson) /-<br />per person</b></span></a>
                         }
                         @if (packages.Count == 0) { <p>New packages are on the way.</p> }
                     </section>

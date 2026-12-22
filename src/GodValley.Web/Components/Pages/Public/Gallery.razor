@@ -12,14 +12,17 @@
     <PageHead Section="@intro" Script="@intro.Subtitle" ScriptClass="montez" BookUrl="booking" Wide="true" />
 
     <section class="gallery-panel">
-        <div class="tab-row" role="group" aria-label="Photo categories">
-            <button type="button" class="@(category is null ? "on" : "")" @onclick="() => Show(null)">ALL</button>
-            @foreach (var c in images.Select(i => i.Category).Distinct(StringComparer.OrdinalIgnoreCase))
-            {
-                var cat = c;
-                <button type="button" class="@(category == cat ? "on" : "")" @onclick="() => Show(cat)">@cat</button>
-            }
-        </div>
+        @if (images.Count > 0)
+        {
+            <div class="tab-row" role="group" aria-label="Photo categories">
+                <button type="button" class="@(category is null ? "on" : "")" @onclick="() => Show(null)">ALL</button>
+                @foreach (var c in images.Select(i => i.Category).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    var cat = c;
+                    <button type="button" class="@(category == cat ? "on" : "")" @onclick="() => Show(cat)">@cat</button>
+                }
+            </div>
+        }
         @if (images.Count == 0) { <p class="empty-note">Photos are coming soon.</p> }
         <MasonryGallery Photos="@Shown.Take(limit).ToList()" />
         @if (Shown.Count > limit) { <button type="button" class="view-more" @onclick="() => limit += MasonryGallery.PageSize">View More</button> }
