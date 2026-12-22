@@ -1,6 +1,7 @@
 using GodValley.Domain.Billing;
 using GodValley.Domain.Bookings;
 using GodValley.Domain.Common;
+using GodValley.Domain.Restaurant;
 using GodValley.Domain.Rooms;
 
 namespace GodValley.Domain.Tests;
@@ -50,8 +51,8 @@ public class BookingTests
 
     private static (Booking Booking, Room Room) NewBooking(BookingSource source = BookingSource.Online)
     {
-        var room = new Room("STD", "Standard Room", 3_000m, 2, 1);
-        var unit = room.AddUnit("S101", null);
+        var room = new Room("STD", "Standard Room");
+        var unit = room.AddUnit("S101", null, null, new RoomDetails(3_000m, 2, 1));
         var booking = Booking.Create("GVR000001", source, ContactDetails.Create("Test Guest", "guest@example.com", "9800000000"),
             StayPeriod.Create(Today, Today.AddDays(2)), TaxPolicy.NepalDefault, null, null, Today);
         booking.AddRoom(room, 1, 2, 0, [unit]);
@@ -82,8 +83,8 @@ public class BookingTests
     [Fact]
     public void Too_many_guests_for_the_room_is_rejected()
     {
-        var room = new Room("STD", "Standard Room", 3_000m, 2, 1);
-        var unit = room.AddUnit("S101", null);
+        var room = new Room("STD", "Standard Room");
+        var unit = room.AddUnit("S101", null, null, new RoomDetails(3_000m, 2, 1));
         var booking = Booking.Create("X", BookingSource.Online, ContactDetails.Create("A", null, "1"),
             StayPeriod.Create(Today, Today.AddDays(1)), TaxPolicy.NepalDefault, null, null, Today);
         Assert.Throws<DomainException>(() => booking.AddRoom(room, 1, 3, 0, [unit]));
@@ -225,5 +226,107 @@ public class BookingOwnershipTests
         var b = NewBooking();
         b.LinkToCustomer("user-1");
         Assert.Throws<DomainException>(() => b.LinkToCustomer("user-2"));
+    }
+}
+
+public class RoomTests
+{
+    private static RoomDetails Details(decimal rate = 3_000m) => new(rate, 2, 1) { Description = "Garden view", Amenities = ["WiFi"] };
+
+    [Fact]
+    public void Rooms_of_one_type_have_their_own_price_and_details()
+    {
+        var type = new Room("std", "Standard Room");
+        var a = type.AddUnit("101", null, "1", Details());
+        var b = type.AddUnit("102", null, "1", Details(3_500m));
+        Assert.Equal("STD", type.Code);
+        Assert.Equal((3_000m, 3_500m), (a.RatePerNight, b.RatePerNight));
+        Assert.Equal("Garden view", a.Description);
+    }
+
+    [Fact]
+    public void Room_can_change_type_and_keep_its_details()
+    {
+        var (from, to) = (new Room("STD", "Standard Room"), new Room("DLX", "Deluxe Room"));
+        var unit = from.AddUnit("101", null, null, Details());
+        from.MoveUnitTo(unit.Id, to);
+        Assert.Empty(from.Units);
+        Assert.Equal(to.Id, Assert.Single(to.Units).RoomId);
+        Assert.Equal(3_000m, unit.RatePerNight);
+    }
+}
+
+public class FoodOrderTests
+{
+    private static readonly Actor Waiter = new("u1", "Wanda Waiter");
+    private static readonly Actor Cook = new("u2", "Kiran Kitchen");
+    private static readonly DateTime Now = new(2026, 12, 22, 10, 0, 0, DateTimeKind.Utc);
+
+    private static FoodOrder Order()
+    {
+        var order = FoodOrder.ForRoom("GVO1", Guid.NewGuid(), "GVR1", "101", "Guest", null, null, Waiter);
+        order.AddItem(new Dish("Momo", Guid.NewGuid(), 300m), 2, null, PrepStation.Kitchen, Waiter);
+        order.AddItem(new Dish("Tea", Guid.NewGuid(), 80m), 1, null, PrepStation.Bar, Waiter);
+        return order;
+    }
+
+    private static FoodOrder Ticketed()
+    {
+        var order = Order();
+        order.IssueTicket(PrepStation.Kitchen, "KOT1", Now);
+        order.IssueTicket(PrepStation.Bar, "BOT1", Now);
+        return order;
+    }
+
+    [Fact]
+    public void Dish_without_a_ticket_cannot_be_served()
+    {
+        var order = Order();
+        Assert.Throws<DomainException>(() => order.ServeItem(order.Items.First().Id, Cook, Now));
+    }
+
+    [Fact]
+    public void Order_cannot_be_settled_while_a_dish_is_cooking()
+    {
+        var order = Ticketed();
+        Assert.Throws<DomainException>(() => order.ChargeToRoom());
+        order.ServeAll(Cook, Now, "KOT1");
+        Assert.Throws<DomainException>(() => order.ChargeToRoom());
+        order.ServeAll(Waiter, Now);
+        order.ChargeToRoom();
+        Assert.Equal(FoodOrderStatus.ChargedToRoom, order.Status);
+    }
+
+    [Fact]
+    public void Serving_records_who_did_it_and_paying_keeps_it()
+    {
+        var order = Ticketed();
+        order.ServeAll(Cook, Now, "KOT1");
+        order.ServeAll(Waiter, Now);
+        order.ChargeToRoom();
+        order.MarkSettledWithRoomBill(Guid.NewGuid());
+        Assert.Equal("Wanda Waiter", order.PlacedByName);
+        Assert.Equal("Kiran Kitchen", order.Items.Single(i => i.Title == "Momo").ServedByName);
+        Assert.Equal("Wanda Waiter", order.Items.Single(i => i.Title == "Tea").ServedByName);
+    }
+
+    [Fact]
+    public void Dish_cannot_be_served_twice_but_can_go_back_to_cooking()
+    {
+        var order = Ticketed();
+        var momo = order.Items.First(i => i.Title == "Momo");
+        order.ServeItem(momo.Id, Cook, Now);
+        Assert.Throws<DomainException>(() => order.ServeItem(momo.Id, Waiter, Now));
+        order.ReturnItemToCooking(momo.Id);
+        Assert.Equal(FoodItemStatus.Cooking, momo.Status);
+        Assert.Null(momo.ServedByName);
+    }
+
+    [Fact]
+    public void Dishes_added_later_go_on_a_new_ticket()
+    {
+        var order = Ticketed();
+        order.AddItem(new Dish("Soup", Guid.NewGuid(), 200m), 1, null, PrepStation.Kitchen, Waiter);
+        Assert.Equal("Soup", Assert.Single(order.IssueTicket(PrepStation.Kitchen, "KOT2", Now)).Title);
     }
 }

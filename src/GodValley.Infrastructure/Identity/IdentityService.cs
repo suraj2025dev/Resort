@@ -1,10 +1,11 @@
 using GodValley.Application.Abstractions;
+using GodValley.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace GodValley.Infrastructure.Identity;
 
-public class IdentityService(UserManager<ApplicationUser> users) : IIdentityService
+public class IdentityService(UserManager<ApplicationUser> users, RoleManager<IdentityRole> roles, IRoleAccess access, AppDbContext db) : IIdentityService
 {
     public async Task<IdentityResultDto> CreateUserAsync(string userName, string email, string password, string fullName, string? phone,
         string role, CancellationToken cancellationToken = default)
@@ -50,15 +51,16 @@ public class IdentityService(UserManager<ApplicationUser> users) : IIdentityServ
         var user = await users.FindByIdAsync(userId);
         if (user is null) return null;
         var current = await users.GetRolesAsync(user);
-        return Roles.StaffRoles.Select(r => r.Role).FirstOrDefault(current.Contains);
+        return current.FirstOrDefault(access.StaffRoles.Contains);
     }
 
     public async Task<IdentityResultDto> SetStaffRoleAsync(string userId, string role)
     {
-        if (!Roles.StaffRoles.Any(r => r.Role == role)) return IdentityResultDto.Fail("Unknown role.");
+        var staffRoles = access.StaffRoles;
+        if (!staffRoles.Contains(role)) return IdentityResultDto.Fail("Unknown role.");
         var user = await users.FindByIdAsync(userId);
         if (user is null) return IdentityResultDto.Fail("User not found.");
-        var remove = (await users.GetRolesAsync(user)).Where(r => r != role && Roles.StaffRoles.Any(s => s.Role == r)).ToList();
+        var remove = (await users.GetRolesAsync(user)).Where(r => r != role && staffRoles.Contains(r)).ToList();
         if (remove.Count > 0)
         {
             var removed = await users.RemoveFromRolesAsync(user, remove);
@@ -73,6 +75,41 @@ public class IdentityService(UserManager<ApplicationUser> users) : IIdentityServ
         await users.UpdateSecurityStampAsync(user);
         return IdentityResultDto.Ok(userId);
     }
+
+    public async Task<IdentityResultDto> CreateRoleAsync(string name) =>
+        ToDto(await roles.RoleExistsAsync(name) ? IdentityResult.Success : await roles.CreateAsync(new IdentityRole(name)));
+
+    public async Task<IdentityResultDto> RenameRoleAsync(string name, string newName)
+    {
+        var role = await roles.FindByNameAsync(name);
+        if (role is null) return await CreateRoleAsync(newName);
+        var affected = await users.GetUsersInRoleAsync(name);
+        role.Name = newName;
+        var result = await roles.UpdateAsync(role);
+        if (result.Succeeded)
+            foreach (var u in affected) await users.UpdateSecurityStampAsync(u);
+        return ToDto(result);
+    }
+
+    public async Task<IdentityResultDto> DeleteRoleAsync(string name) =>
+        ToDto(await roles.FindByNameAsync(name) is { } role ? await roles.DeleteAsync(role) : IdentityResult.Success);
+
+    public async Task<IReadOnlyDictionary<string, int>> CountUsersByRoleAsync() =>
+        await (from ur in db.UserRoles join r in db.Roles on ur.RoleId equals r.Id group ur by r.Name into g select new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Key!, x => x.Count);
+
+    public async Task<IReadOnlyList<string>> ListUserIdsInRolesAsync(IReadOnlyCollection<string> roleNames, CancellationToken cancellationToken = default)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return await (from ur in db.UserRoles
+                      join r in db.Roles on ur.RoleId equals r.Id
+                      join u in db.Users on ur.UserId equals u.Id
+                      where roleNames.Contains(r.Name!) && (u.LockoutEnd == null || u.LockoutEnd < now)
+                      select ur.UserId).Distinct().ToListAsync(cancellationToken);
+    }
+
+    private static IdentityResultDto ToDto(IdentityResult r) =>
+        r.Succeeded ? IdentityResultDto.Ok() : IdentityResultDto.Fail(r.Errors.Select(e => e.Description).ToArray());
 
     public async Task<UserProfileDto?> GetProfileAsync(string userId)
     {

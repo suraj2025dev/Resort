@@ -91,15 +91,19 @@ public class Booking : AggregateRoot
         Guard.Positive(quantity, "Number of rooms");
         if (adults < 1) throw new DomainException("At least one adult is required for each room line.");
         Guard.NotNegative(children, "Children");
-        if (adults > room.MaxAdults * quantity || adults + children > room.MaxGuests * quantity)
-            throw new DomainException($"{room.Name} holds up to {room.MaxAdults} adults and {room.MaxGuests} guests per room. " +
-                                      $"Add more rooms or reduce the guests.");
         if (allocatedUnits.Count != quantity)
             throw new DomainException($"Only {allocatedUnits.Count} {room.Name} room(s) are free for these dates.");
         if (allocatedUnits.Any(u => u.RoomId != room.Id))
-            throw new DomainException("Allocated rooms do not belong to the selected room offering.");
+            throw new DomainException("Allocated rooms do not belong to the selected room type.");
+        // Price and occupancy belong to each room, so one booking line only holds rooms that share them.
+        var like = allocatedUnits[0];
+        if (allocatedUnits.Any(u => u.RatePerNight != like.RatePerNight || u.MaxAdults != like.MaxAdults || u.MaxChildren != like.MaxChildren))
+            throw new DomainException("Rooms with different prices or occupancy must be booked on separate lines.");
+        if (adults > like.MaxAdults * quantity || adults + children > like.MaxGuests * quantity)
+            throw new DomainException($"{room.Name} holds up to {like.MaxAdults} adults and {like.MaxGuests} guests per room. " +
+                                      $"Add more rooms or reduce the guests.");
 
-        var line = new BookingRoom(Id, room.Id, room.Name, room.RatePerNight, quantity, adults, children, room.MaxAdults, room.MaxChildren);
+        var line = new BookingRoom(Id, room.Id, room.Name, like.RatePerNight, quantity, adults, children, like.MaxAdults, like.MaxChildren);
         foreach (var unit in allocatedUnits) line.AssignUnit(unit.Id, unit.RoomNumber);
         _rooms.Add(line);
         return line;

@@ -1,5 +1,5 @@
 @page "/admin/invoices"
-@attribute [Authorize(Roles = Roles.Billing)]
+@attribute [Authorize(Policy = Permissions.InvoicesView)]
 @using GodValley.Application.Features.Billing
 @using GodValley.Domain.Billing
 

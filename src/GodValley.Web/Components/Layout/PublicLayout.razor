@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@inject IRoleAccess Access
 @inject NavigationManager Nav
 
 <header class="site-header">
@@ -22,7 +23,7 @@
                 <a href="my-booking" title="My Booking"><i class="bi bi-journal-check"></i></a>
                 <AuthorizeView>
                     <Authorized>
-                        <a href="@(context.User.IsInRole(Roles.Admin) || context.User.IsInRole(Roles.Staff) ? "admin" : "account/dashboard")" title="My account"><i class="bi bi-person-fill"></i></a>
+                        <a href="@(Access.Allows(context.User, Permissions.Backoffice) ? "admin" : "account/dashboard")" title="My account"><i class="bi bi-person-fill"></i></a>
                         <form action="Account/Logout" method="post" class="d-inline">
                             <AntiforgeryToken />
                             <input type="hidden" name="ReturnUrl" value="" />

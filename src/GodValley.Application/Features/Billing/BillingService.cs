@@ -2,9 +2,11 @@ using System.ComponentModel.DataAnnotations;
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
 using GodValley.Application.Features.Settings;
+using GodValley.Application.Features.Notifications;
 using GodValley.Domain.Billing;
 using GodValley.Domain.Bookings;
 using GodValley.Domain.Common;
+using GodValley.Domain.Notifications;
 using GodValley.Domain.Restaurant;
 using Microsoft.EntityFrameworkCore;
 
@@ -39,8 +41,21 @@ public sealed record RevenueSummaryDto(decimal ResortRevenue, decimal Restaurant
 public sealed record DailyRevenueDto(DateOnly Date, decimal Resort, decimal Restaurant);
 
 /// <summary>Builds and settles invoices for resort stays and restaurant orders.</summary>
-public class BillingService(IAppDbContext db, SettingsService settings, ICodeGenerator codes, IClock clock, ICurrentUser user)
+public class BillingService(IAppDbContext db, SettingsService settings, ICodeGenerator codes, IClock clock, ICurrentUser user,
+    NotificationService notifications)
 {
+    private const string Denied = "You don't have access to take payments.";
+
+    /// <summary>
+    /// Stops a bill from being settled while its open orders still have dishes cooking. Checked before an invoice
+    /// number is used up; the order itself enforces the same rule.
+    /// </summary>
+    private async Task EnsureServedAsync(System.Linq.Expressions.Expression<Func<FoodOrder, bool>> orders, CancellationToken ct)
+    {
+        foreach (var o in await db.FoodOrders.AsNoTracking().Include(o => o.Items).Where(orders).Where(o => o.Status == FoodOrderStatus.Open).ToListAsync(ct))
+            o.EnsureAllServed();
+    }
+
     /// <summary>Builds an unsaved invoice for a stay, including room service charged to the room.</summary>
     public async Task<Invoice> PreviewResortAsync(PaymentCommand cmd, CancellationToken ct = default)
     {
@@ -50,6 +65,8 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
 
     public async Task<Guid> PayResortAsync(PaymentCommand cmd, CancellationToken ct = default)
     {
+        user.Demand(Denied, Permissions.BillingTake);
+        await EnsureServedAsync(o => o.BookingId == cmd.SourceId, ct);
         var number = await codes.NextAsync("INV", 6, ct);
         var (invoice, booking, orders) = await BuildResortAsync(number, cmd, tracked: true, ct);
         invoice.Pay(cmd.Method, cmd.Tendered, user.DisplayName ?? user.UserName, clock.UtcNow);
@@ -113,11 +130,15 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
 
     public async Task<Guid> PayRestaurantAsync(PaymentCommand cmd, CancellationToken ct = default)
     {
+        user.Demand(Denied, Permissions.BillingTake);
+        await EnsureServedAsync(o => o.Id == cmd.SourceId, ct);
         var number = await codes.NextAsync("INV", 6, ct);
         var (invoice, order) = await BuildRestaurantAsync(number, cmd, tracked: true, ct);
         invoice.Pay(cmd.Method, cmd.Tendered, user.DisplayName ?? user.UserName, clock.UtcNow);
         db.Invoices.Add(invoice);
         order.MarkPaid(invoice.Id);
+        notifications.AddForUser(order.PlacedByUserId, NotificationKind.Order, $"Bill paid: {order.TableTitle ?? "Room " + order.RoomNumber}",
+            $"#{order.Code}, NPR {invoice.GrandTotal:N2}. Settled by {user.ToActor().Name}", $"admin/restaurant/orders/{order.Id}");
         await db.SaveChangesAsync(ct);
         return invoice.Id;
     }
@@ -165,6 +186,7 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
 
     public async Task VoidAsync(Guid id, string reason, CancellationToken ct = default)
     {
+        user.Demand("You don't have access to void invoices.", Permissions.InvoicesVoid);
         var invoice = await db.Invoices.FirstOrDefaultAsync(i => i.Id == id, ct) ?? throw new NotFoundException("Invoice");
         invoice.Void(reason);
         await db.SaveChangesAsync(ct);

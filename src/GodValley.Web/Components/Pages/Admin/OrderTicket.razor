@@ -1,4 +1,5 @@
 @page "/admin/restaurant/orders/{OrderId:guid}/ticket/{Code}"
+@attribute [Authorize(Policy = Permissions.OrdersView)]
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Restaurant
 @inject IJSRuntime JS

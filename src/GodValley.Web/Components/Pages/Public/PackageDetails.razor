@@ -100,7 +100,7 @@ else
         var all = await Run.Do((PackageService s) => s.ListAsync(activeOnly: true));
         package = all.FirstOrDefault(p => p.Id == Id);
         others = all.Where(p => p.Id != Id).Take(3).ToList();
-        rooms = await Run.Do((RoomService s) => s.ListAsync(activeOnly: true));
+        rooms = await Run.Do((RoomService s) => s.ListOffersAsync());
         loaded = true;
     }
 }

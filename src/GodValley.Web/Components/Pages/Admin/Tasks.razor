@@ -8,7 +8,7 @@
 <Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
 <div class="panel">
     <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-        <button class="btn btn-accent" @onclick="New"><i class="bi bi-plus-lg"></i> Add New Task</button>
+        @if (canManage) { <button class="btn btn-accent" @onclick="New"><i class="bi bi-plus-lg"></i> Add New Task</button> }
         <span class="text-muted-2 small ms-2">@remaining Task@(remaining == 1 ? "" : "s") remain</span>
         <div class="ms-auto d-flex gap-2">
             <select class="form-select" @bind="status" @bind:after="Reload" aria-label="Status">
@@ -38,8 +38,11 @@
                             @if (task.Status == WorkTaskStatus.Pending) { <button class="action-btn" title="Start" @onclick="() => Act(s => s.StartAsync(task.Id))"><i class="bi bi-play-circle"></i></button> }
                             @if (task.Status != WorkTaskStatus.Completed) { <button class="action-btn" title="Mark complete" @onclick="() => Act(s => s.CompleteAsync(task.Id))"><i class="bi bi-check2-circle"></i></button> }
                             else { <button class="action-btn" title="Reopen" @onclick="() => Act(s => s.ReopenAsync(task.Id))"><i class="bi bi-arrow-counterclockwise"></i></button> }
-                            <button class="action-btn" title="Edit" @onclick="() => editing = TaskService.ToInput(task)"><i class="bi bi-pencil-square"></i></button>
-                            <button class="action-btn danger" title="Delete" @onclick="() => deleting = task"><i class="bi bi-trash"></i></button>
+                            @if (canManage)
+                            {
+                                <button class="action-btn" title="Edit" @onclick="() => editing = TaskService.ToInput(task)"><i class="bi bi-pencil-square"></i></button>
+                                <button class="action-btn danger" title="Delete" @onclick="() => deleting = task"><i class="bi bi-trash"></i></button>
+                            }
                         </td>
                     </tr>
                 }
@@ -54,6 +57,7 @@
 <ConfirmDialog Show="deleting is not null" ShowChanged='v => { if (!v) deleting = null; }' Title="Delete task?" Message="@($"\"{deleting?.Title}\" will be deleted.")" ConfirmText="Delete" OnConfirm="Delete" />
 
 @code {
+    private bool canManage;
     private string? search;
     private string status = "";
     private int page = 1;
@@ -62,7 +66,12 @@
     private WorkTask? deleting;
     private PagedResult<WorkTask> result = new([], 0, 1, 20);
 
-    protected override Task OnInitializedAsync() => Load();
+    protected override Task OnInitializedAsync()
+    {
+        canManage = Can(Permissions.TasksManage);
+        return Load();
+    }
+
     private Task Reload() { page = 1; return Load(); }
     private Task Go(int p) { page = p; return Load(); }
 

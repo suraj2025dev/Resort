@@ -49,11 +49,8 @@ public class RoomConfig : IEntityTypeConfiguration<Room>
     {
         b.IgnoreEvents();
         b.HasIndex(x => x.Code).IsUnique();
-        b.Property(x => x.Description).HasMaxLength(4000);
         b.HasMany(x => x.Units).WithOne().HasForeignKey(u => u.RoomId).OnDelete(DeleteBehavior.Cascade);
         b.Navigation(x => x.Units).UsePropertyAccessMode(PropertyAccessMode.Field);
-        b.Ignore(x => x.MaxGuests);
-        b.Ignore(x => x.CoverImage);
     }
 }
 
@@ -63,6 +60,9 @@ public class RoomUnitConfig : IEntityTypeConfiguration<RoomUnit>
     {
         b.HasIndex(x => x.RoomNumber).IsUnique();
         b.Property(x => x.Id).ValueGeneratedNever();
+        b.Property(x => x.Description).HasMaxLength(4000);
+        b.Ignore(x => x.MaxGuests);
+        b.Ignore(x => x.IsUsable);
     }
 }
 
@@ -242,6 +242,16 @@ public class InvoiceChargeConfig : IEntityTypeConfiguration<InvoiceCharge>
 public class BranchConfig : IEntityTypeConfiguration<Branch> { public void Configure(EntityTypeBuilder<Branch> b) => b.IgnoreEvents(); }
 public class DepartmentConfig : IEntityTypeConfiguration<Department> { public void Configure(EntityTypeBuilder<Department> b) { b.IgnoreEvents(); b.HasIndex(x => x.Code).IsUnique(); } }
 public class DesignationConfig : IEntityTypeConfiguration<Designation> { public void Configure(EntityTypeBuilder<Designation> b) { b.IgnoreEvents(); b.HasIndex(x => x.Code).IsUnique(); } }
+
+public class StaffRoleConfig : IEntityTypeConfiguration<StaffRole> { public void Configure(EntityTypeBuilder<StaffRole> b) { b.IgnoreEvents(); b.HasIndex(x => x.Name).IsUnique(); } }
+
+public class StaffNotificationConfig : IEntityTypeConfiguration<GodValley.Domain.Notifications.StaffNotification>
+{
+    public void Configure(EntityTypeBuilder<GodValley.Domain.Notifications.StaffNotification> b)
+    {
+        b.HasIndex(x => new { x.UserId, x.CreatedAtUtc });
+    }
+}
 
 public class StaffMemberConfig : IEntityTypeConfiguration<StaffMember>
 {

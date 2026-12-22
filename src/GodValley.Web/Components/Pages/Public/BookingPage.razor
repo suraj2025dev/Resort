@@ -243,7 +243,7 @@
         ApplyPackageDates();
         services = await Run.Do((PackageService s) => s.ListServicesAsync(activeOnly: true));
         await Search();
-        if (QRoom is { } roomId && availability.FirstOrDefault(a => a.Room.Id == roomId) is { FreeRooms: > 0 } pre) await AddRoom(pre);
+        if (QRoom is { } roomId && availability.FirstOrDefault(a => a.Room.Matches(roomId)) is { FreeRooms: > 0 } pre) await AddRoom(pre);
 
         var user = (await Auth.GetAuthenticationStateAsync()).User;
         if (user.Identity?.IsAuthenticated == true)

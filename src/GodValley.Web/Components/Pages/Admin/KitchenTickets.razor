@@ -1,0 +1,154 @@
+@page "/admin/restaurant/tickets"
+@attribute [Authorize(Policy = Permissions.OrdersView)]
+@using GodValley.Application.Features.Restaurant
+@using GodValley.Domain.Restaurant
+@implements IDisposable
+@inject ILiveUpdates Live
+@inject IJSRuntime JS
+
+<PageTitle>Kitchen &amp; Bar Tickets | God Valley Admin</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h1 class="admin-title">Kitchen &amp; Bar Tickets</h1>
+    <label class="form-check small" title="Prints each new ticket from this device. Leave this page open on the kitchen or bar computer.">
+        <input type="checkbox" class="form-check-input" checked="@autoPrint" @onchange="e => SetAutoPrint((bool)e.Value!)" /> Print new tickets automatically on this device
+    </label>
+</div>
+@if (stations.Count == 0)
+{
+    <div class="panel text-center text-muted-2 py-5">Your role does not include kitchen or bar tickets. An administrator can add them under Settings &gt; Roles &amp; Access.</div>
+}
+else
+{
+    @if (stations.Count > 1)
+    {
+        <div class="d-flex gap-2 mb-3">
+            <button class="cat-pill @(station is null ? "active" : "")" @onclick="() => SetStation(null)">ALL (@tickets.Count)</button>
+            @foreach (var s in stations)
+            {
+                var st = s;
+                <button class="cat-pill @(station == st ? "active" : "")" @onclick="() => SetStation(st)">@(st == PrepStation.Bar ? "BAR (BOT)" : "KITCHEN (KOT)") (@tickets.Count(t => t.Station == st))</button>
+            }
+        </div>
+    }
+    <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+    <div class="row g-3">
+        @foreach (var t in tickets.Where(t => station is null || t.Station == station))
+        {
+            var ticket = t;
+            <div class="col-md-6 col-xl-4 col-xxl-3" @key="ticket.Code">
+                <div class="panel h-100 d-flex flex-column">
+                    <div class="d-flex justify-content-between align-items-start mb-2">
+                        <div>
+                            <div class="fs-5 fw-bold">@ticket.Order.Where</div>
+                            <div class="small text-muted-2">@ticket.Code · order #@ticket.Order.Code</div>
+                            <div class="small text-muted-2">Taken by @(ticket.Order.PlacedBy ?? "staff")</div>
+                        </div>
+                        <div class="text-end small text-nowrap">
+                            <span class="badge-soft">@(ticket.Station == PrepStation.Bar ? "Bar" : "Kitchen")</span>
+                            <div class="mt-1 @(ticket.Minutes >= 20 ? "text-danger fw-bold" : "text-muted-2")">@ticket.Minutes min</div>
+                        </div>
+                    </div>
+                    <ul class="list-unstyled flex-grow-1 mb-2">
+                        @foreach (var i in ticket.Items)
+                        {
+                            var item = i;
+                            <li class="d-flex justify-content-between align-items-center gap-2 py-1 border-bottom border-secondary-subtle">
+                                <span><strong>@item.Quantity ×</strong> @item.Title @if (item.Remarks is not null) { <em class="text-muted-2 small">(@item.Remarks)</em> }</span>
+                                @if (item.Status != FoodItemStatus.Cooking) { <span class="text-success small text-nowrap" title="@($"by {item.ServedBy}")"><i class="bi bi-check2"></i> Served</span> }
+                                else if (canServe) { <button class="btn btn-sm btn-ghost text-nowrap" disabled="@Busy" @onclick="() => Act(s => s.ServeItemAsync(ticket.Order.Id, item.Id))">Served</button> }
+                            </li>
+                        }
+                    </ul>
+                    @if (!string.IsNullOrWhiteSpace(ticket.Order.Note)) { <div class="small text-warning mb-2"><i class="bi bi-chat-left-text"></i> @ticket.Order.Note</div> }
+                    <div class="d-flex gap-2">
+                        <a class="btn btn-sm btn-ghost" href="admin/restaurant/orders/@ticket.Order.Id/ticket/@ticket.Code"><i class="bi bi-printer"></i> Print</a>
+                        @if (canServe) { <button class="btn btn-sm btn-accent flex-fill" disabled="@Busy" @onclick="() => Act(s => s.ServeAllAsync(ticket.Order.Id, ticket.Code))"><i class="bi bi-check2-all"></i> All served</button> }
+                    </div>
+                </div>
+            </div>
+        }
+        @if (tickets.Count == 0) { <div class="col-12"><div class="panel text-center text-muted-2 py-5">Nothing to prepare right now. New tickets appear here by themselves.</div></div> }
+    </div>
+}
+
+@code {
+    private sealed record Ticket(string Code, PrepStation Station, FoodOrderRowDto Order, IReadOnlyList<FoodOrderItemDto> Items, int Minutes);
+
+    private List<PrepStation> stations = [];
+    private PrepStation? station;
+    private List<Ticket> tickets = [];
+    private bool canServe;
+    private bool autoPrint;
+    private readonly HashSet<string> seen = [];
+    private Timer? timer;
+    private bool disposed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Can(Permissions.TicketsKitchen)) stations.Add(PrepStation.Kitchen);
+        if (Can(Permissions.TicketsBar)) stations.Add(PrepStation.Bar);
+        canServe = Can(Permissions.OrdersServe) || Can(Permissions.OrdersOverride);
+        await Load();
+        seen.UnionWith(tickets.Select(t => t.Code)); // only tickets that arrive while the page is open are printed
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        Live.Changed += OnChanged;
+        timer = new Timer(_ => Queue(), null, 30_000, 30_000); // keeps the waiting times current
+        autoPrint = await JS.InvokeAsync<string?>("localStorage.getItem", "gv.autoPrint") == "1";
+        StateHasChanged();
+    }
+
+    private void OnChanged(string topic) { if (topic == ILiveUpdates.Orders) Queue(); }
+
+    private void Queue() => _ = InvokeAsync(async () =>
+    {
+        if (disposed) return;
+        try { await Load(); StateHasChanged(); await PrintNew(); }
+        catch (Exception) when (disposed) { }
+    });
+
+    private void SetStation(PrepStation? s) => station = s;
+
+    private async Task SetAutoPrint(bool on)
+    {
+        autoPrint = on;
+        await JS.InvokeVoidAsync("localStorage.setItem", "gv.autoPrint", on ? "1" : "0");
+    }
+
+    private async Task Load()
+    {
+        var orders = await Run.Do((FoodOrderService s) => s.ListOpenAsync());
+        var now = Clock.UtcNow;
+        tickets = orders
+            .SelectMany(o => o.Items.Where(i => i.TicketCode is not null && i.Status != FoodItemStatus.Cancelled && stations.Contains(i.Station))
+                .GroupBy(i => i.TicketCode!)
+                .Where(g => g.Any(i => i.Status == FoodItemStatus.Cooking))
+                .Select(g => (At: g.Min(i => i.TicketedAtUtc) ?? now, Ticket: new Ticket(g.Key, g.First().Station, o, g.ToList(),
+                    (int)(now - (g.Min(i => i.TicketedAtUtc) ?? now)).TotalMinutes))))
+            .OrderBy(x => x.At).Select(x => x.Ticket).ToList();
+    }
+
+    private async Task PrintNew()
+    {
+        foreach (var t in tickets.Where(t => seen.Add(t.Code)).ToList())
+            if (autoPrint && (station is null || t.Station == station))
+                await JS.InvokeVoidAsync("gv.printPage", $"admin/restaurant/orders/{t.Order.Id}/ticket/{t.Code}?print=1");
+    }
+
+    private async Task Act(Func<FoodOrderService, Task> action)
+    {
+        await Attempt(() => Run.Do(action));
+        await Load();
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        Live.Changed -= OnChanged;
+        timer?.Dispose();
+    }
+}

@@ -3,7 +3,10 @@ using System.Text;
 using System.Text.RegularExpressions;
 using GodValley.Application.Abstractions;
 using GodValley.Domain.Audit;
+using GodValley.Domain.Billing;
 using GodValley.Domain.Common;
+using GodValley.Domain.Notifications;
+using GodValley.Domain.Restaurant;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -17,7 +20,9 @@ namespace GodValley.Infrastructure.Persistence;
 public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : SaveChangesInterceptor
 {
     // Bookkeeping fields that change on every save and say nothing about what the user did.
-    private static readonly HashSet<string> Ignored = ["CreatedAtUtc", "UpdatedAtUtc", "Id"];
+    private static readonly HashSet<string> Ignored = ["CreatedAtUtc", "UpdatedAtUtc", "Id",
+        // Who served or added a dish is the user of the entry itself.
+        "PlacedByUserId", "AddedByName", "ServedByUserId", "ServedByName", "ServedAtUtc", "TicketedAtUtc", "InvoiceId", "AssignedByUserId"];
     // Properties that name a record, in order of preference.
     private static readonly string[] ReferenceProperties =
         ["InvoiceNumber", "Code", "RoomNumber", "Title", "Particular", "Description", "Name", "FullName", "UserName", "Reason", "Key"];
@@ -43,7 +48,8 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
         var now = DateTime.UtcNow;
         var userName = currentUser?.DisplayName ?? currentUser?.UserName ?? "System";
         var entries = context.ChangeTracker.Entries<Entity>()
-            .Where(e => e.Entity is not ActivityLogEntry && e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Where(e => e.Entity is not (ActivityLogEntry or StaffNotification) && e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Where(e => !IsSideEffect(e))
             .ToList();
 
         foreach (var entry in entries)
@@ -60,6 +66,17 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
                 entry.Entity.Id, Reference(entry), details, Parent(entry)));
         }
     }
+
+    /// <summary>
+    /// Settling a bill also writes the invoice's lines and closes every dish. Those follow from the payment, which is logged
+    /// itself; listing them would put the cashier's name on dishes that others took, cooked and served.
+    /// </summary>
+    private static bool IsSideEffect(EntityEntry<Entity> e) => e.Entity switch
+    {
+        InvoiceLine => e.State == EntityState.Added,
+        FoodOrderItem i => e.State == EntityState.Modified && i.Status == FoodItemStatus.Completed,
+        _ => false,
+    };
 
     private static string? Changes(EntityEntry<Entity> entry)
     {
@@ -87,7 +104,7 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
     /// <summary>A few headline values for a created or deleted record (status, amounts, quantities).</summary>
     private static string? Summary(EntityEntry<Entity> entry)
     {
-        string[] keys = ["Status", "GrandTotal", "AmountDue", "Amount", "Quantity", "Rate", "Method", "Reason", "VoidReason"];
+        string[] keys = ["Status", "TicketCode", "GrandTotal", "AmountDue", "Amount", "Quantity", "Rate", "Method", "Reason", "VoidReason"];
         var parts = entry.Properties.Where(p => keys.Contains(p.Metadata.Name) && p.CurrentValue is not null)
             .Select(p => $"{Friendly(p.Metadata.Name)}: {Show(p.CurrentValue)}").ToList();
         return parts.Count == 0 ? null : string.Join("; ", parts);

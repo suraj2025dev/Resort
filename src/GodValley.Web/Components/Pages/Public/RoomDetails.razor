@@ -96,9 +96,9 @@ else
     protected override async Task OnParametersSetAsync()
     {
         imageIndex = 0;
-        var all = await Run.Do((RoomService s) => s.ListAsync(activeOnly: true));
-        room = all.FirstOrDefault(r => r.Id == Id);
-        others = all.Where(r => r.Id != Id).Take(3).ToList();
+        var all = await Run.Do((RoomService s) => s.ListOffersAsync());
+        room = all.FirstOrDefault(r => r.Matches(Id));
+        others = all.Where(r => r.Id != room?.Id).Take(3).ToList();
         loaded = true;
     }
 }

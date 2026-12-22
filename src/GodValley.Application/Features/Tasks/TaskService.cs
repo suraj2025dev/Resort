@@ -1,6 +1,9 @@
 using System.ComponentModel.DataAnnotations;
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
+using GodValley.Application.Features.Notifications;
+using GodValley.Domain.Common;
+using GodValley.Domain.Notifications;
 using GodValley.Domain.Tasks;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,12 +21,22 @@ public class TaskInput
     [StringLength(4000)] public string? Details { get; set; }
 }
 
-public class TaskService(IAppDbContext db, ICodeGenerator codes, ICurrentUser user, IClock clock)
+public class TaskService(IAppDbContext db, ICodeGenerator codes, ICurrentUser user, IClock clock, NotificationService notifications)
 {
+    private bool SeesAll => user.Can(Permissions.TasksManage);
+
+    /// <summary>Everyone's tasks for users who assign tasks; otherwise only the user's own.</summary>
+    private IQueryable<WorkTask> Visible()
+    {
+        if (SeesAll) return db.WorkTasks;
+        var userId = user.UserId;
+        return db.WorkTasks.Where(t => db.StaffMembers.Any(s => s.Id == t.AssignedToStaffId && s.UserId == userId));
+    }
+
     public async Task<PagedResult<WorkTask>> ListAsync(string? search, WorkTaskStatus? status, Guid? assignedTo, int page, int pageSize,
         CancellationToken ct = default)
     {
-        var q = db.WorkTasks.AsNoTracking();
+        var q = Visible().AsNoTracking();
         if (status is not null) q = q.Where(t => t.Status == status);
         if (assignedTo is not null) q = q.Where(t => t.AssignedToStaffId == assignedTo);
         if (!string.IsNullOrWhiteSpace(search))
@@ -36,15 +49,16 @@ public class TaskService(IAppDbContext db, ICodeGenerator codes, ICurrentUser us
         return new PagedResult<WorkTask>(rows, total, page, pageSize);
     }
 
-    public Task<int> CountOpenAsync(CancellationToken ct = default) => db.WorkTasks.CountAsync(t => t.Status != WorkTaskStatus.Completed, ct);
+    public Task<int> CountOpenAsync(CancellationToken ct = default) => Visible().CountAsync(t => t.Status != WorkTaskStatus.Completed, ct);
 
     public Task<List<WorkTask>> ListBetweenAsync(DateTime from, DateTime to, CancellationToken ct = default) =>
-        db.WorkTasks.AsNoTracking().Where(t => t.StartAt < to && t.DueAt >= from).OrderBy(t => t.StartAt).ToListAsync(ct);
+        Visible().AsNoTracking().Where(t => t.StartAt < to && t.DueAt >= from).OrderBy(t => t.StartAt).ToListAsync(ct);
 
-    public Task<WorkTask?> GetAsync(Guid id, CancellationToken ct = default) => db.WorkTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id, ct);
+    public Task<WorkTask?> GetAsync(Guid id, CancellationToken ct = default) => Visible().AsNoTracking().FirstOrDefaultAsync(t => t.Id == id, ct);
 
     public async Task SaveAsync(TaskInput input, CancellationToken ct = default)
     {
+        user.Demand("You don't have access to assign tasks.", Permissions.TasksManage);
         string? assigneeName = null;
         if (input.AssignedToStaffId is { } sid)
             assigneeName = await db.StaffMembers.Where(s => s.Id == sid).Select(s => s.FullName).FirstOrDefaultAsync(ct);
@@ -52,13 +66,23 @@ public class TaskService(IAppDbContext db, ICodeGenerator codes, ICurrentUser us
         var due = DateTime.SpecifyKind(input.DueAt, DateTimeKind.Unspecified);
         if (input.Id is null)
         {
-            db.WorkTasks.Add(new WorkTask(await codes.NextAsync("GVRT", 6, ct), input.Title, start, due, input.Priority, input.Category,
-                input.Details, input.AssignedToStaffId, assigneeName, user.DisplayName ?? user.UserName));
+            var task = new WorkTask(await codes.NextAsync("GVRT", 6, ct), input.Title, start, due, input.Priority, input.Category,
+                input.Details, input.AssignedToStaffId, assigneeName, user.DisplayName ?? user.UserName, user.UserId);
+            db.WorkTasks.Add(task);
+            await NotifyAsync(task.AssignedToStaffId, "New task", task, ct);
         }
         else
         {
             var task = await db.WorkTasks.FirstOrDefaultAsync(t => t.Id == input.Id, ct) ?? throw new NotFoundException("Task");
+            var (previous, old) = (task.AssignedToStaffId, (task.Title, task.StartAt, task.DueAt, task.Priority, task.Details));
             task.Update(input.Title, start, due, input.Priority, input.Category, input.Details, input.AssignedToStaffId, assigneeName);
+            if (previous != task.AssignedToStaffId)
+            {
+                await NotifyAsync(previous, "Task given to someone else", task, ct);
+                await NotifyAsync(task.AssignedToStaffId, "New task", task, ct);
+            }
+            else if (old != (task.Title, task.StartAt, task.DueAt, task.Priority, task.Details))
+                await NotifyAsync(task.AssignedToStaffId, "Task changed", task, ct);
         }
         await db.SaveChangesAsync(ct);
     }
@@ -69,22 +93,36 @@ public class TaskService(IAppDbContext db, ICodeGenerator codes, ICurrentUser us
         AssignedToStaffId = t.AssignedToStaffId, Details = t.Details,
     };
 
-    public Task CompleteAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, t => t.Complete(clock.UtcNow), ct);
-    public Task ReopenAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, t => t.Reopen(), ct);
-    public Task StartAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, t => t.Start(), ct);
+    public Task CompleteAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, t => t.Complete(clock.UtcNow), "completed", ct);
+    public Task ReopenAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, t => t.Reopen(), "reopened", ct);
+    public Task StartAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, t => t.Start(), "started", ct);
 
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
     {
+        user.Demand("You don't have access to delete tasks.", Permissions.TasksManage);
         var t = await db.WorkTasks.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (t is null) return;
         db.WorkTasks.Remove(t);
+        await NotifyAsync(t.AssignedToStaffId, "Task removed", t, ct);
         await db.SaveChangesAsync(ct);
     }
 
-    private async Task MutateAsync(Guid id, Action<WorkTask> action, CancellationToken ct)
+    private async Task MutateAsync(Guid id, Action<WorkTask> action, string verb, CancellationToken ct)
     {
-        var t = await db.WorkTasks.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Task");
+        var t = await Visible().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Task");
         action(t);
+        // The person who gave the task hears about its progress, and the assignee hears if someone else changed it.
+        notifications.AddForUser(t.AssignedByUserId, NotificationKind.Task, $"Task {verb}: {t.Title}", $"By {user.ToActor().Name}", "admin/tasks");
+        await NotifyAsync(t.AssignedToStaffId, $"Task {verb}", t, ct, skipUserId: t.AssignedByUserId);
         await db.SaveChangesAsync(ct);
+    }
+
+    private async Task NotifyAsync(Guid? staffId, string what, WorkTask task, CancellationToken ct, string? skipUserId = null)
+    {
+        if (staffId is not { } id) return;
+        var userId = await db.StaffMembers.Where(s => s.Id == id).Select(s => s.UserId).FirstOrDefaultAsync(ct);
+        if (userId is null || userId == skipUserId) return;
+        notifications.AddForUser(userId, NotificationKind.Task, $"{what}: {task.Title}",
+            $"{task.Priority} priority, due {task.DueAt:dd MMM, h:mm tt}. By {user.ToActor().Name}", "admin/tasks");
     }
 }

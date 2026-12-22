@@ -12,9 +12,10 @@
             @if (staff?.Photo is not null) { <img src="@staff.Photo" alt="" style="width:120px;height:120px;border-radius:50%;object-fit:cover" /> }
             else { <div class="avatar mx-auto" style="width:120px;height:120px;font-size:2.4rem">@Fmt.Initials(profile?.FullName)</div> }
             <h2 class="h5 mt-3 mb-0">@profile?.FullName</h2>
-            <div class="text-muted-2">@(staff?.Designation?.Title ?? (isAdmin ? "Administrator" : "Staff"))</div>
+            <div class="text-muted-2">@(staff?.Designation?.Title ?? role)</div>
             <dl class="kv text-start mt-3">
                 <dt>Username</dt><dd>@profile?.UserName</dd>
+                <dt>Role</dt><dd>@role</dd>
                 <dt>Email</dt><dd>@profile?.Email</dd>
                 <dt>Phone</dt><dd>@(profile?.Phone ?? "-")</dd>
                 @if (staff is not null)
@@ -39,18 +40,17 @@
 </div>
 
 @code {
-    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
     private UserProfileDto? profile;
     private StaffMember? staff;
-    private bool isAdmin;
+    private string? role;
     private string? userId;
     private string? current, next, confirm;
 
     protected override async Task OnInitializedAsync()
     {
-        var user = (await AuthState).User;
+        var user = (await AuthState!).User;
         userId = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-        isAdmin = user.IsInRole(Roles.Admin);
+        role = string.Join(", ", user.FindAll(System.Security.Claims.ClaimTypes.Role).Select(c => c.Value));
         if (userId is null) return;
         var id = userId;
         profile = await Run.Do((IIdentityService s) => s.GetProfileAsync(id));
@@ -66,7 +66,7 @@
         if (await Attempt(async () => r = await Run.Do((IIdentityService s) => s.ChangePasswordAsync(id, cur, nw))))
         {
             if (r is { Succeeded: false }) { ErrorMessage = string.Join(" ", r.Errors); return; }
-            SuccessMessage = "Password updated.";
+            SuccessMessage = "Password updated. Use it the next time you are asked to sign in.";
             current = next = confirm = null;
         }
     }

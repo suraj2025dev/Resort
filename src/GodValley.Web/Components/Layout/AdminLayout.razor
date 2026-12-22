@@ -1,64 +1,67 @@
 @inherits LayoutComponentBase
+@using GodValley.Web.Components.Admin
 @implements IDisposable
 @inject NavigationManager Nav
+@inject IRoleAccess Access
 
 <div class="admin-shell @(collapsed ? "collapsed" : "")">
     <aside class="admin-sidebar" aria-label="Admin menu">
         <a href="admin" class="admin-logo"><img src="images/site/logo.png" alt="God Valley Resort" /></a>
         <nav>
             <NavLink class="side-link" href="admin" Match="NavLinkMatch.All"><i class="bi bi-house"></i><span>Home</span></NavLink>
-            @if (In(Roles.Billing)) { <NavLink class="side-link" href="admin/billing"><i class="bi bi-receipt"></i><span>Billing</span></NavLink> }
+            @if (Can(Permissions.BillingTake)) { <NavLink class="side-link" href="admin/billing"><i class="bi bi-receipt"></i><span>Billing</span></NavLink> }
 
-            @if (In(Roles.TableBooking))
+            @if (Can(Permissions.BookingsView) || Can(Permissions.TablesManage))
             {
                 <SideGroup Title="Reservation" Icon="bi-people" Prefixes="@(["admin/bookings", "admin/table-reservations", "admin/package-reservation"])">
-                    @if (In(Roles.FrontOffice))
-                    {
-                        <NavLink class="side-sub" href="admin/bookings/new">Hotel Reservation</NavLink>
-                    }
-                    <NavLink class="side-sub" href="admin/table-reservations/new">Restaurant Reservation</NavLink>
-                    @if (In(Roles.FrontOffice))
-                    {
-                        <NavLink class="side-sub" href="admin/package-reservation">Package Reservation</NavLink>
-                        <NavLink class="side-sub" href="admin/bookings" Match="NavLinkMatch.All">Booking List</NavLink>
-                    }
-                    <NavLink class="side-sub" href="admin/table-reservations" Match="NavLinkMatch.All">Restaurant Reservation List</NavLink>
+                    @if (Can(Permissions.BookingsManage)) { <NavLink class="side-sub" href="admin/bookings/new">Hotel Reservation</NavLink> }
+                    @if (Can(Permissions.TablesManage)) { <NavLink class="side-sub" href="admin/table-reservations/new">Restaurant Reservation</NavLink> }
+                    @if (Can(Permissions.BookingsManage)) { <NavLink class="side-sub" href="admin/package-reservation">Package Reservation</NavLink> }
+                    @if (Can(Permissions.BookingsView)) { <NavLink class="side-sub" href="admin/bookings" Match="NavLinkMatch.All">Booking List</NavLink> }
+                    @if (Can(Permissions.TablesManage)) { <NavLink class="side-sub" href="admin/table-reservations" Match="NavLinkMatch.All">Restaurant Reservation List</NavLink> }
                 </SideGroup>
             }
 
-            <SideGroup Title="Restaurant" Icon="bi-cup-hot" Prefixes="@(["admin/restaurant", "admin/room-service"])">
-                @if (In(Roles.Ordering)) { <NavLink class="side-sub" href="admin/restaurant/order">New Order</NavLink> }
-                <NavLink class="side-sub" href="admin/restaurant/current">Current Orders</NavLink>
-                @if (In(Roles.Ordering))
-                {
-                    <NavLink class="side-sub" href="admin/restaurant/orders" Match="NavLinkMatch.All">Order List</NavLink>
-                    <NavLink class="side-sub" href="admin/room-service/new">Room Service Order</NavLink>
-                    <NavLink class="side-sub" href="admin/room-service" Match="NavLinkMatch.All">Room Service Order List</NavLink>
-                }
-            </SideGroup>
-
-            @if (In(Roles.FrontOffice))
+            @if (Can(Permissions.OrdersView))
             {
-                <NavLink class="side-link" href="admin/rooms"><i class="bi bi-door-closed"></i><span>Rooms</span></NavLink>
+                <SideGroup Title="Restaurant" Icon="bi-cup-hot" Prefixes="@(["admin/restaurant", "admin/room-service"])">
+                    @if (Can(Permissions.OrdersCreate)) { <NavLink class="side-sub" href="admin/restaurant/order">New Order</NavLink> }
+                    <NavLink class="side-sub" href="admin/restaurant/current">Current Orders</NavLink>
+                    @if (Can(Permissions.TicketsKitchen) || Can(Permissions.TicketsBar)) { <NavLink class="side-sub" href="admin/restaurant/tickets">Kitchen &amp; Bar Tickets</NavLink> }
+                    <NavLink class="side-sub" href="admin/restaurant/orders" Match="NavLinkMatch.All">Order List</NavLink>
+                    @if (Can(Permissions.OrdersCreate)) { <NavLink class="side-sub" href="admin/room-service/new">Room Service Order</NavLink> }
+                    <NavLink class="side-sub" href="admin/room-service" Match="NavLinkMatch.All">Room Service Order List</NavLink>
+                </SideGroup>
+            }
+
+            @if (Can(Permissions.RoomsView)) { <NavLink class="side-link" href="admin/rooms"><i class="bi bi-door-closed"></i><span>Rooms</span></NavLink> }
+            @if (Can(Permissions.StaffView))
+            {
                 <SideGroup Title="Staffs" Icon="bi-person-badge" Prefixes="@(["admin/staff"])">
                     <NavLink class="side-sub" href="admin/staff" Match="NavLinkMatch.All">Staff List</NavLink>
-                    @if (In(Roles.Admin)) { <NavLink class="side-sub" href="admin/staff/new">Create Staff</NavLink> }
+                    @if (Can(Permissions.StaffManage)) { <NavLink class="side-sub" href="admin/staff/new">Create Staff</NavLink> }
                 </SideGroup>
             }
 
-            @if (In(Roles.Stock)) { <NavLink class="side-link" href="admin/inventory"><i class="bi bi-box-seam"></i><span>Inventory</span></NavLink> }
-            @if (In(Roles.FrontOffice)) { <NavLink class="side-link" href="admin/calendar"><i class="bi bi-calendar3"></i><span>Calendar</span></NavLink> }
+            @if (Can(Permissions.InventoryManage)) { <NavLink class="side-link" href="admin/inventory"><i class="bi bi-box-seam"></i><span>Inventory</span></NavLink> }
+            @if (Can(Permissions.CalendarView)) { <NavLink class="side-link" href="admin/calendar"><i class="bi bi-calendar3"></i><span>Calendar</span></NavLink> }
             <NavLink class="side-link" href="admin/tasks"><i class="bi bi-clipboard-check"></i><span>Task</span></NavLink>
 
-            @if (In(Roles.Admin))
+            @if (Can(Permissions.SettingsManage) || Can(Permissions.RolesManage))
             {
                 <SideGroup Title="Settings" Icon="bi-gear" Prefixes="@(["admin/settings"])">
-                    <NavLink class="side-sub" href="admin/settings/resort">Resort / Package</NavLink>
-                    <NavLink class="side-sub" href="admin/settings/restaurant">Restaurant</NavLink>
-                    <NavLink class="side-sub" href="admin/settings/employees">Employees</NavLink>
-                    <NavLink class="side-sub" href="admin/settings/general">General</NavLink>
+                    @if (Can(Permissions.SettingsManage))
+                    {
+                        <NavLink class="side-sub" href="admin/settings/resort">Resort / Package</NavLink>
+                        <NavLink class="side-sub" href="admin/settings/restaurant">Restaurant</NavLink>
+                        <NavLink class="side-sub" href="admin/settings/employees">Employees</NavLink>
+                    }
+                    @if (Can(Permissions.RolesManage)) { <NavLink class="side-sub" href="admin/settings/roles">Roles &amp; Access</NavLink> }
+                    @if (Can(Permissions.SettingsManage)) { <NavLink class="side-sub" href="admin/settings/general">General</NavLink> }
                 </SideGroup>
-
+            }
+            @if (Can(Permissions.CmsManage))
+            {
                 <SideGroup Title="Website CMS" Icon="bi-globe2" Prefixes="@(["admin/cms"])">
                     <NavLink class="side-sub" href="admin/cms" Match="NavLinkMatch.All">Pages</NavLink>
                     <NavLink class="side-sub" href="admin/cms/gallery">Gallery &amp; Reviews</NavLink>
@@ -66,16 +69,13 @@
                     <NavLink class="side-sub" href="admin/cms/inquiries">Inquiries</NavLink>
                 </SideGroup>
             }
-            @if (In(Roles.Billing))
+            @if (Can(Permissions.InvoicesView) || Can(Permissions.FinanceView) || Can(Permissions.ActivityView) || Can(Permissions.CustomersManage))
             {
                 <SideGroup Title="Finance" Icon="bi-cash-coin" Prefixes="@(["admin/finance", "admin/invoices", "admin/activity", "admin/customers"])">
-                    @if (In(Roles.Admin)) { <NavLink class="side-sub" href="admin/finance" Match="NavLinkMatch.All">Revenue</NavLink> }
-                    <NavLink class="side-sub" href="admin/invoices">Invoices</NavLink>
-                    @if (In(Roles.Admin))
-                    {
-                        <NavLink class="side-sub" href="admin/activity">Activity Log</NavLink>
-                        <NavLink class="side-sub" href="admin/customers">Customers</NavLink>
-                    }
+                    @if (Can(Permissions.FinanceView)) { <NavLink class="side-sub" href="admin/finance" Match="NavLinkMatch.All">Revenue</NavLink> }
+                    @if (Can(Permissions.InvoicesView)) { <NavLink class="side-sub" href="admin/invoices">Invoices</NavLink> }
+                    @if (Can(Permissions.ActivityView)) { <NavLink class="side-sub" href="admin/activity">Activity Log</NavLink> }
+                    @if (Can(Permissions.CustomersManage)) { <NavLink class="side-sub" href="admin/customers">Customers</NavLink> }
                 </SideGroup>
             }
         </nav>
@@ -86,11 +86,12 @@
             <button class="icon-btn" aria-label="Toggle menu" @onclick="() => collapsed = !collapsed"><i class="bi bi-list"></i></button>
             <div class="ms-auto d-flex align-items-center gap-3">
                 <a href="/" target="_blank" class="icon-btn" title="Open website"><i class="bi bi-globe"></i></a>
+                <NotificationBell />
                 <AuthorizeView>
                     <div class="admin-user" @onclick="() => userMenu = !userMenu">
                         <div class="text-end lh-sm">
                             <div class="script-title fs-5">@(context.User.FindFirst("full_name")?.Value ?? context.User.Identity?.Name)</div>
-                            <small class="text-muted-2">@(context.User.IsInRole(Roles.Admin) ? "Admin" : "Staff")</small>
+                            <small class="text-muted-2">@RoleName</small>
                         </div>
                         <div class="avatar">@Fmt.Initials(context.User.FindFirst("full_name")?.Value ?? context.User.Identity?.Name)</div>
                         @if (userMenu)
@@ -128,8 +129,9 @@
     private bool userMenu;
     private System.Security.Claims.ClaimsPrincipal? user;
 
-    /// <summary>True when the signed-in user has any of the comma-separated roles.</summary>
-    private bool In(string roles) => user is not null && roles.Split(',').Any(user.IsInRole);
+    private bool Can(string permission) => Access.Allows(user, permission);
+
+    private string RoleName => user?.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "Staff";
 
     protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
 

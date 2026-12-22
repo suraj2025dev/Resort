@@ -1,5 +1,5 @@
 @page "/admin/customers"
-@attribute [Authorize(Roles = Roles.Admin)]
+@attribute [Authorize(Policy = Permissions.CustomersManage)]
 
 <PageTitle>Customers | God Valley Admin</PageTitle>
 
@@ -27,11 +27,9 @@
                         <td><StatusBadge Text="@(customer.IsLockedOut ? "Blocked" : "Active")" /></td>
                         <td class="text-end text-nowrap">
                             <a class="action-btn" title="Bookings" href="admin/bookings?search=@Uri.EscapeDataString(customer.Email)"><i class="bi bi-journal-text"></i></a>
-                            <AuthorizeView Roles="@Roles.Admin">
                                 <button class="action-btn @(customer.IsLockedOut ? "" : "danger")" title="@(customer.IsLockedOut ? "Unblock" : "Block")" @onclick="() => Toggle(customer)">
                                     <i class="bi @(customer.IsLockedOut ? "bi-unlock" : "bi-lock")"></i>
                                 </button>
-                            </AuthorizeView>
                         </td>
                     </tr>
                 }

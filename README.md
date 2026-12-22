@@ -84,16 +84,21 @@ dotnet test GodValleyResort.slnx
 
 ## Roles
 
-| Role | Access |
-|---|---|
-| Admin | Everything, including settings, staff creation, website CMS, finance, the activity log and voiding invoices. |
-| Staff | Front office: reservations, rooms, restaurant, billing, inventory, calendar and tasks. |
-| Waiter | Restaurant and room-service orders, current orders and table reservations. |
-| Cashier | Billing, payments and invoices, plus restaurant orders. |
-| Kitchen | Current orders, kitchen and bar tickets (KOT/BOT), marking dishes served, inventory. |
-| Customer | Website account: own bookings, table reservations and profile. |
+Access is set per role under **Settings > Roles & Access**: tick the features a role can use, or create new roles. Changes apply right away. These roles exist from the start:
 
-Staff logins are created from **Staffs > Create Staff** (or later from the staff member's edit page) by ticking *Create a login* and choosing a role. The role of an existing login is changed on the same page.
+| Role | Access it starts with |
+|---|---|
+| Admin | Everything. Can't be edited or deleted. |
+| Manager | Everything except creating roles. |
+| Staff | Front office: reservations, rooms, taking orders, billing, inventory, calendar and tasks. |
+| Waiter | Restaurant and room-service orders, marking dishes served, table reservations. |
+| Cashier | Billing, payments and invoices, plus taking restaurant orders. |
+| Kitchen | Kitchen and bar tickets (KOT/BOT), marking dishes served, inventory. |
+| Customer | Website account: own bookings, table reservations and profile. Not a staff role. |
+
+Staff logins are created from **Staffs > Create Staff** (or later from the staff member's edit page) by ticking *Create a login* and choosing a role. People can only give roles, and edit roles, whose access is within their own.
+
+Features are defined in `src/GodValley.Application/Abstractions/Permissions.cs`. Pages use the keys as authorization policies and the services check them again with `ICurrentUser.Demand`.
 
 ## Business rules worth knowing
 
@@ -105,10 +110,12 @@ Staff logins are created from **Staffs > Create Staff** (or later from the staff
 - Guests see their booking at **My Booking** (`/my-booking`) with the booking number and email, or straight from the signed link in the confirmation email. They can cancel there before the check-in day. Signed-in customers can add a looked-up booking to their account; bookings are never attached to an account by email alone, because sign-up doesn't verify the email address.
 - Room service can only be ordered for checked-in guests.
 - A package's nights are the minimum stay; guests can stay longer.
-- Rooms: a **room type** (Rooms > Room types) holds the rate, occupancy, description, amenities and photos; each physical **room** (room number) belongs to one type. At check-out the rooms go to *Cleaning*; housekeeping sets them back to *Ready*. Rooms awaiting cleaning can still be booked for later dates.
+- Rooms: a **room type** (Settings > Resort / Package > Room types) is only a name and a code. Price, occupancy, description, amenities and photos are entered on each **room** when it is added. The website groups rooms of one type that share price and occupancy into one card. At check-out the rooms go to *Cleaning*; housekeeping sets them back to *Ready*. Rooms awaiting cleaning can still be booked for later dates.
 - Check-in records how many adults and children actually arrived. After the final bill is paid, the invoice page offers to check the guest out.
-- Restaurant items go *Cooking* → *Served* → *Completed* (when the order is paid or charged to the room). Each food category is prepared in the kitchen (KOT) or the bar (BOT); tickets are printed from the order page and only list items not sent before.
-- Every create, change and delete is written to the **activity log** (Finance > Activity Log) with the user who did it. Invoice and booking pages show their own history.
+- Restaurant items go *Cooking* → *Served* → *Completed* (when the order is paid or charged to the room). Placing an order, or adding dishes to it, sends a KOT to the kitchen and a BOT to the bar automatically (by food category). They show on **Restaurant > Kitchen & Bar Tickets**, which can also print each new ticket.
+- Only roles with *Mark dishes served* (kitchen and waiters) can mark dishes served, and each dish keeps who served it. Putting a dish back to cooking and cancelling dishes or orders needs *Override cooking and served status* (Admin, Manager). An order can't be paid or charged to the room while a dish is still cooking.
+- Staff get **notifications** (the bell in the admin panel) for tasks assigned to them, new tickets, served or cancelled orders, new bookings and table reservations, rooms to clean and changes to their login, depending on their role.
+- Every create, change and delete is written to the **activity log** (Finance > Activity Log) with the user who did it. Invoice, order and booking pages show the whole history from the first dish or booking to the payment.
 - Dates are shown in AD (Gregorian). Times use Nepal time (Asia/Kathmandu).
 
 ## Not in this release

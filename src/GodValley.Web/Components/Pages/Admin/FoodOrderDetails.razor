@@ -1,7 +1,10 @@
 @page "/admin/restaurant/orders/{Id:guid}"
+@attribute [Authorize(Policy = Permissions.OrdersView)]
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Restaurant
 @using GodValley.Domain.Settings
+@implements IDisposable
+@inject ILiveUpdates Live
 
 <PageTitle>Order @order?.Code | God Valley Admin</PageTitle>
 
@@ -17,16 +20,16 @@ else
             <a class="btn btn-ghost" href="@(order.Type == FoodOrderType.RoomService ? "admin/room-service" : "admin/restaurant/orders")"><i class="bi bi-arrow-left"></i> Back</a>
             @if (IsOpen)
             {
-                <button class="btn btn-ghost" @onclick="() => adding = !adding"><i class="bi bi-plus-lg"></i> Add items</button>
+                @if (canOrder) { <button class="btn btn-ghost" @onclick="() => adding = !adding"><i class="bi bi-plus-lg"></i> Add items</button> }
                 @if (order.Type == FoodOrderType.DineIn)
                 {
-                    <a class="btn btn-accent" href="admin/billing?order=@order.Id"><i class="bi bi-receipt"></i> Bill</a>
+                    @if (canBill) { <a class="btn btn-accent" href="admin/billing?order=@order.Id"><i class="bi bi-receipt"></i> Bill</a> }
                 }
-                else
+                else if (canOrder || canBill)
                 {
                     <button class="btn btn-accent" @onclick="ChargeToRoom"><i class="bi bi-door-closed"></i> Charge to room</button>
                 }
-                <button class="btn btn-outline-danger" @onclick="() => cancelling = true">Cancel order</button>
+                @if (canOverride) { <button class="btn btn-outline-danger" @onclick="() => cancelling = true">Cancel order</button> }
             }
         </div>
     </div>
@@ -43,16 +46,25 @@ else
                             var item = i;
                             <tr class="@(item.Status == FoodItemStatus.Cancelled ? "text-decoration-line-through text-muted-2" : "")">
                                 <td>@(n++)</td>
-                                <td>@item.Title @if (item.Remarks is not null) { <div class="small text-muted-2">@item.Remarks</div> }</td>
+                                <td>@item.Title @if (item.Remarks is not null) { <div class="small text-muted-2">@item.Remarks</div> }
+                                    <div class="small text-muted-2">@(item.AddedBy is null ? "" : $"Ordered by {item.AddedBy}")@(item.TicketCode is null ? "" : $" · {item.TicketCode}")</div></td>
                                 <td>@item.Quantity</td>
                                 <td>@Fmt.Npr(item.Rate)</td>
                                 <td class="text-end">@Fmt.Npr(item.LineTotal)</td>
-                                <td><StatusBadge Text="@Fmt.Words(item.Status)" /></td>
+                                <td><StatusBadge Text="@Fmt.Words(item.Status)" />
+                                    @if (item.ServedBy is not null) { <div class="small text-muted-2">by @item.ServedBy@(item.ServedAtUtc is { } at ? $", {Clock.ToLocal(at):h:mm tt}" : "")</div> }</td>
                                 <td class="text-end text-nowrap">
-                                    @if (IsOpen && item.Status == FoodItemStatus.Cooking)
+                                    @if (IsOpen && canServe && item.Status == FoodItemStatus.Cooking)
                                     {
-                                        <button class="action-btn" title="Mark served" @onclick="() => SetStatus(item.Id, FoodItemStatus.Served)"><i class="bi bi-check2-circle"></i></button>
-                                        <button class="action-btn danger" title="Cancel item" @onclick="() => SetStatus(item.Id, FoodItemStatus.Cancelled)"><i class="bi bi-x-circle"></i></button>
+                                        <button class="action-btn" title="Mark served" @onclick="() => Change(s => s.ServeItemAsync(Id, item.Id))"><i class="bi bi-check2-circle"></i></button>
+                                    }
+                                    @if (IsOpen && canOverride && item.Status == FoodItemStatus.Served)
+                                    {
+                                        <button class="action-btn" title="Put back to cooking" @onclick="() => Change(s => s.ReturnItemToCookingAsync(Id, item.Id))"><i class="bi bi-arrow-counterclockwise"></i></button>
+                                    }
+                                    @if (IsOpen && canOverride && item.Status != FoodItemStatus.Cancelled)
+                                    {
+                                        <button class="action-btn danger" title="Cancel item" @onclick="() => Change(s => s.CancelItemAsync(Id, item.Id))"><i class="bi bi-x-circle"></i></button>
                                     }
                                 </td>
                             </tr>
@@ -87,41 +99,43 @@ else
                 <dl class="row mb-0 small">
                     <dt class="col-5">Type</dt><dd class="col-7">@(order.Type == FoodOrderType.DineIn ? "Dine in" : "Room service")</dd>
                     <dt class="col-5">@(order.Type == FoodOrderType.DineIn ? "Table" : "Room")</dt><dd class="col-7">@order.Where</dd>
-                    @if (order.BookingCode is not null) { <dt class="col-5">Booking</dt><dd class="col-7"><a href="admin/bookings/@order.BookingId">#@order.BookingCode</a></dd> }
+                    @if (order.BookingCode is not null) { <dt class="col-5">Booking</dt><dd class="col-7">@if (Can(Permissions.BookingsView)) { <a href="admin/bookings/@order.BookingId">#@order.BookingCode</a> } else { <span>#@order.BookingCode</span> }</dd> }
                     <dt class="col-5">Guest</dt><dd class="col-7">@(order.CustomerName ?? "Walk-in")</dd>
                     <dt class="col-5">Ordered</dt><dd class="col-7">@Fmt.DateTime(Clock.ToLocal(order.CreatedAtUtc))</dd>
+                    <dt class="col-5">Taken by</dt><dd class="col-7">@(order.PlacedBy ?? "-")</dd>
                     <dt class="col-5">Status</dt><dd class="col-7"><StatusBadge Text="@order.Stage" /></dd>
                 </dl>
                 <label class="form-label mt-3" for="fo-note">Special request</label>
-                <textarea id="fo-note" class="form-control" rows="3" @bind="note" disabled="@(!IsOpen)"></textarea>
-                @if (IsOpen) { <button class="btn btn-ghost btn-sm mt-2" @onclick="SaveNote">Save note</button> }
+                <textarea id="fo-note" class="form-control" rows="3" @bind="note" disabled="@(!IsOpen || !canOrder)"></textarea>
+                @if (IsOpen && canOrder) { <button class="btn btn-ghost btn-sm mt-2" @onclick="SaveNote">Save note</button> }
             </div>
             <div class="panel mt-3">
                 <h2 class="h6 mb-2">Kitchen and bar tickets</h2>
-                @if (IsOpen)
-                {
-                    var kitchenNew = order.Items.Count(i => i.Station == PrepStation.Kitchen && i.TicketCode is null && i.Status == FoodItemStatus.Cooking);
-                    var barNew = order.Items.Count(i => i.Station == PrepStation.Bar && i.TicketCode is null && i.Status == FoodItemStatus.Cooking);
-                    <div class="d-flex gap-2 mb-2">
-                        <button class="btn btn-accent flex-fill" disabled="@(Busy || kitchenNew == 0)" @onclick="() => SendTicket(PrepStation.Kitchen)"><i class="bi bi-printer"></i> KOT (@kitchenNew new)</button>
-                        <button class="btn btn-accent flex-fill" disabled="@(Busy || barNew == 0)" @onclick="() => SendTicket(PrepStation.Bar)"><i class="bi bi-cup-straw"></i> BOT (@barNew new)</button>
-                    </div>
-                }
+                <p class="small text-muted-2">Sent automatically when dishes are ordered.</p>
                 @foreach (var t in order.Items.Where(i => i.TicketCode is not null).GroupBy(i => i.TicketCode!))
                 {
                     <div class="d-flex justify-content-between small py-1 border-bottom border-secondary-subtle">
-                        <span>@t.Key · @t.Sum(i => i.Quantity) item(s)</span>
-                        <a href="admin/restaurant/orders/@Id/ticket/@t.Key">Reprint</a>
+                        <span>@t.Key · @(t.First().Station == PrepStation.Bar ? "Bar" : "Kitchen") · @t.Sum(i => i.Quantity) item(s)</span>
+                        <a href="admin/restaurant/orders/@Id/ticket/@t.Key">Print</a>
                     </div>
                 }
                 @if (!order.Items.Any(i => i.TicketCode is not null)) { <div class="small text-muted-2">No tickets sent yet.</div> }
             </div>
             @if (IsOpen && order.Items.Any(i => i.Status == FoodItemStatus.Cooking))
             {
-                <button class="btn btn-ghost w-100 mt-3" @onclick="ServeAll"><i class="bi bi-check2-all"></i> Mark all served</button>
+                if (canServe) { <button class="btn btn-ghost w-100 mt-3" disabled="@Busy" @onclick='() => Change(s => s.ServeAllAsync(Id), "All items served.")'><i class="bi bi-check2-all"></i> Mark all served</button> }
+                <p class="small text-muted-2 mt-2">The bill can be settled once every dish is marked served by kitchen staff or a waiter.</p>
             }
         </div>
     </div>
+
+    @if (canHistory)
+    {
+        <details class="panel mt-3" open>
+            <summary class="h6 fw-bold mb-0" style="cursor:pointer">History</summary>
+            <div class="mt-2"><ActivityTable Items="history" ShowRecord="true" /></div>
+        </details>
+    }
 
     <CancelDialog Show="cancelling" ShowChanged="v => cancelling = v" Title="Cancel Order" Subject="@order.Where"
                   Scope="CancellationScope.FoodOrder" OnConfirm="Cancel" />
@@ -139,43 +153,73 @@ else
     private IReadOnlyList<DishDto> dishes = [];
     private readonly Dictionary<Guid, int> cart = [];
 
+    private IReadOnlyList<GodValley.Domain.Audit.ActivityLogEntry> history = [];
+    private bool canOrder;
+    private bool canServe;
+    private bool canOverride;
+    private bool canBill;
+    private bool canHistory;
+    private bool disposed;
+
     private bool IsOpen => order?.Status == FoodOrderStatus.Open;
     private int Qty(Guid id) => cart.GetValueOrDefault(id);
 
     protected override async Task OnParametersSetAsync()
     {
+        canOrder = Can(Permissions.OrdersCreate);
+        canOverride = Can(Permissions.OrdersOverride);
+        canServe = canOverride || Can(Permissions.OrdersServe);
+        canBill = Can(Permissions.BillingTake);
+        canHistory = Can(Permissions.ActivityView);
         await Load();
         dishes = await Run.Do((MenuService s) => s.ListDishesAsync(true));
     }
 
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) Live.Changed += OnChanged;
+    }
+
+    private void OnChanged(string topic)
+    {
+        if (topic != ILiveUpdates.Orders) return;
+        _ = InvokeAsync(async () =>
+        {
+            if (disposed) return;
+            try { await LoadOrder(); StateHasChanged(); }
+            catch (Exception) when (disposed) { }
+        });
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        Live.Changed -= OnChanged;
+    }
+
     private async Task Load()
     {
-        order = await Run.Do((FoodOrderService s) => s.GetAsync(Id));
+        await LoadOrder();
         note = order?.Note;
         loaded = true;
     }
 
-    private async Task SendTicket(PrepStation station)
+    /// <summary>Leaves the note box alone, so a live update never wipes what is being typed.</summary>
+    private async Task LoadOrder()
     {
-        OrderTicketDto? ticket = null;
-        if (await Attempt(async () => ticket = await Run.Do((FoodOrderService s) => s.IssueTicketAsync(Id, station))) && ticket is not null)
-            Nav.NavigateTo($"admin/restaurant/orders/{Id}/ticket/{ticket.Code}?print=1");
+        order = await Run.Do((FoodOrderService s) => s.GetAsync(Id));
+        if (canHistory) history = await Run.Do((GodValley.Application.Features.Audit.ActivityLogService s) => s.ForOrderAsync(Id));
     }
 
-    private async Task ServeAll()
+    private async Task Change(Func<FoodOrderService, Task> action, string? message = null)
     {
-        if (await Attempt(() => Run.Do((FoodOrderService s) => s.ServeAllAsync(Id)), "All items served.")) await Load();
-    }
-
-    private async Task SetStatus(Guid itemId, FoodItemStatus status)
-    {
-        if (await Attempt(() => Run.Do((FoodOrderService s) => s.SetItemStatusAsync(Id, itemId, status)))) await Load();
+        if (await Attempt(() => Run.Do(action), message)) await LoadOrder();
     }
 
     private async Task AddItems()
     {
         var items = cart.Where(c => c.Value > 0).Select(c => new OrderItemRequest(c.Key, c.Value)).ToList();
-        if (await Attempt(() => Run.Do((FoodOrderService s) => s.AddItemsAsync(Id, items)), "Items added to the order."))
+        if (await Attempt(() => Run.Do((FoodOrderService s) => s.AddItemsAsync(Id, items)), "Items added and sent to the kitchen or bar."))
         {
             cart.Clear();
             adding = false;

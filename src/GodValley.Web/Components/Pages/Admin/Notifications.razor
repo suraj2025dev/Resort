@@ -1,0 +1,43 @@
+@page "/admin/notifications"
+@using GodValley.Application.Features.Notifications
+@using GodValley.Domain.Notifications
+
+<PageTitle>Notifications | God Valley Admin</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h1 class="admin-title">Notifications</h1>
+    <div class="d-flex gap-2">
+        <button class="cat-pill @(unreadOnly ? "" : "active")" @onclick="() => Show(false)">ALL</button>
+        <button class="cat-pill @(unreadOnly ? "active" : "")" @onclick="() => Show(true)">UNREAD (@unread)</button>
+        <button class="btn btn-ghost btn-sm" disabled="@(unread == 0)" @onclick="MarkAll">Mark all read</button>
+    </div>
+</div>
+<div class="panel p-0 overflow-hidden">
+    <NotificationList Items="items" OnOpen="Open" />
+</div>
+@if (items.Count >= take) { <div class="text-center mt-3"><button class="btn btn-ghost" @onclick="More">Show older</button></div> }
+
+@code {
+    private bool unreadOnly;
+    private int unread;
+    private int take = 50;
+    private IReadOnlyList<StaffNotification> items = [];
+
+    protected override Task OnInitializedAsync() => Load();
+    private Task Show(bool only) { unreadOnly = only; take = 50; return Load(); }
+    private Task More() { take += 50; return Load(); }
+
+    private async Task Load() => (unread, items) = await Run.Do((NotificationService s) => s.ListMineAsync(take, unreadOnly));
+
+    private async Task Open(StaffNotification n)
+    {
+        await Run.Do((NotificationService s) => s.MarkReadAsync(n.Id));
+        if (n.Link is not null) Nav.NavigateTo(n.Link); else await Load();
+    }
+
+    private async Task MarkAll()
+    {
+        await Run.Do((NotificationService s) => s.MarkAllReadAsync());
+        await Load();
+    }
+}

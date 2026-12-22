@@ -213,6 +213,19 @@ h1:focus { outline: none; }
 .user-menu { position: absolute; top: 110%; right: 0; background: var(--ad-panel); border: 1px solid var(--ad-border); border-radius: 8px; min-width: 160px; z-index: 30; overflow: hidden; }
 .user-menu a, .user-menu button { display: block; width: 100%; text-align: left; padding: .6rem 1rem; color: var(--ad-text); text-decoration: none; background: none; border: 0; }
 .user-menu a:hover, .user-menu button:hover { background: var(--ad-panel-2); }
+.notify { position: relative; }
+.notify-count { position: absolute; top: -4px; right: -8px; background: #e5484d; color: #fff; border-radius: 10px; font-size: .65rem; font-weight: 800; line-height: 1; padding: .2rem .35rem; }
+.notify-backdrop { position: fixed; inset: 0; z-index: 39; }
+.notify-panel { position: absolute; top: 130%; right: 0; z-index: 40; width: min(370px, calc(100vw - 2rem)); background: var(--ad-panel); border: 1px solid var(--ad-border); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.notify-panel a { color: var(--ad-text); }
+.notify-list { max-height: 60vh; overflow: auto; }
+.notify-item { display: flex; gap: .75rem; align-items: flex-start; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--ad-border); color: var(--ad-text); padding: .7rem 1rem; }
+.notify-item:hover { background: var(--ad-panel-2); }
+.notify-item > i { font-size: 1.15rem; color: var(--ad-accent); }
+.notify-item:not(.unread) { opacity: .72; }
+.notify-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ad-accent); flex-shrink: 0; margin-top: .4rem; }
+.notify-toast { position: fixed; top: 4.5rem; right: 1.5rem; z-index: 1080; display: flex; gap: .75rem; max-width: 360px; text-align: left; background: var(--ad-panel-2); color: var(--ad-text); border: 1px solid var(--ad-accent); border-radius: 10px; padding: .8rem 1rem; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.notify-toast > i { font-size: 1.2rem; color: var(--ad-accent); }
 .admin-content { padding: .5rem 1.5rem 7rem; flex: 1; position: relative; z-index: 1; }
 .admin-skyline { position: absolute; left: 0; right: 0; bottom: 0; height: 110px; background: url('images/site/skyline.png') bottom center / auto 100% repeat-x; opacity: .35; pointer-events: none; }
 .admin-title { font-weight: 900; text-transform: uppercase; letter-spacing: .03em; font-size: 1.15rem; margin: .5rem 0 1rem; }
@@ -235,7 +248,7 @@ h1:focus { outline: none; }
 .admin-shell .form-control:focus, .admin-shell .form-select:focus { background-color: var(--ad-panel-2); color: #fff; border-color: var(--ad-accent); box-shadow: 0 0 0 .2rem rgba(62,207,107,.2); }
 .admin-shell .form-select { --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23cfd5e1' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e"); }
 .admin-shell .form-label { font-size: .85rem; color: var(--ad-muted); margin-bottom: .25rem; }
-.admin-shell .form-check-input { background-color: var(--ad-panel-2); border-color: var(--ad-border); }
+.admin-shell .form-check-input { background-color: var(--ad-panel-2); border-color: #8b93a7; }
 .admin-shell .form-check-input:checked { background-color: var(--ad-accent); border-color: var(--ad-accent); }
 .admin-shell .btn-accent { background: var(--ad-accent); color: #10331b; font-weight: 800; border: 0; }
 .admin-shell .btn-accent:hover { background: #33b85d; color: #0b2a15; }
@@ -289,7 +302,7 @@ h1:focus { outline: none; }
 .ticket-sheet td, .ticket-sheet th { padding: .15rem .25rem; }
 
 @media print {
-    .admin-sidebar, .admin-topbar, .admin-skyline, .no-print, #blazor-error-ui { display: none !important; }
+    .admin-sidebar, .admin-topbar, .admin-skyline, .notify-toast, .no-print, #blazor-error-ui { display: none !important; }
     .admin-shell, .admin-content { background: #fff !important; padding: 0 !important; color: #000; }
     .invoice-sheet { box-shadow: none; padding: 0; }
     .ticket-sheet { width: 72mm; padding: 0; margin: 0; }

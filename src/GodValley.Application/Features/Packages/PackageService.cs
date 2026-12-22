@@ -28,7 +28,7 @@ public class PackageService(IAppDbContext db)
         }
         else package = await db.Packages.FirstOrDefaultAsync(p => p.Id == input.Id, ct) ?? throw new NotFoundException("Package");
 
-        package.Update(input.Title, input.Subtitle, input.Category, input.Description, input.RatePerPerson, input.DurationDays, input.DurationNights);
+        package.Update(input.Title, input.Subtitle, input.Description, input.RatePerPerson, input.DurationDays, input.DurationNights);
         package.SetInclusions(RoomService.SplitLines(input.Inclusions));
         package.SetImages(input.Images);
         package.SetVisibility(input.IsActive, input.DisplayOrder);
@@ -41,7 +41,7 @@ public class PackageService(IAppDbContext db)
         var p = await db.Packages.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Package");
         return new PackageInput
         {
-            Id = p.Id, Code = p.Code, Title = p.Title, Subtitle = p.Subtitle, Category = p.Category, Description = p.Description,
+            Id = p.Id, Code = p.Code, Title = p.Title, Subtitle = p.Subtitle, Description = p.Description,
             RatePerPerson = p.RatePerPerson, DurationDays = p.DurationDays, DurationNights = p.DurationNights,
             Inclusions = string.Join(Environment.NewLine, p.Inclusions), Images = p.Images.ToList(), IsActive = p.IsActive, DisplayOrder = p.DisplayOrder,
         };
@@ -71,14 +71,14 @@ public class PackageService(IAppDbContext db)
             db.AdditionalServices.Add(service);
         }
         else service = await db.AdditionalServices.FirstOrDefaultAsync(s => s.Id == input.Id, ct) ?? throw new NotFoundException("Service");
-        service.Update(input.Title, input.Category, input.Description, input.Rate, input.PricingUnit, input.IsActive, input.IsBestseller);
+        service.Update(input.Title, input.Description, input.Rate, input.PricingUnit, input.IsActive, input.IsBestseller);
         service.SetImage(input.Image);
         await db.SaveChangesAsync(ct);
     }
 
     public static AdditionalServiceInput ToInput(AdditionalService s) => new()
     {
-        Id = s.Id, Code = s.Code, Title = s.Title, Category = s.Category, Description = s.Description, Rate = s.Rate,
+        Id = s.Id, Code = s.Code, Title = s.Title, Description = s.Description, Rate = s.Rate,
         PricingUnit = s.PricingUnit, IsActive = s.IsActive, IsBestseller = s.IsBestseller, Image = s.Image,
     };
 }
@@ -89,7 +89,6 @@ public class PackageInput
     [Required, StringLength(20)] public string Code { get; set; } = "";
     [Required, StringLength(150)] public string Title { get; set; } = "";
     [StringLength(200)] public string? Subtitle { get; set; }
-    [StringLength(100)] public string? Category { get; set; }
     public string? Description { get; set; }
     [Range(1, 10_000_000)] public decimal RatePerPerson { get; set; } = 5000;
     [Range(1, 60)] public int DurationDays { get; set; } = 2;
@@ -106,7 +105,6 @@ public class AdditionalServiceInput
     public Guid? Id { get; set; }
     [Required, StringLength(20)] public string Code { get; set; } = "";
     [Required, StringLength(150)] public string Title { get; set; } = "";
-    public string? Category { get; set; }
     public string? Description { get; set; }
     [Range(0, 10_000_000)] public decimal Rate { get; set; }
     public ServicePricingUnit PricingUnit { get; set; } = ServicePricingUnit.PerGuest;

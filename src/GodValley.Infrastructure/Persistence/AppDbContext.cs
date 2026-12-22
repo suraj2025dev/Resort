@@ -5,6 +5,7 @@ using GodValley.Domain.Bookings;
 using GodValley.Domain.Cms;
 using GodValley.Domain.Common;
 using GodValley.Domain.Inventory;
+using GodValley.Domain.Notifications;
 using GodValley.Domain.Packages;
 using GodValley.Domain.Restaurant;
 using GodValley.Domain.Rooms;
@@ -46,6 +47,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<CancellationReason> CancellationReasons => Set<CancellationReason>();
     public DbSet<CodeSequence> CodeSequences => Set<CodeSequence>();
     public DbSet<ActivityLogEntry> ActivityLog => Set<ActivityLogEntry>();
+    public DbSet<StaffRole> StaffRoles => Set<StaffRole>();
+    public DbSet<StaffNotification> StaffNotifications => Set<StaffNotification>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

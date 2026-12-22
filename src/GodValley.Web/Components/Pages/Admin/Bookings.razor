@@ -1,5 +1,5 @@
 @page "/admin/bookings"
-@attribute [Authorize(Roles = Roles.FrontOffice)]
+@attribute [Authorize(Policy = Permissions.BookingsView)]
 @using GodValley.Application.Features.Bookings
 @using GodValley.Domain.Bookings
 

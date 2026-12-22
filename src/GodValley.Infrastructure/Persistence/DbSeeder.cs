@@ -19,12 +19,13 @@ namespace GodValley.Infrastructure.Persistence;
 /// the catalogue (rooms, packages, menu, tables, website text) taken from the approved designs.
 /// Every step only runs when its table is empty, so it is safe to run on each start-up.
 /// </summary>
-public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleManager<IdentityRole> roles, IConfiguration config,
+public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleManager<IdentityRole> roles, IRoleAccess access, IConfiguration config,
     ILogger<DbSeeder> logger)
 {
     public async Task SeedAsync(CancellationToken ct = default)
     {
         await db.Database.MigrateAsync(ct);
+        await SeedRolesAsync(ct);
         await SeedIdentityAsync();
         await SeedSettingsAsync(ct);
         // Sample rooms, menu, packages, lookups and website text. Turn off with Seed:DemoData=false for a live site
@@ -44,11 +45,21 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleM
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>Creates the built-in roles that are missing. The access of existing ones is left as the administrator set it.</summary>
+    private async Task SeedRolesAsync(CancellationToken ct)
+    {
+        foreach (var name in Roles.BuiltIn.Select(r => r.Name).Append(Roles.Customer))
+            if (!await roles.RoleExistsAsync(name)) await roles.CreateAsync(new IdentityRole(name));
+
+        var existing = await db.StaffRoles.Select(r => r.Name).ToListAsync(ct);
+        foreach (var (name, description, permissions) in Roles.BuiltIn.Where(r => !existing.Contains(r.Name)))
+            db.StaffRoles.Add(new StaffRole(name, description, permissions, isBuiltIn: true));
+        await db.SaveChangesAsync(ct);
+        await access.ReloadAsync(ct);
+    }
+
     private async Task SeedIdentityAsync()
     {
-        foreach (var role in new[] { Roles.Admin, Roles.Staff, Roles.Waiter, Roles.Cashier, Roles.Kitchen, Roles.Customer })
-            if (!await roles.RoleExistsAsync(role)) await roles.CreateAsync(new IdentityRole(role));
-
         var email = config["Seed:AdminEmail"] ?? "admin@godvalley.com.np";
         var userName = config["Seed:AdminUserName"] ?? "admin";
         if (await users.FindByNameAsync(userName) is not null) return;
@@ -104,12 +115,13 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleM
         Room Make(string code, string name, decimal rate, int adults, int children, string tagline, string bed, string size,
             string description, string[] images, string[] extra, string prefix, int units, bool featured)
         {
-            var room = new Room(code, name, rate, adults, children);
-            room.UpdateDetails(name, rate, adults, children, tagline, description, bed, size);
-            room.SetAmenities(common.Concat(extra));
-            room.SetImages(images);
-            room.SetVisibility(true, featured);
-            for (var i = 1; i <= units; i++) room.AddUnit($"{prefix}{100 + i}", $"{prefix}{100 + i}");
+            var room = new Room(code, name);
+            var details = new RoomDetails(rate, adults, children)
+            {
+                Tagline = tagline, Description = description, BedInfo = bed, Size = size, Amenities = common.Concat(extra), Images = images,
+                IsFeatured = featured,
+            };
+            for (var i = 1; i <= units; i++) room.AddUnit($"{prefix}{100 + i}", $"{prefix}{100 + i}", null, details);
             db.Rooms.Add(room);
             return room;
         }
@@ -140,11 +152,11 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleM
     {
         if (!await db.Packages.AnyAsync(ct))
         {
-            Package Make(string code, string title, string subtitle, decimal rate, int days, int nights, string category, string description,
+            Package Make(string code, string title, string subtitle, decimal rate, int days, int nights, string description,
                 string[] images, string[] includes, int order)
             {
                 var p = new Package(code, title, rate, days, nights);
-                p.Update(title, subtitle, category, description, rate, days, nights);
+                p.Update(title, subtitle, description, rate, days, nights);
                 p.SetImages(images);
                 p.SetInclusions(includes);
                 p.SetVisibility(true, order);
@@ -152,20 +164,20 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleM
                 return p;
             }
 
-            Make("WINTER", "Winter Package", "Experience our Winter Package", 5000, 6, 5, "Seasonal",
+            Make("WINTER", "Winter Package", "Experience our Winter Package", 5000, 6, 5,
                 "Explore the art and architecture of the medieval centres of Kathmandu, and experience the luxury of staying in an award-winning living museum. Then escape to the country and take in the infinite charms of rural Nepal while enjoying a holistic lifestyle: yoga and meditation, cookery, hiking or simply getting back to nature at our luxurious retreat.",
                 ["/images/packages/winter.jpg", "/images/site/winter-lodge.jpg"],
                 ["24 hours in-room dining", "Bottle of wine or champagne of your choice", "Daily fruit platter", "Traditional Nepali canapés on arrival",
                  "Daily fresh flowers", "High speed Wi-Fi", "Sky lounge overlooking the valley", "Spectacular mountain view"], 1);
-            Make("JUNGLE", "Jungle Cruise Expedition", "Into the wild", 5500, 2, 1, "Adventure",
+            Make("JUNGLE", "Jungle Cruise Expedition", "Into the wild", 5500, 2, 1,
                 "A guided expedition through the jungle with a safari, an elephant ride and an evening campfire with barbecue under the stars.",
                 ["/images/packages/kayak.jpg", "/images/packages/rafting.jpg"],
                 ["Standard room for the stay", "Welcome drinks & snacks", "Jungle safari", "Elephant ride", "BBQ 1 kg of your choice", "Campfire", "Dinner", "Breakfast"], 2);
-            Make("RELAX", "Relaxation Package", "Escape into a world of peace", 6500, 3, 2, "Wellness",
+            Make("RELAX", "Relaxation Package", "Escape into a world of peace", 6500, 3, 2,
                 "Escape into a world of peace and tranquillity and rediscover yourself through yoga, an ancient-style massage and slow mornings in the hills.",
                 ["/images/packages/spa.jpg", "/images/services/spa.jpg"],
                 ["Daily yoga session", "One 60-minute massage", "Herbal tea ritual", "Breakfast and dinner"], 3);
-            Make("REJUV", "Rejuvenation Package", "Recharge body and mind", 4500, 2, 1, "Wellness",
+            Make("REJUV", "Rejuvenation Package", "Recharge body and mind", 4500, 2, 1,
                 "A short break to recharge: guided nature walks, a meditation session and a spa treatment.",
                 ["/images/packages/glamping.jpg", "/images/services/yoga.jpg"],
                 ["Guided nature walk", "Meditation session", "Spa treatment", "Breakfast"], 4);
@@ -173,21 +185,21 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleM
         if (!await db.AdditionalServices.AnyAsync(ct))
         {
             var breakfast = new AdditionalService("BRK", "Breakfast", 500, ServicePricingUnit.PerGuestPerNight);
-            breakfast.Update("Breakfast", "Food", "A hearty Nepali and continental breakfast buffet served every morning.", 500,
+            breakfast.Update("Breakfast", "A hearty Nepali and continental breakfast buffet served every morning.", 500,
                 ServicePricingUnit.PerGuestPerNight, true, false);
             breakfast.SetImage("/images/food/platter.jpg");
             var airport = new AdditionalService("AIR", "Airport Transport", 800, ServicePricingUnit.PerVehicle);
-            airport.Update("Airport Transport", "Transport",
+            airport.Update("Airport Transport",
                 "Seamless and reliable transfers to and from the airport with well-maintained vehicles and professional drivers.", 800,
                 ServicePricingUnit.PerVehicle, true, false);
             airport.SetImage("/images/site/valley.jpg");
             var spa = new AdditionalService("SPA", "SPA", 2000, ServicePricingUnit.PerGuest);
-            spa.Update("SPA", "Wellness",
+            spa.Update("SPA",
                 "A yoga-inspired ancient massage that combines active massage techniques with passive yogic stretches to leave you feeling rejuvenated.",
                 2000, ServicePricingUnit.PerGuest, true, true);
             spa.SetImage("/images/services/spa.jpg");
             var campfire = new AdditionalService("CAMP", "Campfire & BBQ", 1500, ServicePricingUnit.PerBooking);
-            campfire.Update("Campfire & BBQ", "Activity", "An evening campfire with a barbecue of your choice.", 1500, ServicePricingUnit.PerBooking, true, false);
+            campfire.Update("Campfire & BBQ", "An evening campfire with a barbecue of your choice.", 1500, ServicePricingUnit.PerBooking, true, false);
             campfire.SetImage("/images/services/camping.jpg");
             db.AdditionalServices.AddRange(breakfast, airport, spa, campfire);
         }

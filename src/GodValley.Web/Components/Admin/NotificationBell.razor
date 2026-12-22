@@ -1,0 +1,113 @@
+@using GodValley.Application.Features.Notifications
+@using GodValley.Domain.Notifications
+@inherits AppComponentBase
+@implements IDisposable
+@inject ILiveUpdates Live
+
+<div class="notify">
+    <button type="button" class="icon-btn position-relative" title="Notifications" aria-label="@($"Notifications, {unread} unread")" aria-expanded="@open" @onclick="Toggle">
+        <i class="bi @(unread > 0 ? "bi-bell-fill" : "bi-bell")"></i>
+        @if (unread > 0) { <span class="notify-count">@(unread > 99 ? "99+" : unread)</span> }
+    </button>
+    @if (open)
+    {
+        <div class="notify-backdrop" @onclick="() => open = false"></div>
+        <div class="notify-panel" role="dialog" aria-label="Notifications">
+            <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom border-secondary-subtle">
+                <strong>Notifications</strong>
+                @if (unread > 0) { <button type="button" class="link-btn small" @onclick="MarkAll">Mark all read</button> }
+            </div>
+            <div class="notify-list"><NotificationList Items="items" OnOpen="Open" /></div>
+            <a class="d-block text-center small py-2 border-top border-secondary-subtle" href="admin/notifications" @onclick="() => open = false">See all notifications</a>
+        </div>
+    }
+</div>
+@if (toast is not null)
+{
+    <button type="button" class="notify-toast" role="status" @onclick="() => Open(toast)">
+        <i class="bi @NotificationList.Icon(toast.Kind)"></i>
+        <span><strong>@toast.Title</strong>@if (toast.Message is not null) { <br /><small>@toast.Message</small> }</span>
+    </button>
+}
+
+@code {
+    private int unread;
+    private IReadOnlyList<StaffNotification> items = [];
+    private bool open;
+    private StaffNotification? toast;
+    private DateTime newest;
+    private string? topic;
+    private Timer? timer;
+    private bool disposed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var id = AuthState is null ? null : (await AuthState).User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (id is null || !Can(Permissions.Backoffice)) return;
+        topic = ILiveUpdates.User(id);
+        await Refresh(quiet: true);
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // Subscribe only on the live screen, not while the page is pre-rendered.
+        if (!firstRender || topic is null) return;
+        Live.Changed += OnChanged;
+        timer = new Timer(_ => Queue(() => Refresh()), null, 60_000, 60_000); // safety net if a signal is missed
+    }
+
+    private void OnChanged(string t) { if (t == topic) Queue(() => Refresh()); }
+
+    private void Queue(Func<Task> work) => _ = InvokeAsync(async () =>
+    {
+        if (disposed) return;
+        try { await work(); StateHasChanged(); }
+        catch (Exception) when (disposed) { }
+    });
+
+    private async Task Refresh(bool quiet = false)
+    {
+        (unread, items) = await Run.Do((NotificationService s) => s.ListMineAsync(12));
+        var latest = items.FirstOrDefault();
+        if (latest is null || latest.CreatedAtUtc <= newest) return;
+        newest = latest.CreatedAtUtc;
+        if (quiet || latest.ReadAtUtc is not null) return;
+        toast = latest;
+        _ = HideToast(latest);
+    }
+
+    private async Task HideToast(StaffNotification shown)
+    {
+        await Task.Delay(8000);
+        Queue(() => { if (toast == shown) toast = null; return Task.CompletedTask; });
+    }
+
+    private async Task Toggle()
+    {
+        open = !open;
+        toast = null;
+        if (open) await Refresh(quiet: true);
+    }
+
+    private async Task Open(StaffNotification n)
+    {
+        open = false;
+        toast = null;
+        await Run.Do((NotificationService s) => s.MarkReadAsync(n.Id));
+        await Refresh(quiet: true);
+        if (n.Link is not null) Nav.NavigateTo(n.Link);
+    }
+
+    private async Task MarkAll()
+    {
+        await Run.Do((NotificationService s) => s.MarkAllReadAsync());
+        await Refresh(quiet: true);
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        Live.Changed -= OnChanged;
+        timer?.Dispose();
+    }
+}

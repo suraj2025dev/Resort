@@ -1,5 +1,5 @@
 @page "/admin/inventory"
-@attribute [Authorize(Roles = Roles.Stock)]
+@attribute [Authorize(Policy = Permissions.InventoryManage)]
 @using GodValley.Application.Features.Inventory
 @using GodValley.Domain.Inventory
 

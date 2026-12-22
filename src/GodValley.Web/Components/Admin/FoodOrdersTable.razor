@@ -1,4 +1,4 @@
-@inject ServiceRunner Run
+@inherits AppComponentBase
 
 <div class="table-responsive">
     <table class="table table-hover align-middle">
@@ -42,13 +42,13 @@
                             <a class="action-btn" title="Open order" href="admin/restaurant/orders/@item.Id"><i class="bi bi-pencil-square"></i></a>
                             @if (item.Type == FoodOrderType.DineIn)
                             {
-                                <a class="action-btn" title="Bill" href="admin/billing?order=@item.Id"><i class="bi bi-receipt"></i></a>
+                                @if (Can(Permissions.BillingTake)) { <a class="action-btn" title="Bill" href="admin/billing?order=@item.Id"><i class="bi bi-receipt"></i></a> }
                             }
-                            else
+                            else if (Can(Permissions.OrdersCreate) || Can(Permissions.BillingTake))
                             {
                                 <button class="action-btn" title="Charge to room bill" @onclick="() => Act(s => s.ChargeToRoomAsync(item.Id))"><i class="bi bi-door-closed"></i></button>
                             }
-                            <button class="action-btn danger" title="Cancel" @onclick="() => cancelTarget = item"><i class="bi bi-x-circle"></i></button>
+                            @if (Can(Permissions.OrdersOverride)) { <button class="action-btn danger" title="Cancel" @onclick="() => cancelTarget = item"><i class="bi bi-x-circle"></i></button> }
                         }
                         else
                         {
@@ -70,7 +70,6 @@
     [Parameter] public IReadOnlyList<FoodOrderRowDto> Items { get; set; } = [];
     [Parameter] public bool RoomService { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
-    [Inject] private IClock Clock { get; set; } = default!;
 
     private Guid? itemsFor;
     private Guid? noteFor;

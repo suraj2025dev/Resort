@@ -1,5 +1,5 @@
 @page "/admin/staff"
-@attribute [Authorize(Roles = Roles.FrontOffice)]
+@attribute [Authorize(Policy = Permissions.StaffView)]
 @using GodValley.Application.Features.Staff
 @using GodValley.Domain.Staff
 
@@ -7,7 +7,7 @@
 
 <div class="d-flex justify-content-between align-items-center">
     <h1 class="admin-title">Staff List</h1>
-    <AuthorizeView Roles="@Roles.Admin"><a class="btn btn-accent" href="admin/staff/new"><i class="bi bi-plus-lg"></i> Create Staff</a></AuthorizeView>
+    <AuthorizeView Policy="@Permissions.StaffManage"><a class="btn btn-accent" href="admin/staff/new"><i class="bi bi-plus-lg"></i> Create Staff</a></AuthorizeView>
 </div>
 <div class="panel">
     <div class="row g-2 mb-3">
@@ -47,7 +47,7 @@
                         <td>@Fmt.Date(s.JoinDate)</td>
                         <td><StatusBadge Text="@Fmt.Words(s.Status)" /></td>
                         <td>@(s.UserName ?? "-")</td>
-                        <td class="text-end text-nowrap"><a class="action-btn" title="View details" href="admin/staff/@s.Id/details"><i class="bi bi-eye"></i></a><AuthorizeView Roles="@Roles.Admin"><a class="action-btn" title="Edit" href="admin/staff/@s.Id"><i class="bi bi-pencil-square"></i></a></AuthorizeView></td>
+                        <td class="text-end text-nowrap"><a class="action-btn" title="View details" href="admin/staff/@s.Id/details"><i class="bi bi-eye"></i></a><AuthorizeView Policy="@Permissions.StaffManage"><a class="action-btn" title="Edit" href="admin/staff/@s.Id"><i class="bi bi-pencil-square"></i></a></AuthorizeView></td>
                     </tr>
                 }
                 @if (result.Items.Count == 0) { <tr><td colspan="10" class="text-center text-muted-2 py-4">No staff found.</td></tr> }

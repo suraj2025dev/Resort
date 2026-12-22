@@ -1,7 +1,9 @@
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
+using GodValley.Application.Features.Notifications;
 using GodValley.Domain.Bookings;
 using GodValley.Domain.Common;
+using GodValley.Domain.Notifications;
 using GodValley.Domain.Restaurant;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,14 +12,15 @@ namespace GodValley.Application.Features.Restaurant;
 public sealed record OrderItemRequest(Guid DishId, int Quantity, string? Remarks = null);
 
 public sealed record FoodOrderRowDto(Guid Id, string Code, FoodOrderType Type, DateTime CreatedAtUtc, string? CustomerName, string? Where,
-    string? Note, FoodOrderStatus Status, decimal Total, IReadOnlyList<FoodOrderItemDto> Items, string? BookingCode, Guid? BookingId)
+    string? Note, FoodOrderStatus Status, decimal Total, IReadOnlyList<FoodOrderItemDto> Items, string? BookingCode, Guid? BookingId,
+    string? PlacedBy)
 {
     /// <summary>Cooking, Served, Charged to room, Paid or Cancelled.</summary>
     public string Stage => FoodOrder.StageOf(Status, Items.Select(i => i.Status));
 }
 
 public sealed record FoodOrderItemDto(Guid Id, string Title, int Quantity, decimal Rate, decimal LineTotal, FoodItemStatus Status, string? Remarks,
-    PrepStation Station = PrepStation.Kitchen, string? TicketCode = null);
+    PrepStation Station, string? TicketCode, DateTime? TicketedAtUtc, string? AddedBy, string? ServedBy, DateTime? ServedAtUtc);
 
 /// <summary>A Kitchen Order Ticket (KOT) or Bar Order Ticket (BOT) to print for the kitchen or bar.</summary>
 public sealed record OrderTicketDto(string Code, PrepStation Station, string OrderCode, FoodOrderType Type, string? Where, string? CustomerName,
@@ -28,12 +31,17 @@ public sealed record OrderTicketDto(string Code, PrepStation Station, string Ord
 
 public sealed record OrderTicketLine(string Title, int Quantity, string? Remarks, bool Cancelled);
 
-public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clock)
+public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clock, ICurrentUser user, NotificationService notifications)
 {
+    private const string DeniedOrder = "You don't have access to take orders.";
+    private const string DeniedServe = "Only kitchen staff and waiters can mark dishes served.";
+    private const string DeniedOverride = "The kitchen or bar already has this order. Only an administrator or manager can change its cooking or served status.";
+
     /// <summary>Starts an order for a table, or adds to the table's open order if there is one.</summary>
     public async Task<Guid> OrderForTableAsync(Guid tableId, string? customerName, string? phone, string? note,
         IReadOnlyList<OrderItemRequest> items, CancellationToken ct = default)
     {
+        user.Demand(DeniedOrder, Permissions.OrdersCreate);
         if (items.Count == 0) throw new DomainException("Add at least one dish to the order.");
         var order = await db.FoodOrders.Include(o => o.Items)
             .FirstOrDefaultAsync(o => o.TableId == tableId && o.Status == FoodOrderStatus.Open, ct);
@@ -41,7 +49,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
         {
             var table = await db.DiningTables.FirstOrDefaultAsync(t => t.Id == tableId, ct) ?? throw new NotFoundException("Table");
             if (!table.IsActive) throw new DomainException($"{table.Title} is not in use.");
-            order = FoodOrder.ForTable(await codes.NextAsync("GVO", 6, ct), table, customerName, phone, note);
+            order = FoodOrder.ForTable(await codes.NextAsync("GVO", 6, ct), table, customerName, phone, note, user.ToActor());
             db.FoodOrders.Add(order);
         }
         else
@@ -58,6 +66,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
     public async Task<Guid> OrderForRoomAsync(Guid bookingId, string roomNumber, string? note, IReadOnlyList<OrderItemRequest> items,
         CancellationToken ct = default)
     {
+        user.Demand(DeniedOrder, Permissions.OrdersCreate);
         if (items.Count == 0) throw new DomainException("Add at least one dish to the order.");
         var booking = await db.Bookings.AsNoTracking().FirstOrDefaultAsync(b => b.Id == bookingId, ct) ?? throw new NotFoundException("Booking");
         if (booking.Status != BookingStatus.CheckedIn)
@@ -66,7 +75,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
             .SelectMany(b => b.Rooms.SelectMany(r => r.Units.Select(u => u.RoomNumber))).ToListAsync(ct);
         if (!assigned.Contains(roomNumber)) throw new DomainException($"Room {roomNumber} is not part of booking {booking.Code}.");
         var order = FoodOrder.ForRoom(await codes.NextAsync("GVO", 6, ct), booking.Id, booking.Code, roomNumber, booking.Guest.FullName,
-            booking.Guest.Phone, note);
+            booking.Guest.Phone, note, user.ToActor());
         db.FoodOrders.Add(order);
         await AddItemsAsync(order, items, ct);
         await db.SaveChangesAsync(ct);
@@ -75,6 +84,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
 
     public async Task AddItemsAsync(Guid orderId, IReadOnlyList<OrderItemRequest> items, CancellationToken ct = default)
     {
+        user.Demand(DeniedOrder, Permissions.OrdersCreate);
         var order = await LoadAsync(orderId, ct);
         await AddItemsAsync(order, items, ct);
         await db.SaveChangesAsync(ct);
@@ -87,22 +97,86 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
         foreach (var item in items.Where(i => i.Quantity > 0))
         {
             var dish = dishes.FirstOrDefault(d => d.Id == item.DishId) ?? throw new DomainException("A selected dish is no longer on the menu.");
-            order.AddItem(dish, item.Quantity, item.Remarks, dish.Category?.Station ?? PrepStation.Kitchen);
+            order.AddItem(dish, item.Quantity, item.Remarks, dish.Category?.Station ?? PrepStation.Kitchen, user.ToActor());
+        }
+        await SendTicketsAsync(order, ct);
+    }
+
+    /// <summary>
+    /// Sends every new dish to where it is made: a KOT for the kitchen and a BOT for the bar. Runs whenever dishes are ordered,
+    /// so no order can go on without its tickets.
+    /// </summary>
+    private async Task SendTicketsAsync(FoodOrder order, CancellationToken ct)
+    {
+        foreach (var station in Enum.GetValues<PrepStation>())
+        {
+            if (order.UnticketedItems(station).Count == 0) continue;
+            var bar = station == PrepStation.Bar;
+            var code = await codes.NextAsync(bar ? "BOT" : "KOT", 6, ct);
+            var items = order.IssueTicket(station, code, clock.UtcNow);
+            await notifications.AddForPermissionAsync(bar ? Permissions.TicketsBar : Permissions.TicketsKitchen, NotificationKind.Ticket,
+                $"New {code}: {Where(order)}", string.Join(", ", items.Select(i => $"{i.Quantity} x {i.Title}")),
+                "admin/restaurant/tickets", skipRolesWith: Permissions.OrdersOverride, ct: ct);
         }
     }
 
-    public Task SetItemStatusAsync(Guid orderId, Guid itemId, FoodItemStatus status, CancellationToken ct = default) =>
-        MutateAsync(orderId, o => o.SetItemStatus(itemId, status), ct);
-
-    /// <summary>Sends the order's new kitchen or bar items on a new KOT/BOT and returns the ticket to print.</summary>
-    public async Task<OrderTicketDto> IssueTicketAsync(Guid orderId, PrepStation station, CancellationToken ct = default)
+    /// <summary>Marks one dish served by the signed-in user.</summary>
+    public async Task ServeItemAsync(Guid orderId, Guid itemId, CancellationToken ct = default)
     {
+        user.Demand(DeniedServe, Permissions.OrdersServe, Permissions.OrdersOverride);
         var order = await LoadAsync(orderId, ct);
-        var code = await codes.NextAsync(station == PrepStation.Bar ? "BOT" : "KOT", 6, ct);
-        var items = order.IssueTicket(station, code, clock.UtcNow);
+        await SendTicketsAsync(order, ct); // orders taken before tickets were automatic
+        order.ServeItem(itemId, user.ToActor(), clock.UtcNow);
+        NotifyServed(order);
         await db.SaveChangesAsync(ct);
-        return ToTicket(order, code, station, items, reprint: false);
     }
+
+    /// <summary>Marks all dishes still cooking served, or only those on one ticket.</summary>
+    public async Task ServeAllAsync(Guid orderId, string? ticketCode = null, CancellationToken ct = default)
+    {
+        user.Demand(DeniedServe, Permissions.OrdersServe, Permissions.OrdersOverride);
+        var order = await LoadAsync(orderId, ct);
+        await SendTicketsAsync(order, ct);
+        order.ServeAll(user.ToActor(), clock.UtcNow, ticketCode);
+        NotifyServed(order);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task ReturnItemToCookingAsync(Guid orderId, Guid itemId, CancellationToken ct = default)
+    {
+        user.Demand(DeniedOverride, Permissions.OrdersOverride);
+        var order = await LoadAsync(orderId, ct);
+        order.ReturnItemToCooking(itemId);
+        await NotifyOverrideAsync(order, order.Items.First(i => i.Id == itemId), "Back to cooking", ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task CancelItemAsync(Guid orderId, Guid itemId, CancellationToken ct = default)
+    {
+        user.Demand(DeniedOverride, Permissions.OrdersOverride);
+        var order = await LoadAsync(orderId, ct);
+        order.CancelItem(itemId);
+        await NotifyOverrideAsync(order, order.Items.First(i => i.Id == itemId), "Cancelled", ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Tells whoever took the order once nothing is left cooking.</summary>
+    private void NotifyServed(FoodOrder order)
+    {
+        if (order.Items.Any(i => i.Status == FoodItemStatus.Cooking)) return;
+        notifications.AddForUser(order.PlacedByUserId, NotificationKind.Order, $"Order served: {Where(order)}",
+            $"#{order.Code}, all dishes served. Last by {user.ToActor().Name}", $"admin/restaurant/orders/{order.Id}");
+    }
+
+    private async Task NotifyOverrideAsync(FoodOrder order, FoodOrderItem item, string what, CancellationToken ct)
+    {
+        var (title, message) = ($"{what}: {item.Quantity} x {item.Title}, {Where(order)}", $"#{order.Code}, by {user.ToActor().Name}");
+        notifications.AddForUser(order.PlacedByUserId, NotificationKind.Order, title, message, $"admin/restaurant/orders/{order.Id}");
+        await notifications.AddForPermissionAsync(item.Station == PrepStation.Bar ? Permissions.TicketsBar : Permissions.TicketsKitchen,
+            NotificationKind.Ticket, title, message, "admin/restaurant/tickets", skipRolesWith: Permissions.OrdersOverride, ct: ct);
+    }
+
+    private static string Where(FoodOrder o) => o.Type == FoodOrderType.DineIn ? $"Table {o.TableTitle}" : $"Room {o.RoomNumber}";
 
     /// <summary>An earlier ticket of this order, for reprinting.</summary>
     public async Task<OrderTicketDto> GetTicketAsync(Guid orderId, string code, CancellationToken ct = default)
@@ -115,21 +189,31 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
     }
 
     private static OrderTicketDto ToTicket(FoodOrder o, string code, PrepStation station, IEnumerable<FoodOrderItem> items, bool reprint) =>
-        new(code, station, o.Code, o.Type, o.Type == FoodOrderType.DineIn ? $"Table {o.TableTitle}" : $"Room {o.RoomNumber}", o.CustomerName,
+        new(code, station, o.Code, o.Type, Where(o), o.CustomerName,
             o.Note, items.Max(i => i.TicketedAtUtc) ?? DateTime.UtcNow,
             items.Select(i => new OrderTicketLine(i.Title, i.Quantity, i.Remarks, i.Status == FoodItemStatus.Cancelled)).ToList(), reprint);
-
-    public Task ServeAllAsync(Guid orderId, CancellationToken ct = default) => MutateAsync(orderId, o => o.ServeAll(), ct);
 
     public Task UpdateNoteAsync(Guid orderId, string? note, CancellationToken ct = default) => MutateAsync(orderId, o => o.UpdateNote(note), ct);
 
     public Task SetCustomerAsync(Guid orderId, string? name, string? phone, CancellationToken ct = default) =>
         MutateAsync(orderId, o => o.SetCustomer(name, phone), ct);
 
-    public Task CancelAsync(Guid orderId, string reason, string? remarks, CancellationToken ct = default) =>
-        MutateAsync(orderId, o => o.Cancel(reason, remarks), ct);
+    /// <summary>Cancels an order. Its dishes are already with the kitchen or bar, so this needs a manager.</summary>
+    public async Task CancelAsync(Guid orderId, string reason, string? remarks, CancellationToken ct = default)
+    {
+        user.Demand(DeniedOverride, Permissions.OrdersOverride);
+        var order = await LoadAsync(orderId, ct);
+        order.Cancel(reason, remarks);
+        var (title, message) = ($"Order cancelled: {Where(order)}", $"#{order.Code}, by {user.ToActor().Name}. {reason}");
+        notifications.AddForUser(order.PlacedByUserId, NotificationKind.Order, title, message, $"admin/restaurant/orders/{order.Id}");
+        foreach (var station in order.Items.Where(i => i.Status == FoodItemStatus.Cooking).Select(i => i.Station).Distinct())
+            await notifications.AddForPermissionAsync(station == PrepStation.Bar ? Permissions.TicketsBar : Permissions.TicketsKitchen,
+                NotificationKind.Ticket, title, message, "admin/restaurant/tickets", skipRolesWith: Permissions.OrdersOverride, ct: ct);
+        await db.SaveChangesAsync(ct);
+    }
 
-    public Task ChargeToRoomAsync(Guid orderId, CancellationToken ct = default) => MutateAsync(orderId, o => o.ChargeToRoom(), ct);
+    public Task ChargeToRoomAsync(Guid orderId, CancellationToken ct = default) =>
+        MutateAsync(orderId, o => o.ChargeToRoom(), ct, Permissions.OrdersCreate, Permissions.BillingTake);
 
     public async Task<FoodOrderRowDto?> GetAsync(Guid id, CancellationToken ct = default)
     {
@@ -178,14 +262,16 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
 
     public static FoodOrderRowDto ToRow(FoodOrder o) => new(o.Id, o.Code, o.Type, o.CreatedAtUtc, o.CustomerName,
         o.Type == FoodOrderType.DineIn ? o.TableTitle : $"Room {o.RoomNumber}", o.Note, o.Status, o.Total,
-        o.Items.OrderBy(i => i.Title).Select(i => new FoodOrderItemDto(i.Id, i.Title, i.Quantity, i.Rate, i.LineTotal, i.Status, i.Remarks, i.Station, i.TicketCode)).ToList(),
-        o.BookingCode, o.BookingId);
+        o.Items.OrderBy(i => i.Title).Select(i => new FoodOrderItemDto(i.Id, i.Title, i.Quantity, i.Rate, i.LineTotal, i.Status, i.Remarks,
+            i.Station, i.TicketCode, i.TicketedAtUtc, i.AddedByName, i.ServedByName, i.ServedAtUtc)).ToList(),
+        o.BookingCode, o.BookingId, o.PlacedByName);
 
     private async Task<FoodOrder> LoadAsync(Guid id, CancellationToken ct) =>
         await db.FoodOrders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id, ct) ?? throw new NotFoundException("Order");
 
-    private async Task MutateAsync(Guid id, Action<FoodOrder> action, CancellationToken ct)
+    private async Task MutateAsync(Guid id, Action<FoodOrder> action, CancellationToken ct, params string[] anyOf)
     {
+        user.Demand(DeniedOrder, anyOf.Length > 0 ? anyOf : [Permissions.OrdersCreate]);
         var order = await LoadAsync(id, ct);
         action(order);
         await db.SaveChangesAsync(ct);

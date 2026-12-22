@@ -1,7 +1,9 @@
 using System.ComponentModel.DataAnnotations;
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
+using GodValley.Application.Features.Notifications;
 using GodValley.Domain.Common;
+using GodValley.Domain.Notifications;
 using GodValley.Domain.Staff;
 using Microsoft.EntityFrameworkCore;
 
@@ -43,11 +45,12 @@ public class StaffInput
     public string? UserName { get; set; }
     public string? Password { get; set; }
     public string? ConfirmPassword { get; set; }
-    /// <summary>Back-office role of the login: Staff, Waiter, Cashier, Kitchen or Admin.</summary>
+    /// <summary>Back-office role of the login (one of the roles under Settings &gt; Roles).</summary>
     public string Role { get; set; } = Roles.Staff;
 }
 
-public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityService identity)
+public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityService identity, StaffRoleService roles,
+    NotificationService notifications, ICurrentUser user)
 {
     public async Task<PagedResult<StaffRowDto>> ListAsync(string? search, EmploymentStatus? status, Guid? departmentId, int page, int pageSize,
         CancellationToken ct = default)
@@ -94,8 +97,11 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
         };
     }
 
+    private const string Denied = "You don't have access to manage staff.";
+
     public async Task<(Guid Id, string Name)> SaveAsync(StaffInput input, CancellationToken ct = default)
     {
+        user.Demand(Denied, Permissions.StaffManage);
         StaffMember staff;
         if (input.Id is null)
         {
@@ -104,6 +110,7 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
             db.StaffMembers.Add(staff);
         }
         else staff = await db.StaffMembers.FirstOrDefaultAsync(s => s.Id == input.Id, ct) ?? throw new NotFoundException("Staff member");
+        var before = (staff.BranchId, staff.DepartmentId, staff.DesignationId, staff.SupervisorId, staff.EmploymentStatus);
 
         staff.UpdatePersonal(input.FullName, input.Email, input.Phone, input.AlternatePhone, input.Gender, input.MaritalStatus, input.BloodGroup,
             input.DateOfBirth, input.CitizenshipNumber, input.PassportNumber, input.DrivingLicenceNumber, input.CurrentAddress,
@@ -112,9 +119,9 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
             input.MonthlySalary);
         staff.SetPhoto(input.Photo);
 
-        if (!Roles.StaffRoles.Any(r => r.Role == input.Role)) throw new DomainException("Choose a valid role.");
         if (input.CreateLogin && staff.UserId is null)
         {
+            EnsureCanAssign(input.Role);
             if (string.IsNullOrWhiteSpace(input.UserName)) throw new DomainException("Username is required to create a login.");
             if (string.IsNullOrWhiteSpace(input.Password) || input.Password != input.ConfirmPassword)
                 throw new DomainException("Password and confirm password must match.");
@@ -129,19 +136,34 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
             var current = await identity.GetStaffRoleAsync(staff.UserId);
             if (current != input.Role)
             {
+                if (staff.UserId == user.UserId) throw new DomainException("You can't change your own role.");
+                if (current is not null) EnsureCanAssign(current);
+                EnsureCanAssign(input.Role);
                 var changed = await identity.SetStaffRoleAsync(staff.UserId, input.Role);
                 if (!changed.Succeeded) throw new DomainException(string.Join(" ", changed.Errors));
+                notifications.AddForUser(staff.UserId, NotificationKind.Account, $"Your role is now {input.Role}",
+                    $"Changed by {user.ToActor().Name}. You may be asked to sign in again.", "admin/profile");
             }
+            if (before != (staff.BranchId, staff.DepartmentId, staff.DesignationId, staff.SupervisorId, staff.EmploymentStatus))
+                notifications.AddForUser(staff.UserId, NotificationKind.Account, "Your staff details were updated",
+                    $"{user.ToActor().Name} changed your branch, department, designation, supervisor or employment status.", "admin/profile");
         }
 
         await db.SaveChangesAsync(ct);
         return (staff.Id, staff.FullName);
     }
 
+    private void EnsureCanAssign(string role)
+    {
+        if (!roles.CanAssign(role)) throw new DomainException($"You can't manage logins with the role {role}, because it has more access than yours.");
+    }
+
     public async Task ResetPasswordAsync(Guid staffId, string newPassword, CancellationToken ct = default)
     {
+        user.Demand(Denied, Permissions.StaffManage);
         var staff = await db.StaffMembers.AsNoTracking().FirstOrDefaultAsync(s => s.Id == staffId, ct) ?? throw new NotFoundException("Staff member");
         if (staff.UserId is null) throw new DomainException("This staff member has no login.");
+        if (await identity.GetStaffRoleAsync(staff.UserId) is { } role) EnsureCanAssign(role);
         var result = await identity.ResetPasswordAsync(staff.UserId, newPassword);
         if (!result.Succeeded) throw new DomainException(string.Join(" ", result.Errors));
     }
