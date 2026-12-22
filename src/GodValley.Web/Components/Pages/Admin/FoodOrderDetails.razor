@@ -49,7 +49,7 @@ else
                                 <td class="text-end">@Fmt.Npr(item.LineTotal)</td>
                                 <td><StatusBadge Text="@Fmt.Words(item.Status)" /></td>
                                 <td class="text-end text-nowrap">
-                                    @if (IsOpen && item.Status == FoodItemStatus.Processing)
+                                    @if (IsOpen && item.Status == FoodItemStatus.Cooking)
                                     {
                                         <button class="action-btn" title="Mark served" @onclick="() => SetStatus(item.Id, FoodItemStatus.Served)"><i class="bi bi-check2-circle"></i></button>
                                         <button class="action-btn danger" title="Cancel item" @onclick="() => SetStatus(item.Id, FoodItemStatus.Cancelled)"><i class="bi bi-x-circle"></i></button>
@@ -90,12 +90,36 @@ else
                     @if (order.BookingCode is not null) { <dt class="col-5">Booking</dt><dd class="col-7"><a href="admin/bookings/@order.BookingId">#@order.BookingCode</a></dd> }
                     <dt class="col-5">Guest</dt><dd class="col-7">@(order.CustomerName ?? "Walk-in")</dd>
                     <dt class="col-5">Ordered</dt><dd class="col-7">@Fmt.DateTime(Clock.ToLocal(order.CreatedAtUtc))</dd>
-                    <dt class="col-5">Status</dt><dd class="col-7"><StatusBadge Text="@(IsOpen ? "Processing" : Fmt.Words(order.Status))" /></dd>
+                    <dt class="col-5">Status</dt><dd class="col-7"><StatusBadge Text="@order.Stage" /></dd>
                 </dl>
                 <label class="form-label mt-3" for="fo-note">Special request</label>
                 <textarea id="fo-note" class="form-control" rows="3" @bind="note" disabled="@(!IsOpen)"></textarea>
                 @if (IsOpen) { <button class="btn btn-ghost btn-sm mt-2" @onclick="SaveNote">Save note</button> }
             </div>
+            <div class="panel mt-3">
+                <h2 class="h6 mb-2">Kitchen and bar tickets</h2>
+                @if (IsOpen)
+                {
+                    var kitchenNew = order.Items.Count(i => i.Station == PrepStation.Kitchen && i.TicketCode is null && i.Status == FoodItemStatus.Cooking);
+                    var barNew = order.Items.Count(i => i.Station == PrepStation.Bar && i.TicketCode is null && i.Status == FoodItemStatus.Cooking);
+                    <div class="d-flex gap-2 mb-2">
+                        <button class="btn btn-accent flex-fill" disabled="@(Busy || kitchenNew == 0)" @onclick="() => SendTicket(PrepStation.Kitchen)"><i class="bi bi-printer"></i> KOT (@kitchenNew new)</button>
+                        <button class="btn btn-accent flex-fill" disabled="@(Busy || barNew == 0)" @onclick="() => SendTicket(PrepStation.Bar)"><i class="bi bi-cup-straw"></i> BOT (@barNew new)</button>
+                    </div>
+                }
+                @foreach (var t in order.Items.Where(i => i.TicketCode is not null).GroupBy(i => i.TicketCode!))
+                {
+                    <div class="d-flex justify-content-between small py-1 border-bottom border-secondary-subtle">
+                        <span>@t.Key · @t.Sum(i => i.Quantity) item(s)</span>
+                        <a href="admin/restaurant/orders/@Id/ticket/@t.Key">Reprint</a>
+                    </div>
+                }
+                @if (!order.Items.Any(i => i.TicketCode is not null)) { <div class="small text-muted-2">No tickets sent yet.</div> }
+            </div>
+            @if (IsOpen && order.Items.Any(i => i.Status == FoodItemStatus.Cooking))
+            {
+                <button class="btn btn-ghost w-100 mt-3" @onclick="ServeAll"><i class="bi bi-check2-all"></i> Mark all served</button>
+            }
         </div>
     </div>
 
@@ -129,6 +153,18 @@ else
         order = await Run.Do((FoodOrderService s) => s.GetAsync(Id));
         note = order?.Note;
         loaded = true;
+    }
+
+    private async Task SendTicket(PrepStation station)
+    {
+        OrderTicketDto? ticket = null;
+        if (await Attempt(async () => ticket = await Run.Do((FoodOrderService s) => s.IssueTicketAsync(Id, station))) && ticket is not null)
+            Nav.NavigateTo($"admin/restaurant/orders/{Id}/ticket/{ticket.Code}?print=1");
+    }
+
+    private async Task ServeAll()
+    {
+        if (await Attempt(() => Run.Do((FoodOrderService s) => s.ServeAllAsync(Id)), "All items served.")) await Load();
     }
 
     private async Task SetStatus(Guid itemId, FoodItemStatus status)

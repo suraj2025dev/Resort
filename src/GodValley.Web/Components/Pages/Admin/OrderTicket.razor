@@ -1,0 +1,73 @@
+@page "/admin/restaurant/orders/{OrderId:guid}/ticket/{Code}"
+@using GodValley.Application.Features.Restaurant
+@using GodValley.Domain.Restaurant
+@inject IJSRuntime JS
+
+<PageTitle>@Code | God Valley Admin</PageTitle>
+
+<div class="d-flex flex-wrap gap-2 mb-3 no-print">
+    <a class="btn btn-ghost" href="admin/restaurant/orders/@OrderId"><i class="bi bi-arrow-left"></i> Back to order</a>
+    <button class="btn btn-accent ms-auto" @onclick="Print"><i class="bi bi-printer"></i> Print</button>
+</div>
+<Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+
+@if (ticket is not null)
+{
+    <div class="ticket-sheet">
+        <div class="text-center">
+            <div class="fw-bold">GOD VALLEY RESORT &amp; RESTAURANT</div>
+            <div class="fw-bold fs-5 mt-1">@ticket.Title</div>
+            @if (ticket.Reprint) { <div class="small">** REPRINT **</div> }
+        </div>
+        <hr />
+        <div class="d-flex justify-content-between"><span>No: <strong>@ticket.Code</strong></span><span>@Clock.ToLocal(ticket.IssuedAtUtc).ToString("dd MMM, h:mm tt")</span></div>
+        <div class="d-flex justify-content-between"><span class="fs-5 fw-bold">@ticket.Where</span><span>Order #@ticket.OrderCode</span></div>
+        @if (ticket.CustomerName is not null) { <div>Guest: @ticket.CustomerName</div> }
+        <hr />
+        <table class="w-100">
+            <thead><tr><th style="width:3.5rem">Qty</th><th>Item</th></tr></thead>
+            <tbody>
+                @foreach (var l in ticket.Lines)
+                {
+                    <tr class="@(l.Cancelled ? "text-decoration-line-through" : "")">
+                        <td class="fw-bold fs-5 align-top">@l.Quantity</td>
+                        <td class="fs-5">@l.Title @if (l.Cancelled) { <span class="small">(CANCELLED)</span> }
+                            @if (l.Remarks is not null) { <div class="small fst-italic">** @l.Remarks</div> }</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (!string.IsNullOrWhiteSpace(ticket.Note)) { <hr /><div class="small">Note: @ticket.Note</div> }
+        <hr />
+        <div class="small text-center">Items: @ticket.Lines.Where(l => !l.Cancelled).Sum(l => l.Quantity)</div>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid OrderId { get; set; }
+    [Parameter] public string Code { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "print")] public int? PrintFlag { get; set; }
+
+    private OrderTicketDto? ticket;
+    private bool printed;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var (id, code) = (OrderId, Code);
+        await Attempt(async () => ticket = await Run.Do((FoodOrderService s) => s.GetTicketAsync(id, code)));
+        if (ticket is not null && PrintFlag != 1) ticket = ticket with { Reprint = true };
+        else if (ticket is not null) ticket = ticket with { Reprint = false };
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Opened straight after sending the ticket: print it once.
+        if (PrintFlag == 1 && ticket is not null && !printed)
+        {
+            printed = true;
+            await Print();
+        }
+    }
+
+    private async Task Print() => await JS.InvokeVoidAsync("gv.print");
+}

@@ -45,6 +45,35 @@ public class IdentityService(UserManager<ApplicationUser> users) : IIdentityServ
         return IdentityResultDto.Ok(userId);
     }
 
+    public async Task<string?> GetStaffRoleAsync(string userId)
+    {
+        var user = await users.FindByIdAsync(userId);
+        if (user is null) return null;
+        var current = await users.GetRolesAsync(user);
+        return Roles.StaffRoles.Select(r => r.Role).FirstOrDefault(current.Contains);
+    }
+
+    public async Task<IdentityResultDto> SetStaffRoleAsync(string userId, string role)
+    {
+        if (!Roles.StaffRoles.Any(r => r.Role == role)) return IdentityResultDto.Fail("Unknown role.");
+        var user = await users.FindByIdAsync(userId);
+        if (user is null) return IdentityResultDto.Fail("User not found.");
+        var remove = (await users.GetRolesAsync(user)).Where(r => r != role && Roles.StaffRoles.Any(s => s.Role == r)).ToList();
+        if (remove.Count > 0)
+        {
+            var removed = await users.RemoveFromRolesAsync(user, remove);
+            if (!removed.Succeeded) return IdentityResultDto.Fail(removed.Errors.Select(e => e.Description).ToArray());
+        }
+        if (!await users.IsInRoleAsync(user, role))
+        {
+            var added = await users.AddToRoleAsync(user, role);
+            if (!added.Succeeded) return IdentityResultDto.Fail(added.Errors.Select(e => e.Description).ToArray());
+        }
+        // Sign-in cookies carry roles: refresh the stamp so the change applies at the next sign-in check.
+        await users.UpdateSecurityStampAsync(user);
+        return IdentityResultDto.Ok(userId);
+    }
+
     public async Task<UserProfileDto?> GetProfileAsync(string userId)
     {
         var u = await users.FindByIdAsync(userId);

@@ -1,0 +1,26 @@
+@using GodValley.Domain.Audit
+@inject IClock Clock
+
+<div class="table-responsive">
+    <table class="table table-sm align-middle">
+        <thead><tr><th>When</th><th>User</th><th>Action</th>@if (ShowRecord) { <th>Record</th> }<th>Changes</th></tr></thead>
+        <tbody>
+            @foreach (var e in Items)
+            {
+                <tr>
+                    <td class="text-nowrap small">@Fmt.DateTime(Clock.ToLocal(e.AtUtc))</td>
+                    <td class="text-nowrap">@e.UserName</td>
+                    <td><StatusBadge Text="@e.Action.ToString()" /></td>
+                    @if (ShowRecord) { <td class="text-nowrap">@e.Subject @if (e.Reference is not null) { <span class="fw-bold">@e.Reference</span> }</td> }
+                    <td class="small" style="max-width:520px">@(!ShowRecord && e.Reference is not null && e.ParentId is not null ? $"{e.Subject} {e.Reference}: " : "")@(e.Details ?? "")</td>
+                </tr>
+            }
+            @if (Items.Count == 0) { <tr><td colspan="5" class="text-center text-muted-2 py-3">No activity recorded.</td></tr> }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<ActivityLogEntry> Items { get; set; } = [];
+    [Parameter] public bool ShowRecord { get; set; }
+}

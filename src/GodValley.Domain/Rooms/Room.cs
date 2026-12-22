@@ -3,8 +3,9 @@ using GodValley.Domain.Common;
 namespace GodValley.Domain.Rooms;
 
 /// <summary>
-/// A bookable room offering shown on the website (for example "Deluxe Room - Bed &amp; Breakfast").
-/// Each offering has one or more physical <see cref="RoomUnit"/>s with their own room numbers.
+/// A room type shown on the website and booked by guests (for example "Deluxe Room"): it holds the
+/// occupancy, rate, description, amenities and photos. Each type has one or more physical rooms
+/// (<see cref="RoomUnit"/>) with their own room numbers. Called "Room type" everywhere in the UI.
 /// </summary>
 public class Room : AggregateRoot
 {
@@ -12,8 +13,6 @@ public class Room : AggregateRoot
 
     public string Code { get; private set; } = "";
     public string Name { get; private set; } = "";
-    public Guid RoomTypeId { get; private set; }
-    public RoomType? RoomType { get; private set; }
     public string? Tagline { get; private set; }
     public string? Description { get; private set; }
     public decimal RatePerNight { get; private set; }
@@ -25,7 +24,6 @@ public class Room : AggregateRoot
     public List<string> Images { get; private set; } = [];
     public bool IsActive { get; private set; } = true;
     public bool IsFeatured { get; private set; }
-    public int DisplayOrder { get; private set; }
 
     public IReadOnlyCollection<RoomUnit> Units => _units;
     public int MaxGuests => MaxAdults + MaxChildren;
@@ -33,18 +31,16 @@ public class Room : AggregateRoot
 
     private Room() { }
 
-    public Room(string code, string name, Guid roomTypeId, decimal ratePerNight, int maxAdults, int maxChildren)
+    public Room(string code, string name, decimal ratePerNight, int maxAdults, int maxChildren)
     {
         Code = Guard.NotEmpty(code, "Code", 20).ToUpperInvariant();
-        UpdateDetails(name, roomTypeId, ratePerNight, maxAdults, maxChildren, null, null, null, null);
+        UpdateDetails(name, ratePerNight, maxAdults, maxChildren, null, null, null, null);
     }
 
-    public void UpdateDetails(string name, Guid roomTypeId, decimal ratePerNight, int maxAdults, int maxChildren,
+    public void UpdateDetails(string name, decimal ratePerNight, int maxAdults, int maxChildren,
         string? tagline, string? description, string? bedInfo, string? size)
     {
-        Name = Guard.NotEmpty(name, "Room name", 150);
-        if (roomTypeId == Guid.Empty) throw new DomainException("Room type is required.");
-        RoomTypeId = roomTypeId;
+        Name = Guard.NotEmpty(name, "Room type name", 150);
         if (ratePerNight <= 0) throw new DomainException("Room rate must be greater than zero.");
         RatePerNight = ratePerNight;
         MaxAdults = Guard.Positive(maxAdults, "Adults capacity");
@@ -60,11 +56,10 @@ public class Room : AggregateRoot
 
     public void SetImages(IEnumerable<string> images) => Images = images.Where(i => !string.IsNullOrWhiteSpace(i)).Take(10).ToList();
 
-    public void SetVisibility(bool isActive, bool isFeatured, int displayOrder)
+    public void SetVisibility(bool isActive, bool isFeatured)
     {
         IsActive = isActive;
         IsFeatured = isFeatured;
-        DisplayOrder = displayOrder;
     }
 
     public RoomUnit AddUnit(string roomNumber, string? phoneExtension, string? floor = null)
@@ -116,7 +111,10 @@ public class RoomUnit : Entity
 
 public enum RoomUnitStatus
 {
+    /// <summary>Clean and ready for guests.</summary>
     InService = 0,
     Maintenance = 1,
     OutOfOrder = 2,
+    /// <summary>Guest has checked out; housekeeping must clean it before it is ready again.</summary>
+    Cleaning = 3,
 }

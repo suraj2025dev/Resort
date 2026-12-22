@@ -1,4 +1,5 @@
 @page "/admin/table-reservations/new"
+@attribute [Authorize(Roles = Roles.TableBooking)]
 @using GodValley.Application.Features.Bookings
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Restaurant
@@ -28,8 +29,8 @@
             {
                 var table = t;
                 <div class="col-6 col-md-3 col-xl-2">
-                    <button type="button" class="table-tile w-100 border-0 state-Open @(tableId == table.Id ? "selected" : "")" @onclick="() => tableId = table.Id">
-                        <div>@table.Title</div><div class="small fw-normal">Capacity: @table.Capacity</div><div class="small">OPEN</div>
+                    <button type="button" class="table-tile w-100 state-Open @(tableId == table.Id ? "selected" : "")" @onclick="() => tableId = table.Id">
+                        <div>@table.Title</div><div class="small fw-normal">Capacity: @table.Capacity</div><div class="small">@(tableId == table.Id ? "SELECTED" : "OPEN")</div>
                     </button>
                 </div>
             }

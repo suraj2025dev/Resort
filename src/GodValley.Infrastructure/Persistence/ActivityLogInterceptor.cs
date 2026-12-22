@@ -1,0 +1,138 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using GodValley.Application.Abstractions;
+using GodValley.Domain.Audit;
+using GodValley.Domain.Common;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
+namespace GodValley.Infrastructure.Persistence;
+
+/// <summary>
+/// Writes an <see cref="ActivityLogEntry"/> for every domain record that is created, changed or deleted, with the
+/// signed-in user who did it. Runs inside the same save, so a change and its log entry are stored together.
+/// </summary>
+public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : SaveChangesInterceptor
+{
+    // Bookkeeping fields that change on every save and say nothing about what the user did.
+    private static readonly HashSet<string> Ignored = ["CreatedAtUtc", "UpdatedAtUtc", "Id"];
+    // Properties that name a record, in order of preference.
+    private static readonly string[] ReferenceProperties =
+        ["InvoiceNumber", "Code", "RoomNumber", "Title", "Particular", "Description", "Name", "FullName", "UserName", "Reason", "Key"];
+    // Foreign keys that point at the owning record, so a child's history shows with its parent.
+    private static readonly string[] ParentKeys =
+        ["InvoiceId", "BookingId", "FoodOrderId", "BookingRoomId", "RoomId", "PackageId", "ItemId"];
+
+    public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
+    {
+        if (eventData.Context is not null) AddEntries(eventData.Context);
+        return base.SavingChanges(eventData, result);
+    }
+
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result,
+        CancellationToken cancellationToken = default)
+    {
+        if (eventData.Context is not null) AddEntries(eventData.Context);
+        return base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+
+    private void AddEntries(DbContext context)
+    {
+        var now = DateTime.UtcNow;
+        var userName = currentUser?.DisplayName ?? currentUser?.UserName ?? "System";
+        var entries = context.ChangeTracker.Entries<Entity>()
+            .Where(e => e.Entity is not ActivityLogEntry && e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .ToList();
+
+        foreach (var entry in entries)
+        {
+            var action = entry.State switch
+            {
+                EntityState.Added => ActivityAction.Created,
+                EntityState.Deleted => ActivityAction.Deleted,
+                _ => ActivityAction.Updated,
+            };
+            var details = action == ActivityAction.Updated ? Changes(entry) : Summary(entry);
+            if (action == ActivityAction.Updated && details is null) continue; // only timestamps changed
+            context.Add(new ActivityLogEntry(now, currentUser?.UserId, userName, action, Friendly(entry.Metadata.ClrType.Name),
+                entry.Entity.Id, Reference(entry), details, Parent(entry)));
+        }
+    }
+
+    private static string? Changes(EntityEntry<Entity> entry)
+    {
+        var sb = new StringBuilder();
+        foreach (var p in entry.Properties.Where(p => p.IsModified && !Ignored.Contains(p.Metadata.Name) && !p.Metadata.IsShadowProperty()))
+        {
+            var before = Show(p.OriginalValue);
+            var after = Show(p.CurrentValue);
+            if (before == after) continue;
+            if (sb.Length > 0) sb.Append("; ");
+            sb.Append(Friendly(p.Metadata.Name)).Append(": ").Append(before).Append(" → ").Append(after);
+        }
+        // Owned values (such as a guest's contact details) are tracked as their own entries.
+        foreach (var owned in entry.References.Where(r => r.TargetEntry is { State: EntityState.Modified } && r.Metadata.TargetEntityType.IsOwned()))
+            foreach (var p in owned.TargetEntry!.Properties.Where(p => p.IsModified && !p.Metadata.IsShadowProperty()))
+            {
+                var (before, after) = (Show(p.OriginalValue), Show(p.CurrentValue));
+                if (before == after) continue;
+                if (sb.Length > 0) sb.Append("; ");
+                sb.Append(Friendly(p.Metadata.Name)).Append(": ").Append(before).Append(" → ").Append(after);
+            }
+        return sb.Length == 0 ? null : sb.ToString();
+    }
+
+    /// <summary>A few headline values for a created or deleted record (status, amounts, quantities).</summary>
+    private static string? Summary(EntityEntry<Entity> entry)
+    {
+        string[] keys = ["Status", "GrandTotal", "AmountDue", "Amount", "Quantity", "Rate", "Method", "Reason", "VoidReason"];
+        var parts = entry.Properties.Where(p => keys.Contains(p.Metadata.Name) && p.CurrentValue is not null)
+            .Select(p => $"{Friendly(p.Metadata.Name)}: {Show(p.CurrentValue)}").ToList();
+        return parts.Count == 0 ? null : string.Join("; ", parts);
+    }
+
+    private static string? Reference(EntityEntry<Entity> entry)
+    {
+        foreach (var name in ReferenceProperties)
+        {
+            var p = entry.Properties.FirstOrDefault(x => x.Metadata.Name == name);
+            if (p?.CurrentValue is string s && !string.IsNullOrWhiteSpace(s)) return s;
+        }
+        return null;
+    }
+
+    private static Guid? Parent(EntityEntry<Entity> entry)
+    {
+        foreach (var name in ParentKeys)
+        {
+            var p = entry.Properties.FirstOrDefault(x => x.Metadata.Name == name && x.Metadata.IsForeignKey());
+            if (p?.CurrentValue is Guid g && g != Guid.Empty) return g;
+        }
+        return null;
+    }
+
+    private static string Show(object? value) => value switch
+    {
+        null => "(empty)",
+        string s when s.Length == 0 => "(empty)",
+        string s => s.Length > 120 ? s[..119] + "…" : s,
+        decimal d => d.ToString("#,##0.##", CultureInfo.InvariantCulture),
+        DateTime dt => dt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC",
+        DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        Enum e => Friendly(e.ToString()),
+        System.Collections.IEnumerable list and not string => string.Join(", ", list.Cast<object>().Take(10)),
+        _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "",
+    };
+
+    /// <summary>"FoodOrderItem" → "Food order item".</summary>
+    private static string Friendly(string name)
+    {
+        var words = Words().Replace(name, " $1").Trim();
+        return words.Length == 0 ? name : char.ToUpperInvariant(words[0]) + words[1..].ToLowerInvariant();
+    }
+
+    [GeneratedRegex("(?<!^)([A-Z])")]
+    private static partial Regex Words();
+}

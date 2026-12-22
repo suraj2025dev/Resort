@@ -37,9 +37,10 @@
                         var item = i;
                         <li class="d-flex justify-content-between align-items-center py-1 border-bottom border-secondary-subtle">
                             <span>@item.Quantity × @item.Title @if (item.Remarks is not null) { <em class="text-muted-2">(@item.Remarks)</em> }</span>
-                            @if (item.Status == FoodItemStatus.Processing)
+                            @if (item.Status == FoodItemStatus.Cooking)
                             {
-                                <button class="btn btn-sm btn-ghost" @onclick="() => Serve(order.Id, item.Id)">Mark served</button>
+                                <span class="d-flex align-items-center gap-2"><span class="text-warning small"><i class="bi bi-fire"></i> Cooking</span>
+                                <button class="btn btn-sm btn-ghost" @onclick="() => Serve(order.Id, item.Id)">Mark served</button></span>
                             }
                             else { <span class="text-success small"><i class="bi bi-check2"></i> Served</span> }
                         </li>
@@ -50,11 +51,11 @@
                     <strong>@Fmt.Npr(order.Total)</strong>
                     <div class="d-flex gap-1">
                         <a class="btn btn-sm btn-ghost" href="admin/restaurant/orders/@order.Id">Open</a>
-                        @if (order.Type == FoodOrderType.DineIn)
+                        @if (order.Type == FoodOrderType.DineIn && canBill)
                         {
                             <a class="btn btn-sm btn-accent" href="admin/billing?order=@order.Id">Bill</a>
                         }
-                        else
+                        else if (order.Type == FoodOrderType.RoomService && canOrder)
                         {
                             <button class="btn btn-sm btn-accent" @onclick="() => ChargeToRoom(order.Id)">Charge to room</button>
                         }
@@ -67,6 +68,17 @@
 </div>
 
 @code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+    private bool canBill;
+    private bool canOrder;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var user = AuthState is null ? null : (await AuthState).User;
+        canBill = user is not null && Roles.Billing.Split(',').Any(user.IsInRole);
+        canOrder = user is not null && Roles.Ordering.Split(',').Any(user.IsInRole);
+    }
+
     private FoodOrderType? type;
     private IReadOnlyList<FoodOrderRowDto> orders = [];
     private Timer? timer;

@@ -1,0 +1,89 @@
+@page "/admin/staff/{Id:guid}/details"
+@attribute [Authorize(Roles = Roles.FrontOffice)]
+@using GodValley.Application.Features.Staff
+@using GodValley.Domain.Staff
+
+<PageTitle>Staff Details | God Valley Admin</PageTitle>
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <a class="btn btn-sm btn-ghost" href="admin/staff"><i class="bi bi-arrow-left"></i> Back to list</a>
+    <AuthorizeView Roles="@Roles.Admin"><a class="btn btn-sm btn-accent ms-auto" href="admin/staff/@Id"><i class="bi bi-pencil-square"></i> Edit</a></AuthorizeView>
+</div>
+
+@if (staff is null)
+{
+    <p class="text-muted-2">@(loaded ? "Staff member not found." : "Loading…")</p>
+}
+else
+{
+    <div class="panel mb-3">
+        <div class="d-flex align-items-center gap-3">
+            @if (staff.Photo is not null) { <img src="@staff.Photo" alt="" class="rounded-circle" style="width:72px;height:72px;object-fit:cover" /> }
+            else { <span class="avatar" style="width:72px;height:72px;font-size:1.4rem">@Fmt.Initials(staff.FullName)</span> }
+            <div>
+                <h1 class="admin-title mb-0">@staff.FullName</h1>
+                <div class="text-muted-2">@staff.Code · @(staff.Designation?.Title ?? "No designation") · @Fmt.Words(staff.EmploymentStatus)</div>
+            </div>
+        </div>
+    </div>
+    <div class="row g-3">
+        <div class="col-lg-6">
+            <div class="panel h-100">
+                <h2 class="h6 mb-3">Personal information</h2>
+                <dl class="row mb-0 small">
+                    @Row("Email", staff.Email)
+                    @Row("Contact", staff.Phone)
+                    @Row("Alternate contact", staff.AlternatePhone)
+                    @Row("Gender", staff.Gender.ToString())
+                    @Row("Marital status", staff.MaritalStatus.ToString())
+                    @Row("Date of birth", staff.DateOfBirth is { } dob ? Fmt.Date(dob) : null)
+                    @Row("Blood group", staff.BloodGroup)
+                    @Row("Citizenship no.", staff.CitizenshipNumber)
+                    @Row("Passport no.", staff.PassportNumber)
+                    @Row("Driving licence no.", staff.DrivingLicenceNumber)
+                    @Row("Current address", staff.CurrentAddress)
+                    @Row("Permanent address", staff.PermanentAddress)
+                </dl>
+                @if (!string.IsNullOrWhiteSpace(staff.Bio)) { <p class="small mt-3 mb-0">@staff.Bio</p> }
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="panel h-100">
+                <h2 class="h6 mb-3">Official information</h2>
+                <dl class="row mb-0 small">
+                    @Row("Branch", staff.Branch?.Title)
+                    @Row("Department", staff.Department?.Title)
+                    @Row("Designation", staff.Designation?.Title)
+                    @Row("Supervisor", supervisor)
+                    @Row("Join date", Fmt.Date(staff.JoinDate))
+                    @Row("Employment status", Fmt.Words(staff.EmploymentStatus))
+                    <AuthorizeView Roles="@Roles.Admin">
+                        @Row("Monthly salary", staff.MonthlySalary is { } sal ? Fmt.Npr(sal) : null)
+                    </AuthorizeView>
+                    @Row("Login", staff.UserName ?? "No login")
+                </dl>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private StaffMember? staff;
+    private string? supervisor;
+    private bool loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var id = Id;
+        staff = await Run.Do((StaffService s) => s.GetAsync(id));
+        if (staff?.SupervisorId is { } supId)
+            supervisor = (await Run.Do((StaffService s) => s.GetAsync(supId)))?.FullName;
+        loaded = true;
+    }
+
+    private static RenderFragment Row(string label, string? value) => @<text>
+        <dt class="col-5 text-muted-2 fw-normal">@label</dt><dd class="col-7">@(string.IsNullOrWhiteSpace(value) ? "–" : value)</dd>
+    </text>;
+}

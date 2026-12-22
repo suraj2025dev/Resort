@@ -1,4 +1,5 @@
 @page "/admin/billing"
+@attribute [Authorize(Roles = Roles.Billing)]
 @using GodValley.Application.Features.Billing
 @using GodValley.Application.Features.Bookings
 @using GodValley.Application.Features.Restaurant
@@ -86,8 +87,12 @@
                         @foreach (var c in cmd.Charges)
                         {
                             var charge = c;
-                            <div class="d-flex gap-2 mb-2">
-                                <input class="form-control form-control-sm" placeholder="Description" @bind="charge.Description" aria-label="Charge description" />
+                            var missing = showChargeErrors && charge.Amount > 0 && string.IsNullOrWhiteSpace(charge.Description);
+                            <div class="d-flex gap-2 mb-2 align-items-start">
+                                <div class="flex-grow-1">
+                                    <input class="form-control form-control-sm @(missing ? "is-invalid" : "")" placeholder="Description" @bind="charge.Description" @bind:after="Refresh" aria-label="Charge description" />
+                                    @if (missing) { <div class="invalid-feedback d-block">Description required</div> }
+                                </div>
                                 <input class="form-control form-control-sm" style="max-width:120px" type="number" placeholder="Amount" @bind="charge.Amount" @bind:after="Refresh" aria-label="Charge amount" />
                                 <button class="action-btn danger" title="Remove" @onclick="() => RemoveCharge(charge)"><i class="bi bi-x"></i></button>
                             </div>
@@ -189,17 +194,28 @@
     {
         sourceId = id;
         cmd = new PaymentCommand { SourceId = id };
+        showChargeErrors = false;
         await Refresh();
     }
+
+    private bool showChargeErrors;
+
+    private bool ChargesIncomplete => cmd.Charges.Any(c => c.Amount > 0 && string.IsNullOrWhiteSpace(c.Description));
 
     private async Task Refresh()
     {
         ErrorMessage = null;
+        // Preview only the finished charges, so a half-typed charge never hides the bill.
+        var previewCmd = new PaymentCommand
+        {
+            SourceId = cmd.SourceId, DiscountPercent = cmd.DiscountPercent,
+            Charges = cmd.Charges.Where(c => c.Amount > 0 && !string.IsNullOrWhiteSpace(c.Description)).ToList()
+        };
         try
         {
             preview = restaurant
-                ? await Run.Do((BillingService s) => s.PreviewRestaurantAsync(cmd))
-                : await Run.Do((BillingService s) => s.PreviewResortAsync(cmd));
+                ? await Run.Do((BillingService s) => s.PreviewRestaurantAsync(previewCmd))
+                : await Run.Do((BillingService s) => s.PreviewResortAsync(previewCmd));
         }
         catch (Exception ex) when (ex is DomainException or NotFoundException)
         {
@@ -212,6 +228,12 @@
 
     private async Task OpenPayment()
     {
+        if (ChargesIncomplete)
+        {
+            showChargeErrors = true;
+            ErrorMessage = "Add a description to each additional charge.";
+            return;
+        }
         await Refresh();
         if (preview is null) return;
         cmd.Tendered = preview.AmountDue;

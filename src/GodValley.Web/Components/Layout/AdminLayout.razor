@@ -7,36 +7,51 @@
         <a href="admin" class="admin-logo"><img src="images/site/logo.png" alt="God Valley Resort" /></a>
         <nav>
             <NavLink class="side-link" href="admin" Match="NavLinkMatch.All"><i class="bi bi-house"></i><span>Home</span></NavLink>
-            <NavLink class="side-link" href="admin/billing"><i class="bi bi-receipt"></i><span>Billing</span></NavLink>
+            @if (In(Roles.Billing)) { <NavLink class="side-link" href="admin/billing"><i class="bi bi-receipt"></i><span>Billing</span></NavLink> }
 
-            <SideGroup Title="Reservation" Icon="bi-people" Prefixes="@(["admin/bookings", "admin/table-reservations", "admin/package-reservation"])">
-                <NavLink class="side-sub" href="admin/bookings/new">Hotel Reservation</NavLink>
-                <NavLink class="side-sub" href="admin/table-reservations/new">Restaurant Reservation</NavLink>
-                <NavLink class="side-sub" href="admin/package-reservation">Package Reservation</NavLink>
-                <NavLink class="side-sub" href="admin/bookings" Match="NavLinkMatch.All">Booking List</NavLink>
-                <NavLink class="side-sub" href="admin/table-reservations" Match="NavLinkMatch.All">Restaurant Reservation List</NavLink>
-            </SideGroup>
+            @if (In(Roles.TableBooking))
+            {
+                <SideGroup Title="Reservation" Icon="bi-people" Prefixes="@(["admin/bookings", "admin/table-reservations", "admin/package-reservation"])">
+                    @if (In(Roles.FrontOffice))
+                    {
+                        <NavLink class="side-sub" href="admin/bookings/new">Hotel Reservation</NavLink>
+                    }
+                    <NavLink class="side-sub" href="admin/table-reservations/new">Restaurant Reservation</NavLink>
+                    @if (In(Roles.FrontOffice))
+                    {
+                        <NavLink class="side-sub" href="admin/package-reservation">Package Reservation</NavLink>
+                        <NavLink class="side-sub" href="admin/bookings" Match="NavLinkMatch.All">Booking List</NavLink>
+                    }
+                    <NavLink class="side-sub" href="admin/table-reservations" Match="NavLinkMatch.All">Restaurant Reservation List</NavLink>
+                </SideGroup>
+            }
 
             <SideGroup Title="Restaurant" Icon="bi-cup-hot" Prefixes="@(["admin/restaurant", "admin/room-service"])">
-                <NavLink class="side-sub" href="admin/restaurant/order">New Order</NavLink>
+                @if (In(Roles.Ordering)) { <NavLink class="side-sub" href="admin/restaurant/order">New Order</NavLink> }
                 <NavLink class="side-sub" href="admin/restaurant/current">Current Orders</NavLink>
-                <NavLink class="side-sub" href="admin/restaurant/orders" Match="NavLinkMatch.All">Order List</NavLink>
-                <NavLink class="side-sub" href="admin/room-service/new">Room Service Order</NavLink>
-                <NavLink class="side-sub" href="admin/room-service" Match="NavLinkMatch.All">Room Service Order List</NavLink>
+                @if (In(Roles.Ordering))
+                {
+                    <NavLink class="side-sub" href="admin/restaurant/orders" Match="NavLinkMatch.All">Order List</NavLink>
+                    <NavLink class="side-sub" href="admin/room-service/new">Room Service Order</NavLink>
+                    <NavLink class="side-sub" href="admin/room-service" Match="NavLinkMatch.All">Room Service Order List</NavLink>
+                }
             </SideGroup>
 
-            <NavLink class="side-link" href="admin/rooms"><i class="bi bi-door-closed"></i><span>Rooms</span></NavLink>
+            @if (In(Roles.FrontOffice))
+            {
+                <NavLink class="side-link" href="admin/rooms"><i class="bi bi-door-closed"></i><span>Rooms</span></NavLink>
+                <SideGroup Title="Staffs" Icon="bi-person-badge" Prefixes="@(["admin/staff"])">
+                    <NavLink class="side-sub" href="admin/staff" Match="NavLinkMatch.All">Staff List</NavLink>
+                    @if (In(Roles.Admin)) { <NavLink class="side-sub" href="admin/staff/new">Create Staff</NavLink> }
+                </SideGroup>
+            }
 
-            <SideGroup Title="Staffs" Icon="bi-person-badge" Prefixes="@(["admin/staff"])">
-                <NavLink class="side-sub" href="admin/staff" Match="NavLinkMatch.All">Staff List</NavLink>
-                <AuthorizeView Roles="@Roles.Admin" Context="staffAuth"><NavLink class="side-sub" href="admin/staff/new">Create Staff</NavLink></AuthorizeView>
-            </SideGroup>
-
-            <NavLink class="side-link" href="admin/inventory"><i class="bi bi-box-seam"></i><span>Inventory</span></NavLink>
-            <NavLink class="side-link" href="admin/calendar"><i class="bi bi-calendar3"></i><span>Calendar</span></NavLink>
+            @if (In(Roles.Stock)) { <NavLink class="side-link" href="admin/inventory"><i class="bi bi-box-seam"></i><span>Inventory</span></NavLink> }
+            @if (In(Roles.FrontOffice)) { <NavLink class="side-link" href="admin/calendar"><i class="bi bi-calendar3"></i><span>Calendar</span></NavLink> }
             <NavLink class="side-link" href="admin/tasks"><i class="bi bi-clipboard-check"></i><span>Task</span></NavLink>
 
-            <AuthorizeView Roles="@Roles.Admin">
+            @if (In(Roles.Admin))
+            {
                 <SideGroup Title="Settings" Icon="bi-gear" Prefixes="@(["admin/settings"])">
                     <NavLink class="side-sub" href="admin/settings/resort">Resort / Package</NavLink>
                     <NavLink class="side-sub" href="admin/settings/restaurant">Restaurant</NavLink>
@@ -50,13 +65,19 @@
                     <NavLink class="side-sub" href="admin/cms/newsletter">Newsletter</NavLink>
                     <NavLink class="side-sub" href="admin/cms/inquiries">Inquiries</NavLink>
                 </SideGroup>
-
-                <SideGroup Title="Finance" Icon="bi-cash-coin" Prefixes="@(["admin/finance", "admin/invoices"])">
-                    <NavLink class="side-sub" href="admin/finance" Match="NavLinkMatch.All">Revenue</NavLink>
+            }
+            @if (In(Roles.Billing))
+            {
+                <SideGroup Title="Finance" Icon="bi-cash-coin" Prefixes="@(["admin/finance", "admin/invoices", "admin/activity", "admin/customers"])">
+                    @if (In(Roles.Admin)) { <NavLink class="side-sub" href="admin/finance" Match="NavLinkMatch.All">Revenue</NavLink> }
                     <NavLink class="side-sub" href="admin/invoices">Invoices</NavLink>
-                    <NavLink class="side-sub" href="admin/customers">Customers</NavLink>
+                    @if (In(Roles.Admin))
+                    {
+                        <NavLink class="side-sub" href="admin/activity">Activity Log</NavLink>
+                        <NavLink class="side-sub" href="admin/customers">Customers</NavLink>
+                    }
                 </SideGroup>
-            </AuthorizeView>
+            }
         </nav>
     </aside>
 
@@ -101,10 +122,21 @@
 </div>
 
 @code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
     private bool collapsed;
     private bool userMenu;
+    private System.Security.Claims.ClaimsPrincipal? user;
+
+    /// <summary>True when the signed-in user has any of the comma-separated roles.</summary>
+    private bool In(string roles) => user is not null && roles.Split(',').Any(user.IsInRole);
 
     protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (AuthState is not null) user = (await AuthState).User;
+    }
 
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {

@@ -23,9 +23,9 @@
                         @if (itemsFor == item.Id)
                         {
                             <div class="popover-box" style="top:100%;left:0" @onclick="() => itemsFor = null">
-                                <table class="w-100"><tr><th>S.no.</th><th>Particulars</th><th>Qty</th><th class="text-end">Price</th></tr>
+                                <table class="w-100"><tr><th>S.no.</th><th>Particulars</th><th>Qty</th><th>Status</th><th class="text-end">Price</th></tr>
                                     @{ var n = 1; }
-                                    @foreach (var i in item.Items) { <tr class="@(i.Status == FoodItemStatus.Cancelled ? "text-decoration-line-through" : "")"><td>@(n++)</td><td>@i.Title</td><td>@i.Quantity</td><td class="text-end">@Fmt.Npr(i.LineTotal)</td></tr> }
+                                    @foreach (var i in item.Items) { <tr class="@(i.Status == FoodItemStatus.Cancelled ? "text-decoration-line-through" : "")"><td>@(n++)</td><td>@i.Title</td><td>@i.Quantity</td><td>@Fmt.Words(i.Status)</td><td class="text-end">@Fmt.Npr(i.LineTotal)</td></tr> }
                                 </table>
                             </div>
                         }
@@ -35,7 +35,7 @@
                         <button class="link-btn" @onclick="() => noteFor = noteFor == item.Id ? null : item.Id">View Note</button>
                         @if (noteFor == item.Id) { <div class="popover-box" style="top:100%;right:0" @onclick="() => noteFor = null">@(item.Note ?? "None")</div> }
                     </td>
-                    <td><StatusBadge Text="@(item.Status == FoodOrderStatus.Open ? "Processing" : Fmt.Words(item.Status))" /></td>
+                    <td><StatusBadge Text="@item.Stage" /></td>
                     <td class="text-end text-nowrap">
                         @if (item.Status == FoodOrderStatus.Open)
                         {

@@ -46,14 +46,14 @@
         }
         else
         {
-            <thead><tr><th>Code</th><th>Designation</th><th>Department</th><th>Branch</th><th></th></tr></thead>
+            <thead><tr><th>Code</th><th>Designation</th><th></th></tr></thead>
             <tbody>
                 @foreach (var d in designations)
                 {
                     var ds = d;
-                    <tr><td>@ds.Code</td><td>@ds.Title</td><td>@departments.FirstOrDefault(x => x.Id == ds.DepartmentId)?.Title</td><td>@branches.FirstOrDefault(x => x.Id == ds.BranchId)?.Title</td>
+                    <tr><td>@ds.Code</td><td>@ds.Title</td>
                         <td class="text-end text-nowrap">
-                            <button class="action-btn" title="Edit" @onclick="() => form = new Form { Kind = 2, Id = ds.Id, Title = ds.Title, Extra = ds.Code, BranchId = ds.BranchId, DepartmentId = ds.DepartmentId }"><i class="bi bi-pencil-square"></i></button>
+                            <button class="action-btn" title="Edit" @onclick="() => form = new Form { Kind = 2, Id = ds.Id, Title = ds.Title, Extra = ds.Code }"><i class="bi bi-pencil-square"></i></button>
                             <button class="action-btn danger" title="Delete" @onclick='() => Confirm($"Delete designation {ds.Title}?", () => Run.Do((StaffService s) => s.DeleteDesignationAsync(ds.Id)))'><i class="bi bi-trash"></i></button>
                         </td></tr>
                 }
@@ -70,11 +70,6 @@
                 <div class="col-12"><label class="form-label" for="em-title">Title</label><input id="em-title" class="form-control" @bind="form.Title" /></div>
                 <div class="col-12"><label class="form-label" for="em-extra">@(form.Kind == 0 ? "Address" : "Code")</label><input id="em-extra" class="form-control" @bind="form.Extra" /></div>
                 @if (form.Kind == 0) { <div class="col-12"><label class="form-check"><input type="checkbox" class="form-check-input" @bind="form.Active" /> Active</label></div> }
-                @if (form.Kind == 2)
-                {
-                    <div class="col-6"><label class="form-label" for="em-dep">Department</label><select id="em-dep" class="form-select" @bind="form.DepartmentId"><option value="">Any</option>@foreach (var d in departments) { <option value="@d.Id">@d.Title</option> }</select></div>
-                    <div class="col-6"><label class="form-label" for="em-br">Branch</label><select id="em-br" class="form-select" @bind="form.BranchId"><option value="">Any</option>@foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }</select></div>
-                }
             </div>
         }
     </ChildContent>
@@ -91,7 +86,7 @@
     private Func<Task>? confirmAction;
     private string confirmText = "";
 
-    private sealed class Form { public int Kind; public Guid? Id; public string Title { get; set; } = ""; public string? Extra { get; set; } public bool Active { get; set; } = true; public Guid? BranchId { get; set; } public Guid? DepartmentId { get; set; } }
+    private sealed class Form { public int Kind; public Guid? Id; public string Title { get; set; } = ""; public string? Extra { get; set; } public bool Active { get; set; } = true; }
 
     protected override Task OnInitializedAsync() => Load();
 
@@ -119,7 +114,7 @@
         {
             0 => await Attempt(() => Run.Do((StaffService s) => s.SaveBranchAsync(f.Id, f.Title, f.Extra, f.Active)), "Branch saved."),
             1 => await Attempt(() => Run.Do((StaffService s) => s.SaveDepartmentAsync(f.Id, f.Title, f.Extra ?? "")), "Department saved."),
-            _ => await Attempt(() => Run.Do((StaffService s) => s.SaveDesignationAsync(f.Id, f.Title, f.Extra ?? "", f.BranchId, f.DepartmentId)), "Designation saved."),
+            _ => await Attempt(() => Run.Do((StaffService s) => s.SaveDesignationAsync(f.Id, f.Title, f.Extra ?? "")), "Designation saved."),
         };
         if (ok) await Load();
         else form = f;

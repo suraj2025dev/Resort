@@ -1,4 +1,5 @@
 @page "/admin/bookings/{Id:guid}"
+@attribute [Authorize(Roles = Roles.FrontOffice)]
 @using GodValley.Application.Features.Bookings
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Application.Features.Settings
@@ -31,6 +32,11 @@ else
                     <dt>Country / City</dt><dd>@booking.Guest.Country @booking.Guest.City @booking.Guest.ZipCode</dd>
                     <dt>Address</dt><dd>@booking.Guest.Address</dd>
                     <dt>Dates</dt><dd>From @Fmt.Ordinal(booking.Stay.CheckIn) to @Fmt.Ordinal(booking.Stay.CheckOut) (@booking.Nights nights)</dd>
+                    <dt>Guests booked</dt><dd>@booking.TotalAdults adults, @booking.TotalChildren children</dd>
+                    @if (booking.ArrivedAdults is not null)
+                    {
+                        <dt>Guests stayed</dt><dd class="fw-bold">@booking.ArrivedAdults adults, @booking.ArrivedChildren children <span class="small text-muted-2 fw-normal">(recorded at check-in)</span></dd>
+                    }
                 </dl>
             </div>
         </div>
@@ -90,11 +96,18 @@ else
         </div>
     }
 
+    <AuthorizeView Roles="@Roles.Admin" Context="historyAuth">
+        <details class="panel mb-3">
+            <summary class="h6 fw-bold mb-0" style="cursor:pointer">History</summary>
+            <div class="mt-2"><ActivityTable Items="history" /></div>
+        </details>
+    </AuthorizeView>
+
     <div class="d-flex flex-wrap gap-2">
         @if (booking.Status == BookingStatus.Pending) { <button class="btn btn-accent" @onclick="ConfirmBooking">Confirm booking</button> }
         @if (booking.Status is BookingStatus.Pending or BookingStatus.Confirmed)
         {
-            <button class="btn btn-accent" @onclick="CheckIn">Check in</button>
+            <button class="btn btn-accent" @onclick="OpenCheckIn">Check in</button>
             <button class="btn btn-ghost" @onclick="() => showPayment = true">Record advance payment</button>
             <button class="btn btn-danger" @onclick="() => showCancel = true">Cancel booking</button>
         }
@@ -116,6 +129,20 @@ else
     <CancelDialog @bind-Show="showCancel" Title="Cancel Resort Booking" Subject="@("Booking by " + booking.Guest.FullName)" Scope="CancellationScope.Booking"
                   OnConfirm="CancelBooking" />
 
+    <Modal @bind-Show="showCheckIn" Title="Check in" Size="sm">
+        <ChildContent>
+            <p class="small text-muted-2">Booked for @booking.TotalAdults adults and @booking.TotalChildren children. Enter how many guests arrived and will stay.</p>
+            <div class="d-flex gap-4">
+                <div><label class="form-label d-block">Adults</label><Stepper Value="arrivedAdults" ValueChanged="v => arrivedAdults = v" Min="1" Max="100" /></div>
+                <div><label class="form-label d-block">Children</label><Stepper Value="arrivedChildren" ValueChanged="v => arrivedChildren = v" Min="0" Max="100" /></div>
+            </div>
+        </ChildContent>
+        <Footer>
+            <button class="btn btn-ghost" @onclick="() => showCheckIn = false">Cancel</button>
+            <button class="btn btn-accent" disabled="@Busy" @onclick="CheckIn">Check in</button>
+        </Footer>
+    </Modal>
+
     <Modal @bind-Show="showPayment" Title="Record advance payment" Size="sm">
         <label class="form-label" for="adv-amt">Amount (NPR)</label>
         <input id="adv-amt" type="number" class="form-control mb-2" @bind="paymentAmount" min="1" />
@@ -129,22 +156,39 @@ else
 
 @code {
     [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery(Name = "checkin")] public int? CheckInFlag { get; set; }
+    private bool showCheckIn;
+    private int arrivedAdults;
+    private int arrivedChildren;
     private Booking? booking;
     private IReadOnlyList<FoodOrderRowDto> roomOrders = [];
     private bool loaded;
+    private IReadOnlyList<GodValley.Domain.Audit.ActivityLogEntry> history = [];
     private string? note;
     private bool showCancel;
     private bool showPayment;
     private decimal paymentAmount;
     private PaymentMethod paymentMethod = PaymentMethod.Cash;
 
-    protected override Task OnParametersSetAsync() => Load();
+    protected override async Task OnParametersSetAsync()
+    {
+        await Load();
+        if (CheckInFlag == 1 && booking?.Status is BookingStatus.Pending or BookingStatus.Confirmed) OpenCheckIn();
+    }
+
+    private void OpenCheckIn()
+    {
+        arrivedAdults = Math.Max(1, booking!.TotalAdults);
+        arrivedChildren = booking.TotalChildren;
+        showCheckIn = true;
+    }
 
     private async Task Load()
     {
         booking = await Run.Do((BookingService s) => s.GetAsync(Id));
         roomOrders = await Run.Do((FoodOrderService s) => s.ListForBookingAsync(Id));
         note = booking?.InternalNote;
+        history = await Run.Do((GodValley.Application.Features.Audit.ActivityLogService s) => s.ForRecordAsync(Id));
         loaded = true;
     }
 
@@ -154,7 +198,12 @@ else
     }
 
     private Task ConfirmBooking() => Do(s => s.ConfirmAsync(Id), "Booking confirmed.");
-    private Task CheckIn() => Do(s => s.CheckInAsync(Id), "Guest checked in.");
+    private async Task CheckIn()
+    {
+        var (a, c) = (arrivedAdults, arrivedChildren);
+        showCheckIn = false;
+        await Do(s => s.CheckInAsync(Id, a, c), $"Checked in: {a} adults, {c} children.");
+    }
     private Task CheckOut() => Do(s => s.CheckOutAsync(Id), "Guest checked out.");
     private Task CancelBooking((string Reason, string? Remarks) r) => Do(s => s.CancelAsync(Id, r.Reason, r.Remarks), "Booking cancelled.");
 

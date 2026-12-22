@@ -43,15 +43,6 @@ public class CodeSequenceConfig : IEntityTypeConfiguration<CodeSequence>
     }
 }
 
-public class RoomTypeConfig : IEntityTypeConfiguration<RoomType>
-{
-    public void Configure(EntityTypeBuilder<RoomType> b)
-    {
-        b.IgnoreEvents();
-        b.HasIndex(x => x.Code).IsUnique();
-    }
-}
-
 public class RoomConfig : IEntityTypeConfiguration<Room>
 {
     public void Configure(EntityTypeBuilder<Room> b)
@@ -59,7 +50,6 @@ public class RoomConfig : IEntityTypeConfiguration<Room>
         b.IgnoreEvents();
         b.HasIndex(x => x.Code).IsUnique();
         b.Property(x => x.Description).HasMaxLength(4000);
-        b.HasOne(x => x.RoomType).WithMany().HasForeignKey(x => x.RoomTypeId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Units).WithOne().HasForeignKey(u => u.RoomId).OnDelete(DeleteBehavior.Cascade);
         b.Navigation(x => x.Units).UsePropertyAccessMode(PropertyAccessMode.Field);
         b.Ignore(x => x.MaxGuests);
@@ -340,4 +330,16 @@ public class ResortProfileConfig : IEntityTypeConfiguration<ResortProfile>
 public class CancellationReasonConfig : IEntityTypeConfiguration<CancellationReason>
 {
     public void Configure(EntityTypeBuilder<CancellationReason> b) { b.IgnoreEvents(); b.HasIndex(x => x.Code).IsUnique(); }
+}
+
+public class ActivityLogEntryConfig : IEntityTypeConfiguration<GodValley.Domain.Audit.ActivityLogEntry>
+{
+    public void Configure(EntityTypeBuilder<GodValley.Domain.Audit.ActivityLogEntry> b)
+    {
+        b.ToTable("ActivityLog");
+        b.Property(x => x.Details).HasMaxLength(4000);
+        b.HasIndex(x => x.AtUtc);
+        b.HasIndex(x => x.SubjectId);
+        b.HasIndex(x => x.ParentId);
+    }
 }

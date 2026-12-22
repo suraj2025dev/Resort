@@ -38,10 +38,13 @@ public class StaffInput
 
     /// <summary>When set, a back-office login is created for the staff member.</summary>
     public bool CreateLogin { get; set; }
+    /// <summary>True when the staff member already has a login (set when loading; not used when saving).</summary>
+    public bool HasLogin { get; set; }
     public string? UserName { get; set; }
     public string? Password { get; set; }
     public string? ConfirmPassword { get; set; }
-    public bool IsAdmin { get; set; }
+    /// <summary>Back-office role of the login: Staff, Waiter, Cashier, Kitchen or Admin.</summary>
+    public string Role { get; set; } = Roles.Staff;
 }
 
 public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityService identity)
@@ -79,6 +82,7 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
     public async Task<StaffInput> GetInputAsync(Guid id, CancellationToken ct = default)
     {
         var s = await db.StaffMembers.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Staff member");
+        var role = s.UserId is null ? null : await identity.GetStaffRoleAsync(s.UserId);
         return new StaffInput
         {
             Id = s.Id, FullName = s.FullName, Email = s.Email, Phone = s.Phone, AlternatePhone = s.AlternatePhone, Gender = s.Gender,
@@ -86,7 +90,7 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
             PassportNumber = s.PassportNumber, DrivingLicenceNumber = s.DrivingLicenceNumber, CurrentAddress = s.CurrentAddress,
             PermanentAddress = s.PermanentAddress, Bio = s.Bio, Photo = s.Photo, BranchId = s.BranchId, DepartmentId = s.DepartmentId,
             DesignationId = s.DesignationId, SupervisorId = s.SupervisorId, JoinDate = s.JoinDate, EmploymentStatus = s.EmploymentStatus,
-            MonthlySalary = s.MonthlySalary, UserName = s.UserName,
+            MonthlySalary = s.MonthlySalary, UserName = s.UserName, HasLogin = s.UserId is not null, Role = role ?? Roles.Staff,
         };
     }
 
@@ -108,15 +112,26 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
             input.MonthlySalary);
         staff.SetPhoto(input.Photo);
 
+        if (!Roles.StaffRoles.Any(r => r.Role == input.Role)) throw new DomainException("Choose a valid role.");
         if (input.CreateLogin && staff.UserId is null)
         {
             if (string.IsNullOrWhiteSpace(input.UserName)) throw new DomainException("Username is required to create a login.");
             if (string.IsNullOrWhiteSpace(input.Password) || input.Password != input.ConfirmPassword)
                 throw new DomainException("Password and confirm password must match.");
             var result = await identity.CreateUserAsync(input.UserName.Trim(), input.Email.Trim(), input.Password, input.FullName, input.Phone,
-                input.IsAdmin ? Roles.Admin : Roles.Staff, ct);
+                input.Role, ct);
             if (!result.Succeeded) throw new DomainException(string.Join(" ", result.Errors));
             staff.LinkUser(result.UserId!, input.UserName.Trim());
+        }
+        else if (staff.UserId is not null && input.Id is not null)
+        {
+            // Existing login: keep its role in step with the form.
+            var current = await identity.GetStaffRoleAsync(staff.UserId);
+            if (current != input.Role)
+            {
+                var changed = await identity.SetStaffRoleAsync(staff.UserId, input.Role);
+                if (!changed.Succeeded) throw new DomainException(string.Join(" ", changed.Errors));
+            }
         }
 
         await db.SaveChangesAsync(ct);
@@ -152,11 +167,11 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task SaveDesignationAsync(Guid? id, string title, string code, Guid? branchId, Guid? departmentId, CancellationToken ct = default)
+    public async Task SaveDesignationAsync(Guid? id, string title, string code, CancellationToken ct = default)
     {
         if (await db.Designations.AnyAsync(d => d.Code == code.Trim().ToUpper() && d.Id != id, ct)) throw new DomainException($"Code {code} is already used.");
-        if (id is null) db.Designations.Add(new Designation(title, code, branchId, departmentId));
-        else (await db.Designations.FirstAsync(d => d.Id == id, ct)).Update(title, code, branchId, departmentId);
+        if (id is null) db.Designations.Add(new Designation(title, code));
+        else (await db.Designations.FirstAsync(d => d.Id == id, ct)).Update(title, code);
         await db.SaveChangesAsync(ct);
     }
 

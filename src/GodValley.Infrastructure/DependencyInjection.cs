@@ -16,11 +16,11 @@ public static class DependencyInjection
         var connectionString = configuration.GetConnectionString("DefaultConnection")
                                ?? throw new InvalidOperationException("Connection string 'DefaultConnection' is missing.");
 
-        services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString, npgsql =>
+        services.AddDbContext<AppDbContext>((sp, options) => options.UseNpgsql(connectionString, npgsql =>
         {
             npgsql.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName);
             npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
-        }));
+        }).AddInterceptors(new ActivityLogInterceptor(sp.GetService<ICurrentUser>())));
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
         services.AddSingleton<IClock, NepalClock>();

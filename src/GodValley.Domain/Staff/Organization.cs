@@ -38,17 +38,14 @@ public class Designation : AggregateRoot
 {
     public string Title { get; private set; } = "";
     public string Code { get; private set; } = "";
-    public Guid? BranchId { get; private set; }
-    public Guid? DepartmentId { get; private set; }
 
+    // A designation is a job title only. Branch and department belong to each staff member.
     private Designation() { }
-    public Designation(string title, string code, Guid? branchId, Guid? departmentId) => Update(title, code, branchId, departmentId);
+    public Designation(string title, string code) => Update(title, code);
 
-    public void Update(string title, string code, Guid? branchId, Guid? departmentId)
+    public void Update(string title, string code)
     {
         Title = Guard.NotEmpty(title, "Designation title", 100);
         Code = Guard.NotEmpty(code, "Short code", 20).ToUpperInvariant();
-        BranchId = branchId;
-        DepartmentId = departmentId;
     }
 }

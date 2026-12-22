@@ -25,7 +25,20 @@
 
     @if (available == true)
     {
-        <div class="alert alert-success text-center">Here you go! We have the perfect table available for you. Please proceed by entering your details and let us serve you. Thank you.</div>
+        <div class="alert alert-success text-center">Here you go! We have tables available for you. Choose your table, then enter your details. Thank you.</div>
+        <h2 class="h6 fw-bold">Choose your table</h2>
+        <div class="row g-3 mb-4">
+            @foreach (var t in freeTables)
+            {
+                var table = t;
+                <div class="col-6 col-md-3">
+                    <button type="button" class="table-tile w-100 state-Open @(tableId == table.Id ? "selected" : "")" @onclick="() => tableId = table.Id" aria-pressed="@(tableId == table.Id)">
+                        <div>Table @table.Title</div><div class="small fw-normal">Seats @table.Capacity</div>
+                        <div class="small">@(tableId == table.Id ? "SELECTED" : "OPEN")</div>
+                    </button>
+                </div>
+            }
+        </div>
     }
     else if (available == false)
     {
@@ -51,7 +64,7 @@
 </section>
 
 <SuccessDialog @bind-Show="showDone" OnOk="@(() => Nav.NavigateTo("restaurant"))">
-    <h4>Your table @tableName is reserved</h4>
+    <h4>Table @tableName is reserved for you</h4>
     <p class="mb-0">Reservation #@reservationCode for @guests on @Fmt.Date(date) at @Fmt.Time(time). Thank you!</p>
 </SuccessDialog>
 
@@ -60,6 +73,8 @@
     private TimeOnly time = new(19, 0);
     private int guests = 2;
     private bool? available;
+    private IReadOnlyList<GodValley.Domain.Restaurant.DiningTable> freeTables = [];
+    private Guid? tableId;
     private GuestInput guest = new();
     private string? specialRequest;
     private string? userId;
@@ -86,12 +101,14 @@
         IReadOnlyList<GodValley.Domain.Restaurant.DiningTable> free = [];
         var ok = await Attempt(async () => free = await Run.Do((TableReservationService s) => s.FindFreeTablesAsync(date, time, guests)));
         if (ok && free.Count == 0) ErrorMessage = "We are extremely sorry, there are no available tables for this time. Please try another time or date. Thank you.";
+        freeTables = free;
+        tableId = free.FirstOrDefault()?.Id;
         available = ok && free.Count > 0;
     }
 
     private async Task Confirm()
     {
-        var cmd = new TableReservationCommand { Guest = guest, Date = date, Time = time, Guests = guests, SpecialRequest = specialRequest, CustomerUserId = userId };
+        var cmd = new TableReservationCommand { Guest = guest, Date = date, Time = time, Guests = guests, TableId = tableId, SpecialRequest = specialRequest, CustomerUserId = userId };
         if (await Attempt(async () =>
             {
                 var r = await Run.Do((TableReservationService s) => s.CreateAsync(cmd));

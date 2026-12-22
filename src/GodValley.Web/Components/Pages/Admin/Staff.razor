@@ -1,4 +1,5 @@
 @page "/admin/staff"
+@attribute [Authorize(Roles = Roles.FrontOffice)]
 @using GodValley.Application.Features.Staff
 @using GodValley.Domain.Staff
 
@@ -46,7 +47,7 @@
                         <td>@Fmt.Date(s.JoinDate)</td>
                         <td><StatusBadge Text="@Fmt.Words(s.Status)" /></td>
                         <td>@(s.UserName ?? "-")</td>
-                        <td class="text-end"><AuthorizeView Roles="@Roles.Admin"><a class="action-btn" title="Edit" href="admin/staff/@s.Id"><i class="bi bi-pencil-square"></i></a></AuthorizeView></td>
+                        <td class="text-end text-nowrap"><a class="action-btn" title="View details" href="admin/staff/@s.Id/details"><i class="bi bi-eye"></i></a><AuthorizeView Roles="@Roles.Admin"><a class="action-btn" title="Edit" href="admin/staff/@s.Id"><i class="bi bi-pencil-square"></i></a></AuthorizeView></td>
                     </tr>
                 }
                 @if (result.Items.Count == 0) { <tr><td colspan="10" class="text-center text-muted-2 py-4">No staff found.</td></tr> }

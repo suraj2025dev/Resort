@@ -3,6 +3,7 @@ using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
 using GodValley.Application.Features.Settings;
 using GodValley.Domain.Bookings;
+using GodValley.Domain.Rooms;
 using GodValley.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -196,7 +197,24 @@ public class BookingService(
 
     public Task ConfirmAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, b => b.Confirm(), ct);
     public Task CheckInAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, b => b.CheckIn(clock.UtcNow), ct);
-    public Task CheckOutAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, b => b.CheckOut(clock.UtcNow), ct);
+
+    /// <summary>Checks the guests in with the number of adults and children who actually arrived.</summary>
+    public Task CheckInAsync(Guid id, int adults, int children, CancellationToken ct = default) =>
+        MutateAsync(id, b => b.CheckIn(clock.UtcNow, adults, children), ct);
+
+    /// <summary>Checks the guests out and sends their rooms to housekeeping (status Cleaning).</summary>
+    public async Task CheckOutAsync(Guid id, CancellationToken ct = default)
+    {
+        var booking = await db.Bookings.Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services)
+            .FirstOrDefaultAsync(b => b.Id == id, ct) ?? throw new NotFoundException("Booking");
+        booking.CheckOut(clock.UtcNow);
+        var unitIds = booking.RoomUnitIds;
+        var rooms = await db.Rooms.Include(r => r.Units).Where(r => r.Units.Any(u => unitIds.Contains(u.Id))).ToListAsync(ct);
+        foreach (var room in rooms)
+            foreach (var unit in room.Units.Where(u => unitIds.Contains(u.Id) && u.Status == RoomUnitStatus.InService).ToList())
+                room.SetUnitStatus(unit.Id, RoomUnitStatus.Cleaning);
+        await db.SaveChangesAsync(ct);
+    }
     public Task CancelAsync(Guid id, string reason, string? remarks, CancellationToken ct = default) =>
         MutateAsync(id, b => b.Cancel(reason, remarks, clock.UtcNow), ct);
     public Task RecordPaymentAsync(Guid id, decimal amount, PaymentMethod method, CancellationToken ct = default) =>

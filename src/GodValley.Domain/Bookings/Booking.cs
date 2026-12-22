@@ -37,6 +37,10 @@ public class Booking : AggregateRoot
     public string? CancellationRemarks { get; private set; }
     public DateTime? CancelledAtUtc { get; private set; }
     public DateTime? CheckedInAtUtc { get; private set; }
+    /// <summary>Adults who actually arrived and stayed, recorded at check-in.</summary>
+    public int? ArrivedAdults { get; private set; }
+    /// <summary>Children who actually arrived and stayed, recorded at check-in.</summary>
+    public int? ArrivedChildren { get; private set; }
     public DateTime? CheckedOutAtUtc { get; private set; }
     public string? InternalNote { get; private set; }
 
@@ -47,6 +51,8 @@ public class Booking : AggregateRoot
     public int TotalAdults => _rooms.Sum(r => r.Adults);
     public int TotalChildren => _rooms.Sum(r => r.Children);
     public int TotalGuests => TotalAdults + TotalChildren;
+    /// <summary>The physical rooms assigned to this booking.</summary>
+    public IReadOnlyList<Guid> RoomUnitIds => _rooms.SelectMany(r => r.Units).Select(u => u.RoomUnitId).ToList();
     public int TotalRoomCount => _rooms.Sum(r => r.Quantity);
     public decimal RoomsTotal => _rooms.Sum(r => r.LineTotal(Nights));
     public decimal PackageTotal => PackageRatePerPerson * PackageGuests;
@@ -170,10 +176,17 @@ public class Booking : AggregateRoot
         CustomerUserId = Guard.NotEmpty(userId, "Customer", 450);
     }
 
-    public void CheckIn(DateTime nowUtc)
+    public void CheckIn(DateTime nowUtc) => CheckIn(nowUtc, TotalAdults, TotalChildren);
+
+    /// <summary>Checks the guests in and records how many adults and children actually arrived.</summary>
+    public void CheckIn(DateTime nowUtc, int adults, int children)
     {
         if (Status is not (BookingStatus.Pending or BookingStatus.Confirmed))
             throw new DomainException($"This booking cannot be checked in (it is {Status}).");
+        if (adults < 1) throw new DomainException("At least one adult must check in.");
+        Guard.NotNegative(children, "Children");
+        ArrivedAdults = adults;
+        ArrivedChildren = children;
         Status = BookingStatus.CheckedIn;
         CheckedInAtUtc = nowUtc;
     }

@@ -1,5 +1,6 @@
 @page "/admin/bookings/new"
 @page "/admin/package-reservation"
+@attribute [Authorize(Roles = Roles.FrontOffice)]
 @using GodValley.Application.Features.Bookings
 @using GodValley.Application.Features.Packages
 @using GodValley.Domain.Bookings

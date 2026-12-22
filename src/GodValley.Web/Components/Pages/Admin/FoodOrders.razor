@@ -1,5 +1,6 @@
 @page "/admin/restaurant/orders"
 @page "/admin/room-service"
+@attribute [Authorize(Roles = Roles.Ordering)]
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Restaurant
 
@@ -15,7 +16,7 @@
         <div class="col-md-3">
             <select class="form-select" @bind="status" @bind:after="Reload" aria-label="Status">
                 <option value="">All statuses</option>
-                @foreach (var s in Enum.GetValues<FoodOrderStatus>()) { <option value="@s">@(s == FoodOrderStatus.Open ? "Processing" : Fmt.Words(s))</option> }
+                @foreach (var s in Enum.GetValues<FoodOrderStatus>()) { <option value="@s">@(s == FoodOrderStatus.Open ? "Open (cooking or served)" : Fmt.Words(s))</option> }
             </select>
         </div>
     </div>

@@ -166,7 +166,7 @@
         home = await Run.Do((CmsService s) => s.GetPageAsync("HOME"));
         serviceBlocks = await Run.Do((CmsService s) => s.GetPageAsync("SERVICES"));
         rooms = (await Run.Do((RoomService s) => s.ListAsync(activeOnly: true)))
-            .OrderByDescending(r => r.IsFeatured).ThenBy(r => r.DisplayOrder).ToList();
+            .OrderByDescending(r => r.IsFeatured).ThenBy(r => r.RatePerNight).ToList();
         testimonials = await Run.Do((CmsService s) => s.ListTestimonialsAsync(true));
         gallery = await Run.Do((CmsService s) => s.ListGalleryAsync(true));
     }

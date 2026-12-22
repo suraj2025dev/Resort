@@ -6,6 +6,10 @@
 
 <PageTitle>@(Id is null ? "Create Staff" : "Edit Staff") | God Valley Admin</PageTitle>
 
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <a class="btn btn-sm btn-ghost" href="admin/staff"><i class="bi bi-arrow-left"></i> Back to list</a>
+    @if (Id is not null) { <a class="btn btn-sm btn-ghost" href="admin/staff/@Id/details"><i class="bi bi-person-vcard"></i> View details</a> }
+</div>
 <h1 class="admin-title">@(Id is null ? "Create Staff" : $"Edit Staff · {input.FullName}")</h1>
 <Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
 <EditForm Model="input" OnValidSubmit="Save" FormName="staff">
@@ -51,9 +55,14 @@
             </div>
             <div class="panel mt-3">
                 <h2 class="h6 mb-3">Back-office login</h2>
-                @if (input.UserName is not null && Id is not null)
+                @if (input.HasLogin && Id is not null)
                 {
                     <p class="small">Username: <strong>@input.UserName</strong></p>
+                    <div class="mb-3">
+                        <label class="form-label" for="st-role">Role</label>
+                        <InputSelect id="st-role" class="form-select" @bind-Value="input.Role">@foreach (var r in Roles.StaffRoles) { <option value="@r.Role">@r.Role</option> }</InputSelect>
+                        <div class="form-text">@Roles.StaffRoles.FirstOrDefault(r => r.Role == input.Role).Description. Saved with the form.</div>
+                    </div>
                     <label class="form-label" for="st-np">Reset password</label>
                     <div class="d-flex gap-2"><input id="st-np" type="password" class="form-control" @bind="newPassword" autocomplete="new-password" /><button type="button" class="btn btn-ghost" @onclick="ResetPassword">Reset</button></div>
                 }
@@ -65,7 +74,9 @@
                         <div class="mb-2"><label class="form-label" for="st-un">Username</label><InputText id="st-un" class="form-control" @bind-Value="input.UserName" autocomplete="off" /></div>
                         <div class="mb-2"><label class="form-label" for="st-pw">Password</label><InputText id="st-pw" type="password" class="form-control" @bind-Value="input.Password" autocomplete="new-password" /></div>
                         <div class="mb-2"><label class="form-label" for="st-cpw">Confirm password</label><InputText id="st-cpw" type="password" class="form-control" @bind-Value="input.ConfirmPassword" autocomplete="new-password" /></div>
-                        <label class="form-check"><InputCheckbox class="form-check-input" @bind-Value="input.IsAdmin" /> Administrator (full access)</label>
+                        <label class="form-label" for="st-role-new">Role</label>
+                        <InputSelect id="st-role-new" class="form-select" @bind-Value="input.Role">@foreach (var r in Roles.StaffRoles) { <option value="@r.Role">@r.Role</option> }</InputSelect>
+                        <div class="form-text">@Roles.StaffRoles.FirstOrDefault(r => r.Role == input.Role).Description</div>
                         <div class="small text-muted-2 mt-1">Passwords need at least 8 characters with upper and lower case letters and a digit.</div>
                     }
                 }
@@ -113,6 +124,13 @@
         if (await Attempt(async () => r = await Run.Do((StaffService s) => s.SaveAsync(input)), Id is null ? null : "Staff details saved."))
         {
             if (Id is null) { createdName = r.Name; created = true; }
+            else if (input.CreateLogin)
+            {
+                // A login was just added: reload so the panel switches to the reset-password view.
+                var id = Id.Value;
+                input = await Run.Do((StaffService s) => s.GetInputAsync(id));
+                SuccessMessage = "Staff details saved and login created.";
+            }
         }
     }
 

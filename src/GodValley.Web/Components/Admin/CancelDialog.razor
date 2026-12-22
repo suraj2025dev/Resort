@@ -47,7 +47,8 @@
     {
         if (string.IsNullOrWhiteSpace(reason)) { error = "Please select a reason."; return; }
         var r = reason == "Other" && !string.IsNullOrWhiteSpace(remarks) ? remarks! : reason;
-        await ShowChanged.InvokeAsync(false);
+        // Run the cancel before closing: closing clears the parent's selected item.
         await OnConfirm.InvokeAsync((r, remarks));
+        await ShowChanged.InvokeAsync(false);
     }
 }

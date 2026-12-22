@@ -85,11 +85,14 @@ dotnet test GodValleyResort.slnx
 
 | Role | Access |
 |---|---|
-| Admin | Everything, including settings, staff creation, website CMS, finance and voiding invoices. |
-| Staff | Day-to-day operations: reservations, orders, rooms, billing, inventory, calendar and tasks. |
+| Admin | Everything, including settings, staff creation, website CMS, finance, the activity log and voiding invoices. |
+| Staff | Front office: reservations, rooms, restaurant, billing, inventory, calendar and tasks. |
+| Waiter | Restaurant and room-service orders, current orders and table reservations. |
+| Cashier | Billing, payments and invoices, plus restaurant orders. |
+| Kitchen | Current orders, kitchen and bar tickets (KOT/BOT), marking dishes served, inventory. |
 | Customer | Website account: own bookings, table reservations and profile. |
 
-Staff logins are created from **Staffs > Create Staff** by ticking *Create a login*.
+Staff logins are created from **Staffs > Create Staff** (or later from the staff member's edit page) by ticking *Create a login* and choosing a role. The role of an existing login is changed on the same page.
 
 ## Business rules worth knowing
 
@@ -101,6 +104,10 @@ Staff logins are created from **Staffs > Create Staff** by ticking *Create a log
 - Guests see their booking at **My Booking** (`/my-booking`) with the booking number and email, or straight from the signed link in the confirmation email. They can cancel there before the check-in day. Signed-in customers can add a looked-up booking to their account; bookings are never attached to an account by email alone, because sign-up doesn't verify the email address.
 - Room service can only be ordered for checked-in guests.
 - A package's nights are the minimum stay; guests can stay longer.
+- Rooms: a **room type** (Rooms > Room types) holds the rate, occupancy, description, amenities and photos; each physical **room** (room number) belongs to one type. At check-out the rooms go to *Cleaning*; housekeeping sets them back to *Ready*. Rooms awaiting cleaning can still be booked for later dates.
+- Check-in records how many adults and children actually arrived. After the final bill is paid, the invoice page offers to check the guest out.
+- Restaurant items go *Cooking* → *Served* → *Completed* (when the order is paid or charged to the room). Each food category is prepared in the kitchen (KOT) or the bar (BOT); tickets are printed from the order page and only list items not sent before.
+- Every create, change and delete is written to the **activity log** (Finance > Activity Log) with the user who did it. Invoice and booking pages show their own history.
 - Dates are shown in AD (Gregorian). Times use Nepal time (Asia/Kathmandu).
 
 ## Not in this release
