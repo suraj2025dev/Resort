@@ -77,6 +77,33 @@ public class PackageConfig : IEntityTypeConfiguration<Package>
         b.Property(x => x.Description).HasMaxLength(6000);
         b.Ignore(x => x.Duration);
         b.Ignore(x => x.CoverImage);
+        b.Ignore(x => x.PricePerPerson);
+        b.Ignore(x => x.IncludesRooms);
+        b.Ignore(x => x.Contents);
+        b.Property(x => x.PricedForGuests).HasDefaultValue(2);
+        // The price depends on the items, so they are always loaded with the package.
+        b.HasMany(x => x.Items).WithOne().HasForeignKey(i => i.PackageId).OnDelete(DeleteBehavior.Cascade);
+        b.Navigation(x => x.Items).UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();
+    }
+}
+
+public class PackageItemConfig : IEntityTypeConfiguration<PackageItem>
+{
+    public void Configure(EntityTypeBuilder<PackageItem> b)
+    {
+        b.Property(x => x.Id).ValueGeneratedNever();
+        b.Property(x => x.Title).HasMaxLength(150);
+        b.Ignore(x => x.Label);
+    }
+}
+
+public class BookingPackageItemConfig : IEntityTypeConfiguration<BookingPackageItem>
+{
+    public void Configure(EntityTypeBuilder<BookingPackageItem> b)
+    {
+        b.Property(x => x.Id).ValueGeneratedNever();
+        b.Property(x => x.Title).HasMaxLength(150);
+        b.Ignore(x => x.Label);
     }
 }
 
@@ -113,6 +140,11 @@ public class BookingConfig : IEntityTypeConfiguration<Booking>
         b.HasMany(x => x.Services).WithOne().HasForeignKey(s => s.BookingId).OnDelete(DeleteBehavior.Cascade);
         b.Navigation(x => x.Rooms).UsePropertyAccessMode(PropertyAccessMode.Field);
         b.Navigation(x => x.Services).UsePropertyAccessMode(PropertyAccessMode.Field);
+        // Totals depend on the package items, so they are always loaded with the booking.
+        b.HasMany(x => x.PackageItems).WithOne().HasForeignKey(i => i.BookingId).OnDelete(DeleteBehavior.Cascade);
+        b.Navigation(x => x.PackageItems).UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();
+        b.Ignore(x => x.HasPackage);
+        b.Ignore(x => x.PackageContents);
         foreach (var name in new[] { nameof(Booking.Nights), nameof(Booking.TotalAdults), nameof(Booking.TotalChildren), nameof(Booking.TotalGuests),
                      nameof(Booking.TotalRoomCount), nameof(Booking.RoomsTotal), nameof(Booking.PackageTotal), nameof(Booking.ServicesTotal),
                      nameof(Booking.Subtotal), nameof(Booking.Price), nameof(Booking.GrandTotal), nameof(Booking.BalanceDue), nameof(Booking.IsActive) })
@@ -131,6 +163,7 @@ public class BookingRoomConfig : IEntityTypeConfiguration<BookingRoom>
         b.HasMany(x => x.Units).WithOne().HasForeignKey(u => u.BookingRoomId).OnDelete(DeleteBehavior.Cascade);
         b.Navigation(x => x.Units).UsePropertyAccessMode(PropertyAccessMode.Field);
         b.Ignore(x => x.RoomNumbers);
+        b.Ignore(x => x.ChargedQuantity);
         b.HasIndex(x => x.RoomId);
     }
 }

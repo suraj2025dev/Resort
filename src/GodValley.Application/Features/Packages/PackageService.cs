@@ -29,6 +29,7 @@ public class PackageService(IAppDbContext db)
         else package = await db.Packages.FirstOrDefaultAsync(p => p.Id == input.Id, ct) ?? throw new NotFoundException("Package");
 
         package.Update(input.Title, input.Subtitle, input.Description, input.RatePerPerson, input.DurationDays, input.DurationNights);
+        package.SetItems(input.Items.Select(i => i.ToData()), input.PricedForGuests);
         package.SetInclusions(RoomService.SplitLines(input.Inclusions));
         package.SetImages(input.Images);
         package.SetVisibility(input.IsActive, input.DisplayOrder);
@@ -42,7 +43,7 @@ public class PackageService(IAppDbContext db)
         return new PackageInput
         {
             Id = p.Id, Code = p.Code, Title = p.Title, Subtitle = p.Subtitle, Description = p.Description,
-            RatePerPerson = p.RatePerPerson, DurationDays = p.DurationDays, DurationNights = p.DurationNights,
+            RatePerPerson = p.RatePerPerson, PricedForGuests = p.PricedForGuests, Items = PackageLineInput.From(p.Items, keepIds: true), DurationDays = p.DurationDays, DurationNights = p.DurationNights,
             Inclusions = string.Join(Environment.NewLine, p.Inclusions), Images = p.Images.ToList(), IsActive = p.IsActive, DisplayOrder = p.DisplayOrder,
         };
     }
@@ -55,6 +56,26 @@ public class PackageService(IAppDbContext db)
         if (p is null) return;
         db.Packages.Remove(p);
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Room types and services that can go into a package, with their usual price as a starting point. The usual price of a
+    /// room type is that of its cheapest room.
+    /// </summary>
+    public async Task<IReadOnlyList<PackageChoiceDto>> ListChoicesAsync(CancellationToken ct = default)
+    {
+        var rooms = RoomOffer.From(await db.Rooms.AsNoTracking().Include(r => r.Units).ToListAsync(ct))
+            .GroupBy(o => o.Type.Id)
+            .Select(g => new PackageChoiceDto(PackageItemKind.Room, g.Key, g.First().Type.Name, g.Min(o => o.Units[0].RatePerNight), PackagePriceUnit.PerNight))
+            .OrderBy(c => c.Title);
+        var services = (await ListServicesAsync(activeOnly: true, ct))
+            .Select(s => new PackageChoiceDto(PackageItemKind.Service, s.Id, s.Title, s.Rate, s.PricingUnit switch
+            {
+                ServicePricingUnit.PerGuest => PackagePriceUnit.PerGuest,
+                ServicePricingUnit.PerGuestPerNight => PackagePriceUnit.PerGuestPerNight,
+                _ => PackagePriceUnit.Once,
+            }));
+        return [.. rooms, .. services];
     }
 
     public Task<List<AdditionalService>> ListServicesAsync(bool activeOnly, CancellationToken ct = default) =>
@@ -83,6 +104,36 @@ public class PackageService(IAppDbContext db)
     };
 }
 
+/// <summary>A room type or service offered when building a package. The usual price only fills in a new line.</summary>
+public sealed record PackageChoiceDto(PackageItemKind Kind, Guid SourceId, string Title, decimal UsualPrice, PackagePriceUnit Unit);
+
+/// <summary>One line in the package editors.</summary>
+public class PackageLineInput
+{
+    public Guid? Id { get; set; }
+    public PackageItemKind Kind { get; set; }
+    public Guid? SourceId { get; set; }
+    public string Title { get; set; } = "";
+    public int Quantity { get; set; } = 1;
+    public decimal Price { get; set; }
+    public PackagePriceUnit Unit { get; set; }
+    /// <summary>Guests for the rooms that this line adds to an existing booking.</summary>
+    public int Adults { get; set; } = 2;
+    public int Children { get; set; }
+
+    public PackageLineData ToData() => new(Id, Kind, SourceId, Title, Quantity, Price, Unit);
+
+    public decimal Total(int guests, int nights) => PackageLine.LineTotal(Quantity, Price, Unit, guests, nights);
+
+    /// <param name="lines">The lines to copy.</param>
+    /// <param name="keepIds">True to change these lines, false to start a new package from them.</param>
+    public static List<PackageLineInput> From(IEnumerable<PackageLine> lines, bool keepIds) => lines.OrderBy(l => l.DisplayOrder)
+        .Select(l => new PackageLineInput
+        {
+            Id = keepIds ? l.Id : null, Kind = l.Kind, SourceId = l.SourceId, Title = l.Title, Quantity = l.Quantity, Price = l.Price, Unit = l.Unit,
+        }).ToList();
+}
+
 public class PackageInput
 {
     public Guid? Id { get; set; }
@@ -90,10 +141,13 @@ public class PackageInput
     [Required, StringLength(150)] public string Title { get; set; } = "";
     [StringLength(200)] public string? Subtitle { get; set; }
     public string? Description { get; set; }
-    [Range(1, 10_000_000)] public decimal RatePerPerson { get; set; } = 5000;
+    /// <summary>Base price per person, on top of the prices of the items.</summary>
+    [Range(0, 10_000_000)] public decimal RatePerPerson { get; set; }
+    [Range(1, 100)] public int PricedForGuests { get; set; } = 2;
+    public List<PackageLineInput> Items { get; set; } = [];
     [Range(1, 60)] public int DurationDays { get; set; } = 2;
     [Range(0, 60)] public int DurationNights { get; set; } = 1;
-    /// <summary>One inclusion per line.</summary>
+    /// <summary>Other things the package includes, one per line. They have no price of their own.</summary>
     public string? Inclusions { get; set; }
     public List<string> Images { get; set; } = [];
     public bool IsActive { get; set; } = true;

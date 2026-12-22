@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace GodValley.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222111051_Branches")]
+    [Migration("20261222113424_Branches")]
     partial class Branches
     {
         /// <inheritdoc />
@@ -457,6 +457,45 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.ToTable("Bookings");
                 });
 
+            modelBuilder.Entity("GodValley.Domain.Bookings.BookingPackageItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DisplayOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<int>("Unit")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId");
+
+                    b.ToTable("BookingPackageItem");
+                });
+
             modelBuilder.Entity("GodValley.Domain.Bookings.BookingRoom", b =>
                 {
                     b.Property<Guid>("Id")
@@ -475,6 +514,9 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer");
 
                     b.Property<int>("Children")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PackageQuantity")
                         .HasColumnType("integer");
 
                     b.Property<int>("Quantity")
@@ -1037,6 +1079,11 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("PricedForGuests")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(2);
+
                     b.Property<decimal>("RatePerPerson")
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)");
@@ -1059,6 +1106,45 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("Packages");
+                });
+
+            modelBuilder.Entity("GodValley.Domain.Packages.PackageItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DisplayOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("PackageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<int>("Unit")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PackageId");
+
+                    b.ToTable("PackageItem");
                 });
 
             modelBuilder.Entity("GodValley.Domain.Restaurant.DiningTable", b =>
@@ -2289,6 +2375,15 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
                 });
 
+            modelBuilder.Entity("GodValley.Domain.Bookings.BookingPackageItem", b =>
+                {
+                    b.HasOne("GodValley.Domain.Bookings.Booking", null)
+                        .WithMany("PackageItems")
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("GodValley.Domain.Bookings.BookingRoom", b =>
                 {
                     b.HasOne("GodValley.Domain.Bookings.Booking", null)
@@ -2332,6 +2427,15 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.HasOne("GodValley.Domain.Inventory.InventoryItem", null)
                         .WithMany("Transactions")
                         .HasForeignKey("InventoryItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GodValley.Domain.Packages.PackageItem", b =>
+                {
+                    b.HasOne("GodValley.Domain.Packages.Package", null)
+                        .WithMany("Items")
+                        .HasForeignKey("PackageId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -2522,6 +2626,8 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("GodValley.Domain.Bookings.Booking", b =>
                 {
+                    b.Navigation("PackageItems");
+
                     b.Navigation("Rooms");
 
                     b.Navigation("Services");
@@ -2535,6 +2641,11 @@ namespace GodValley.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("GodValley.Domain.Inventory.InventoryItem", b =>
                 {
                     b.Navigation("Transactions");
+                });
+
+            modelBuilder.Entity("GodValley.Domain.Packages.Package", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("GodValley.Domain.Restaurant.FoodOrder", b =>

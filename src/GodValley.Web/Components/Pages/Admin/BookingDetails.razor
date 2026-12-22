@@ -51,14 +51,22 @@ else
                     @foreach (var r in booking.Rooms)
                     {
                         <tr>
-                            <td>@r.RoomName<div class="small text-muted-2">Capacity: @r.CapacityAdults Adult, @r.CapacityChildren Child · @Fmt.Npr(r.RatePerNight)/night</div></td>
+                            <td>@r.RoomName<div class="small text-muted-2">Capacity: @r.CapacityAdults Adult, @r.CapacityChildren Child · @Fmt.Npr(r.RatePerNight)/night@(r.PackageQuantity == 0 ? "" : r.ChargedQuantity == 0 ? " · in the package" : $" · {r.PackageQuantity} in the package")</div></td>
                             <td>@r.Quantity</td><td>@r.RoomNumbers</td><td>@booking.Nights</td><td>@r.Adults Adults, @r.Children Children</td>
                             <td class="text-end">@Fmt.Npr(r.LineTotal(booking.Nights))</td>
                         </tr>
                     }
                     @if (booking.PackageTitle is not null)
                     {
-                        <tr><td colspan="5">Package: <strong>@booking.PackageTitle</strong> (@booking.PackageGuests guests x @Fmt.Npr(booking.PackageRatePerPerson))</td><td class="text-end">@Fmt.Npr(booking.PackageTotal)</td></tr>
+                        <tr><td colspan="5">Package: <strong>@booking.PackageTitle</strong> @if (booking.PackageItems.Count == 0) { <text>(@booking.PackageGuests guests x @Fmt.Npr(booking.PackageRatePerPerson))</text> }</td><td class="text-end">@Fmt.Npr(booking.PackageTotal)</td></tr>
+                        @foreach (var i in booking.PackageItems.OrderBy(i => i.DisplayOrder))
+                        {
+                            <tr class="small text-muted-2"><td colspan="5" class="ps-4">@i.Label (@Fmt.Npr(i.Price) @PackageLinesEditor.UnitLabel(i.Unit)), @Fmt.Npr(i.LineTotal(booking.PackageGuests, booking.Nights))</td><td></td></tr>
+                        }
+                        @if (booking.PackageItems.Count > 0 && booking.PackageRatePerPerson > 0)
+                        {
+                            <tr class="small text-muted-2"><td colspan="5" class="ps-4">Base price (@Fmt.Npr(booking.PackageRatePerPerson) per guest), @Fmt.Npr(booking.PackageRatePerPerson * booking.PackageGuests)</td><td></td></tr>
+                        }
                     }
                     @foreach (var s in booking.Services)
                     {
@@ -113,6 +121,10 @@ else
             <button class="btn btn-ghost" @onclick="() => showPayment = true">Record advance payment</button>
             <button class="btn btn-danger" @onclick="() => showCancel = true">Cancel booking</button>
         }
+        @if (canManage && booking.IsActive)
+        {
+            <button class="btn btn-ghost" @onclick="() => showPackage = true">@(booking.HasPackage ? "Change package" : "Add a package")</button>
+        }
         @if (booking.Status == BookingStatus.CheckedIn && Can(Permissions.OrdersCreate))
         {
             <a class="btn btn-ghost" href="admin/room-service/new?booking=@Id">Room service order</a>
@@ -130,6 +142,11 @@ else
 
     <CancelDialog @bind-Show="showCancel" Title="Cancel Resort Booking" Subject="@("Booking by " + booking.Guest.FullName)" Scope="CancellationScope.Booking"
                   OnConfirm="CancelBooking" />
+
+    @if (showPackage)
+    {
+        <BookingPackageDialog Booking="booking" OnClose="() => showPackage = false" OnSaved="PackageSaved" />
+    }
 
     <Modal @bind-Show="showCheckIn" Title="Check in" Size="sm">
         <ChildContent>
@@ -170,6 +187,15 @@ else
     private string? note;
     private bool showCancel;
     private bool showPayment;
+    private bool showPackage;
+
+    private async Task PackageSaved()
+    {
+        showPackage = false;
+        SuccessMessage = "Package changed for this booking.";
+        await Load();
+    }
+
     private decimal paymentAmount;
     private PaymentMethod paymentMethod = PaymentMethod.Cash;
 
