@@ -9,6 +9,7 @@ using GodValley.Domain.Rooms;
 using GodValley.Domain.Settings;
 using GodValley.Domain.Staff;
 using GodValley.Domain.Tasks;
+using GodValley.Infrastructure.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -30,6 +31,16 @@ internal static class ConfigExtensions
     }
 
     public static void IgnoreEvents<T>(this EntityTypeBuilder<T> b) where T : AggregateRoot => b.Ignore(e => e.DomainEvents);
+}
+
+public class ApplicationUserConfig : IEntityTypeConfiguration<ApplicationUser>
+{
+    public void Configure(EntityTypeBuilder<ApplicationUser> b)
+    {
+        b.Property(x => x.CustomerCode).HasMaxLength(30);
+        b.HasIndex(x => x.CustomerCode).IsUnique();
+        b.Property(x => x.PhoneDigits).HasComputedColumnSql("""regexp_replace("PhoneNumber", '[^0-9]', '', 'g')""", stored: true);
+    }
 }
 
 public class CodeSequenceConfig : IEntityTypeConfiguration<CodeSequence>

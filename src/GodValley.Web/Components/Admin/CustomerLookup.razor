@@ -1,0 +1,72 @@
+@inherits AppComponentBase
+@using GodValley.Application.Features.Customers
+
+@* Finds a registered website customer by code or phone. Keep it outside forms: Enter searches. *@
+<div class="customer-lookup">
+    @if (Value is not null)
+    {
+        <div class="panel-2 d-flex justify-content-between align-items-center gap-2 flex-wrap">
+            <div>
+                <div class="small text-muted-2">Registered customer</div>
+                <strong>@Value.FullName</strong> · <span class="fw-bold">@Value.Code</span>
+                <div class="small text-muted-2">@Contact(Value)</div>
+                @if (Value.IsBlocked) { <div class="small text-warning">This account is blocked from signing in.</div> }
+            </div>
+            @if (!Disabled) { <button type="button" class="btn btn-sm btn-ghost" @onclick="() => Choose(null)">Remove</button> }
+        </div>
+    }
+    else if (!Disabled)
+    {
+        <label class="form-label" for="@inputId">Registered customer</label>
+        <div class="input-group">
+            <input id="@inputId" class="form-control" placeholder="Customer code or contact number" autocomplete="off" maxlength="40"
+                   @bind="text" @bind:event="oninput" @onkeydown="KeyDown" />
+            <button type="button" class="btn btn-accent" disabled="@(Busy || string.IsNullOrWhiteSpace(text))" @onclick="Find">Find</button>
+        </div>
+        <div aria-live="polite">
+            @if (ErrorMessage is not null) { <div class="small text-danger mt-1">@ErrorMessage</div> }
+            else if (found is { Count: 0 }) { <div class="small text-muted-2 mt-1">No registered customer has this code or number. You can go on without an account.</div> }
+            else if (found is not null)
+            {
+                <div class="small text-muted-2 mt-2">Ask the guest for their name or email before you select the account.</div>
+                @foreach (var c in found)
+                {
+                    var customer = c;
+                    <div class="panel-2 d-flex justify-content-between align-items-center gap-2 mt-2">
+                        <div><strong>@customer.FullName</strong> · <span class="fw-bold">@customer.Code</span><div class="small text-muted-2 text-break">@Contact(customer)</div></div>
+                        <button type="button" class="btn btn-sm btn-accent" @onclick="() => Choose(customer)">Select</button>
+                    </div>
+                }
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public CustomerDto? Value { get; set; }
+    /// <summary>Called with the chosen customer, or null when the customer is removed.</summary>
+    [Parameter] public EventCallback<CustomerDto?> ValueChanged { get; set; }
+    /// <summary>Only shows the customer.</summary>
+    [Parameter] public bool Disabled { get; set; }
+
+    private readonly string inputId = "cl-" + Guid.NewGuid().ToString("N")[..8];
+    private string? text;
+    private IReadOnlyList<CustomerDto>? found;
+
+    private static string Contact(CustomerDto c) => string.Join(" · ", new[] { c.Phone, c.Email }.Where(x => !string.IsNullOrWhiteSpace(x)));
+
+    private Task KeyDown(KeyboardEventArgs e) => e.Key == "Enter" && !string.IsNullOrWhiteSpace(text) ? Find() : Task.CompletedTask;
+
+    private async Task Find()
+    {
+        found = null;
+        await Attempt(async () => found = await Run.Do((ICustomerDirectory d) => d.FindAsync(text)));
+    }
+
+    private async Task Choose(CustomerDto? c)
+    {
+        text = null;
+        found = null;
+        await ValueChanged.InvokeAsync(c);
+    }
+}

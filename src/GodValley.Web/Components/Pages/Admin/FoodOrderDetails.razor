@@ -1,5 +1,6 @@
 @page "/admin/restaurant/orders/{Id:guid}"
 @attribute [Authorize(Policy = Permissions.OrdersView)]
+@using GodValley.Application.Features.Customers
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Restaurant
 @using GodValley.Domain.Settings
@@ -100,11 +101,15 @@ else
                     <dt class="col-5">Type</dt><dd class="col-7">@(order.Type == FoodOrderType.DineIn ? "Dine in" : "Room service")</dd>
                     <dt class="col-5">@(order.Type == FoodOrderType.DineIn ? "Table" : "Room")</dt><dd class="col-7">@order.Where</dd>
                     @if (order.BookingCode is not null) { <dt class="col-5">Booking</dt><dd class="col-7">@if (Can(Permissions.BookingsView)) { <a href="admin/bookings/@order.BookingId">#@order.BookingCode</a> } else { <span>#@order.BookingCode</span> }</dd> }
-                    <dt class="col-5">Guest</dt><dd class="col-7">@(order.CustomerName ?? "Walk-in")</dd>
+                    <dt class="col-5">Guest</dt><dd class="col-7">@(order.CustomerName ?? "Walk-in")@if (order.CustomerCode is not null) { <div class="text-muted-2">@order.CustomerCode</div> }</dd>
                     <dt class="col-5">Ordered</dt><dd class="col-7">@Fmt.DateTime(Clock.ToLocal(order.CreatedAtUtc))</dd>
                     <dt class="col-5">Taken by</dt><dd class="col-7">@(order.PlacedBy ?? "-")</dd>
                     <dt class="col-5">Status</dt><dd class="col-7"><StatusBadge Text="@order.Stage" /></dd>
                 </dl>
+                @if (IsOpen && order.Type == FoodOrderType.DineIn && (canOrder || canBill))
+                {
+                    <div class="mt-3"><CustomerLookup Value="customer" ValueChanged="SetCustomer" /></div>
+                }
                 <label class="form-label mt-3" for="fo-note">Special request</label>
                 <textarea id="fo-note" class="form-control" rows="3" @bind="note" disabled="@(!IsOpen || !canOrder)"></textarea>
                 @if (IsOpen && canOrder) { <button class="btn btn-ghost btn-sm mt-2" @onclick="SaveNote">Save note</button> }
@@ -146,6 +151,7 @@ else
 
     private FoodOrderRowDto? order;
     private bool loaded;
+    private CustomerDto? customer;
     private bool adding;
     private bool cancelling;
     private string? note;
@@ -208,6 +214,7 @@ else
     private async Task LoadOrder()
     {
         order = await Run.Do((FoodOrderService s) => s.GetAsync(Id));
+        if (order?.CustomerUserId != customer?.UserId) customer = await Run.Do((ICustomerDirectory d) => d.GetAsync(order?.CustomerUserId));
         if (canHistory) history = await Run.Do((GodValley.Application.Features.Audit.ActivityLogService s) => s.ForOrderAsync(Id));
     }
 
@@ -226,6 +233,9 @@ else
             await Load();
         }
     }
+
+    private Task SetCustomer(CustomerDto? c) =>
+        Change(s => s.SetCustomerAsync(Id, c?.UserId), c is null ? "Customer removed from this order." : $"This order is now in the name of {c.FullName}.");
 
     private Task SaveNote() => Attempt(() => Run.Do((FoodOrderService s) => s.UpdateNoteAsync(Id, note)), "Note saved.");
 

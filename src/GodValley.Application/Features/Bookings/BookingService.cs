@@ -2,6 +2,7 @@ using System.Net;
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
 using GodValley.Application.Features.Branches;
+using GodValley.Application.Features.Customers;
 using GodValley.Application.Features.Notifications;
 using GodValley.Application.Features.Rooms;
 using GodValley.Application.Features.Settings;
@@ -28,6 +29,7 @@ public class BookingService(
     IBookingLinks links,
     NotificationService notifications,
     TaskService tasks,
+    ICustomerDirectory customers,
     ICurrentUser user,
     ILogger<BookingService> logger)
 {
@@ -69,6 +71,7 @@ public class BookingService(
     public async Task<(Guid Id, string Code)> PlaceAsync(PlaceBookingCommand cmd, CancellationToken ct = default)
     {
         var guest = cmd.Guest.ToContact();
+        var customer = await customers.GetAsync(cmd.CustomerUserId, ct);
         var code = await codes.NextAsync(CodePrefix, 6, ct);
         var booking = await db.RunExclusiveAsync("room-allocation", async () =>
         {
@@ -77,6 +80,7 @@ public class BookingService(
             var b = await BuildAsync(cmd, code, busy, guest, problems, ct, tracked: true);
             if (problems.Count > 0) throw new DomainException(string.Join(" ", problems));
             b.EnsureHasRooms();
+            if (customer is not null) b.LinkToCustomer(customer.UserId, customer.Code);
             if (cmd.AdvancePayment > 0) b.RecordPayment(cmd.AdvancePayment, cmd.AdvancePaymentMethod);
             db.Bookings.Add(b);
             await db.SaveChangesAsync(ct);
@@ -209,6 +213,7 @@ public class BookingService(
         {
             var s = filter.Search.Trim().ToLower();
             q = q.Where(b => b.Code.ToLower().Contains(s) || b.Guest.FullName.ToLower().Contains(s)
+                             || (b.CustomerCode != null && b.CustomerCode.ToLower().Contains(s))
                              || (b.Guest.Phone != null && b.Guest.Phone.Contains(s))
                              || (b.Guest.Email != null && b.Guest.Email.ToLower().Contains(s)));
         }
@@ -255,7 +260,7 @@ public class BookingService(
         b.Stay.CheckIn, b.Stay.CheckOut, b.Nights, b.TotalAdults, b.TotalChildren, b.TotalRoomCount,
         string.Join(", ", b.Rooms.Select(r => $"{r.Quantity} x {r.RoomName}")), b.PackageTitle, b.SpecialRequest, b.Status,
         b.PaymentStatus, b.GrandTotal, b.AmountPaid, b.Source, b.CreatedAtUtc,
-        b.Rooms.Select(r => new BookingRoomLineDto(r.RoomName, r.Quantity, r.RoomNumbers, r.RatePerNight, r.LineTotal(b.Nights))).ToList()) { BranchName = b.BranchName };
+        b.Rooms.Select(r => new BookingRoomLineDto(r.RoomName, r.Quantity, r.RoomNumbers, r.RatePerNight, r.LineTotal(b.Nights))).ToList()) { BranchName = b.BranchName, CustomerCode = b.CustomerCode };
 
     public Task ConfirmAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, b => b.Confirm(), ct);
     public Task CheckInAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, b => b.CheckIn(clock.UtcNow), ct);
@@ -429,9 +434,22 @@ public class BookingService(
         if (found.CustomerUserId == userId) return false;
         if (found.CustomerUserId is not null) return false;
         var booking = await db.Bookings.FirstAsync(b => b.Id == found.Id, ct);
-        booking.LinkToCustomer(userId);
+        booking.LinkToCustomer(userId, (await customers.GetAsync(userId, ct))?.Code);
         await db.SaveChangesAsync(ct);
         return true;
+    }
+
+    /// <summary>Staff put a booking in the account of a registered customer they looked up, or take it out again (null).</summary>
+    public async Task SetCustomerAsync(Guid id, string? customerUserId, CancellationToken ct = default)
+    {
+        // The cashier may do it while preparing the final bill.
+        user.Demand(Denied, Permissions.BookingsManage, Permissions.BillingTake);
+        var customer = customerUserId is null ? null : await customers.GetAsync(customerUserId, ct) ?? throw new NotFoundException("Customer");
+        var booking = await db.Bookings.FirstOrDefaultAsync(b => b.Id == id, ct) ?? throw new NotFoundException("Booking");
+        if (!booking.IsActive) throw new DomainException("This booking is closed, so its customer can no longer be changed.");
+        if (customer is null) booking.UnlinkCustomer();
+        else booking.LinkToCustomer(customer.UserId, customer.Code);
+        await db.SaveChangesAsync(ct);
     }
 
     private void CancelOnline(Booking booking)

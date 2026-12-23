@@ -3,6 +3,7 @@ using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
 using GodValley.Application.Features.Bookings;
 using GodValley.Application.Features.Branches;
+using GodValley.Application.Features.Customers;
 using GodValley.Application.Features.Notifications;
 using GodValley.Application.Features.Settings;
 using GodValley.Domain.Common;
@@ -30,11 +31,13 @@ public class TableReservationCommand
 public sealed record TableReservationRowDto(Guid Id, string Code, DateOnly Date, TimeOnly Time, string GuestName, string? Phone,
     string? Email, int Guests, string? TableTitle, string? SpecialRequest, TableReservationStatus Status, DateTime CreatedAtUtc)
 {
+    public string? CustomerCode { get; init; }
     public string? BranchName { get; init; }
 }
 
 public class TableReservationService(IAppDbContext db, SettingsService settings, BranchService branches, ICodeGenerator codes, IClock clock,
-    IEmailService email, ILogger<TableReservationService> logger, NotificationService notifications, ICurrentUser user)
+    IEmailService email, ILogger<TableReservationService> logger, NotificationService notifications, ICurrentUser user,
+    ICustomerDirectory customers)
 {
     /// <summary>
     /// Returns the free tables that seat the party at the given time, smallest table first. The website passes
@@ -68,6 +71,7 @@ public class TableReservationService(IAppDbContext db, SettingsService settings,
     public async Task<(Guid Id, string Code, string Table)> CreateAsync(TableReservationCommand cmd, CancellationToken ct = default)
     {
         var guest = cmd.Guest.ToContact();
+        var customer = await customers.GetAsync(cmd.CustomerUserId, ct);
         var code = await codes.NextAsync("GVT", 6, ct);
         var reservation = await db.RunExclusiveAsync("table-allocation", async () =>
         {
@@ -78,6 +82,7 @@ public class TableReservationService(IAppDbContext db, SettingsService settings,
             var r = TableReservation.Create(code, guest, cmd.Date, cmd.Time, cmd.Guests, table, cmd.SpecialRequest, cmd.CustomerUserId,
                 clock.LocalNow, confirmed: cmd.ByStaff);
             if (table.BranchId is { } id && await branches.GetAsync(id, ct) is { } branch) r.SetBranch(branch.Id, branch.Title);
+            r.SetCustomerCode(customer?.Code);
             db.TableReservations.Add(r);
             await db.SaveChangesAsync(ct);
             return r;
@@ -108,7 +113,8 @@ public class TableReservationService(IAppDbContext db, SettingsService settings,
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim().ToLower();
-            q = q.Where(r => r.Code.ToLower().Contains(s) || r.Guest.FullName.ToLower().Contains(s) || (r.Guest.Phone != null && r.Guest.Phone.Contains(s)));
+            q = q.Where(r => r.Code.ToLower().Contains(s) || r.Guest.FullName.ToLower().Contains(s) || (r.Guest.Phone != null && r.Guest.Phone.Contains(s))
+                             || (r.CustomerCode != null && r.CustomerCode.ToLower().Contains(s)));
         }
         var total = await q.CountAsync(ct);
         var rows = await q.OrderByDescending(r => r.Date).ThenByDescending(r => r.Time).Page(page, pageSize).ToListAsync(ct);
@@ -128,7 +134,7 @@ public class TableReservationService(IAppDbContext db, SettingsService settings,
         db.TableReservations.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
 
     private static TableReservationRowDto ToRow(TableReservation r) => new(r.Id, r.Code, r.Date, r.Time, r.Guest.FullName, r.Guest.Phone,
-        r.Guest.Email, r.Guests, r.TableTitle, r.SpecialRequest, r.Status, r.CreatedAtUtc) { BranchName = r.BranchName };
+        r.Guest.Email, r.Guests, r.TableTitle, r.SpecialRequest, r.Status, r.CreatedAtUtc) { BranchName = r.BranchName, CustomerCode = r.CustomerCode };
 
     public Task ConfirmAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, r => r.Confirm(), ct);
     public Task MarkArrivedAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, r => r.MarkArrived(), ct);

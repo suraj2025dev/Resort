@@ -11,6 +11,8 @@ public class TableReservation : AggregateRoot, IBranchOwned
     public string Code { get; private set; } = "";
     public ContactDetails Guest { get; private set; } = null!;
     public string? CustomerUserId { get; private set; }
+    /// <summary>Code of the registered customer this is for, for example GVC000012.</summary>
+    public string? CustomerCode { get; private set; }
     public DateOnly Date { get; private set; }
     public TimeOnly Time { get; private set; }
     public int Guests { get; private set; }
@@ -51,6 +53,8 @@ public class TableReservation : AggregateRoot, IBranchOwned
 
     public bool Overlaps(DateOnly date, TimeOnly time) =>
         IsActive && Date == date && Math.Abs((Time.ToTimeSpan() - time.ToTimeSpan()).TotalMinutes) < SlotLength.TotalMinutes;
+
+    public void SetCustomerCode(string? code) => CustomerCode = Guard.Optional(code, "Customer code", 30);
 
     public void SetBranch(Guid branchId, string branchName)
     {

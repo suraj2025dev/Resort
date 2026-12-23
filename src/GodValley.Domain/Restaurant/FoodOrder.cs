@@ -17,6 +17,9 @@ public class FoodOrder : AggregateRoot, IBranchOwned
     /// <summary>Name of the branch the table or room is in, so tickets reach the right kitchen.</summary>
     public Guid? BranchId { get; private set; }
     public string? BranchName { get; private set; }
+    /// <summary>The registered customer the order is billed to, if any.</summary>
+    public string? CustomerUserId { get; private set; }
+    public string? CustomerCode { get; private set; }
     public string? CustomerName { get; private set; }
     public string? CustomerPhone { get; private set; }
     public string? Note { get; private set; }
@@ -131,6 +134,24 @@ public class FoodOrder : AggregateRoot, IBranchOwned
     {
         CustomerName = Guard.Optional(name, "Customer", 200);
         CustomerPhone = Guard.Optional(phone, "Contact", 30);
+    }
+
+    /// <summary>Puts the order, and so its bill, in the name of a registered customer.</summary>
+    public void LinkCustomer(string userId, string code, string name, string? phone)
+    {
+        EnsureOpen();
+        CustomerUserId = Guard.NotEmpty(userId, "Customer", 450);
+        CustomerCode = Guard.NotEmpty(code, "Customer code", 30);
+        SetCustomer(name, phone);
+    }
+
+    /// <summary>Undoes a wrong link. The name goes too, because it came from the account.</summary>
+    public void UnlinkCustomer()
+    {
+        EnsureOpen();
+        if (CustomerUserId is null) return;
+        CustomerUserId = CustomerCode = null;
+        SetCustomer(null, null);
     }
 
     public void EnsureHasItems()

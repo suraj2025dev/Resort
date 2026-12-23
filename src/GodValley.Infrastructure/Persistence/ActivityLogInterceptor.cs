@@ -24,7 +24,9 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
     private static readonly HashSet<string> Ignored = ["CreatedAtUtc", "UpdatedAtUtc", "Id",
         // Who served or added a dish is the user of the entry itself.
         "PlacedByUserId", "AddedByName", "ServedByUserId", "ServedByName", "ServedAtUtc", "TicketedAtUtc", "InvoiceId", "AssignedByUserId",
-        "ReminderSentAtUtc", "OverdueNotifiedAtUtc"];
+        "ReminderSentAtUtc", "OverdueNotifiedAtUtc",
+        // Logged as the customer code, which people can read.
+        "CustomerUserId"];
     // Properties that name a record, in order of preference.
     private static readonly string[] ReferenceProperties =
         ["InvoiceNumber", "Code", "RoomNumber", "Title", "Particular", "Description", "Name", "FullName", "UserName", "Reason", "Key"];

@@ -5,6 +5,7 @@
 @using GodValley.Infrastructure.Identity
 @using GodValley.Application.Abstractions
 @using GodValley.Application.Features.Cms
+@using GodValley.Application.Features.Customers
 @using GodValley.Application.Features.Settings
 @using GodValley.Domain.Settings
 
@@ -13,6 +14,7 @@
 @inject ILogger<Register> Logger
 @inject IdentityRedirectManager RedirectManager
 @inject ServiceRunner Run
+@inject ICodeGenerator Codes
 
 <PageTitle>Create account | God Valley Resort</PageTitle>
 
@@ -86,6 +88,7 @@
             FullName = Input.FullName.Trim(),
             PhoneNumber = Input.Phone.Trim(),
             EmailConfirmed = true,
+            CustomerCode = await Codes.NextAsync(CustomerSearch.CodePrefix),
         };
         var result = await UserManager.CreateAsync(user, Input.Password);
         if (!result.Succeeded)

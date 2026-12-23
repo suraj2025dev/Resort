@@ -228,6 +228,30 @@ public class BookingOwnershipTests
         b.LinkToCustomer("user-1");
         Assert.Throws<DomainException>(() => b.LinkToCustomer("user-2"));
     }
+
+    [Fact]
+    public void Booking_linked_by_mistake_can_be_moved_to_the_right_account()
+    {
+        var b = NewBooking();
+        b.LinkToCustomer("user-1", "GVC000001");
+        b.UnlinkCustomer();
+        Assert.Null(b.CustomerUserId);
+        Assert.Null(b.CustomerCode);
+        b.LinkToCustomer("user-2", "GVC000002");
+        Assert.Equal("GVC000002", b.CustomerCode);
+    }
+
+    [Fact]
+    public void Restaurant_order_takes_the_name_of_the_linked_customer_and_drops_it_when_unlinked()
+    {
+        var o = FoodOrder.ForTable("GVO1", new DiningTable("Table 1", "T1", 4), "Someone", null, null, new Actor("w1", "Waiter"));
+        o.LinkCustomer("user-1", "GVC000001", "Ram Thapa", "9801234567");
+        Assert.Equal(("GVC000001", "Ram Thapa", "9801234567"), (o.CustomerCode, o.CustomerName, o.CustomerPhone));
+        o.UnlinkCustomer();
+        Assert.Null(o.CustomerUserId);
+        Assert.Null(o.CustomerName);
+        Assert.Null(o.CustomerPhone);
+    }
 }
 
 public class RoomTests

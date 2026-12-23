@@ -33,6 +33,7 @@
             {
                 <h1 class="dash-welcome"><span>Welcome</span> to God Valley</h1>
                 <p class="dash-greeting">Good @(Clock.LocalNow.Hour < 12 ? "Morning" : Clock.LocalNow.Hour < 17 ? "Afternoon" : "Evening"), @(profile?.FullName.Split(' ')[0])</p>
+                @if (profile?.CustomerCode is not null) { <p>Your customer code is <strong>@profile.CustomerCode</strong>. Give it to our staff when you call or visit.</p> }
                 <div class="dash-stats">
                     <div><img src="images/design/stat-contribution.png" alt="" /><span>Contribution<b>@Fmt.Npr(bookings.Where(b => b.Status != BookingStatus.Cancelled).Sum(b => b.AmountPaid))</b></span></div>
                     <div><img src="images/design/stat-orders.png" alt="" /><span>Your Orders<b>@orders.Count</b></span></div>
@@ -135,6 +136,7 @@
             {
                 <h1 class="h4 fw-bold">Account</h1>
                 <div class="cust-card">
+                    @if (profile.CustomerCode is not null) { <p>Customer code: <strong>@profile.CustomerCode</strong></p> }
                     <div class="row g-3">
                         <div class="col-md-6"><label class="form-label" for="p-name">Full name</label><input id="p-name" class="form-control" @bind="profileName" /></div>
                         <div class="col-md-6"><label class="form-label" for="p-email">Email</label><input id="p-email" class="form-control" value="@profile.Email" disabled /></div>

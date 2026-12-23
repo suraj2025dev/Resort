@@ -18,6 +18,9 @@ public class Invoice : AggregateRoot, IBranchOwned
     public string? BranchName { get; private set; }
     public string Reference { get; private set; } = "";
     public ContactDetails BillTo { get; private set; } = null!;
+    /// <summary>The registered customer billed, if any.</summary>
+    public string? CustomerUserId { get; private set; }
+    public string? CustomerCode { get; private set; }
     public DateTime IssuedAtUtc { get; private set; }
     public string? IssuedBy { get; private set; }
     public string? Remarks { get; private set; }
@@ -64,6 +67,13 @@ public class Invoice : AggregateRoot, IBranchOwned
     {
         BranchId = branchId;
         BranchName = Guard.Optional(branchName, "Branch", 100);
+    }
+
+    public void SetCustomer(string? userId, string? code)
+    {
+        EnsureDraft();
+        CustomerUserId = userId;
+        CustomerCode = Guard.Optional(code, "Customer code", 30);
     }
 
     public void AddLine(string section, string particular, decimal quantity, decimal rate)

@@ -1,6 +1,7 @@
 @page "/admin/table-reservations/new"
 @attribute [Authorize(Policy = Permissions.TablesManage)]
 @using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Customers
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Restaurant
 @using GodValley.Domain.Staff
@@ -46,6 +47,7 @@
 </div>
 
 <div class="panel">
+    <div class="mb-3" style="max-width:520px"><CustomerLookup Value="customer" ValueChanged="CustomerChanged" /></div>
     <EditForm Model="guest" OnValidSubmit="Save" FormName="admin-table-res">
         <DataAnnotationsValidator />
         <div class="row g-3">
@@ -72,6 +74,7 @@
     private IReadOnlyList<DiningTable>? free;
     private Guid? tableId;
     private GuestInput guest = new() { Email = "" };
+    private CustomerDto? customer;
     private string? specialRequest;
     private bool done;
     private string? createdCode;
@@ -100,9 +103,15 @@
         tableId = free?.FirstOrDefault()?.Id;
     }
 
+    private void CustomerChanged(CustomerDto? c)
+    {
+        customer = c;
+        guest = c is null ? new() : GuestInput.From(c);
+    }
+
     private async Task Save()
     {
-        var cmd = new TableReservationCommand { Guest = guest, Date = date, Time = time, Guests = guests, TableId = tableId, BranchId = branchId, SpecialRequest = specialRequest, ByStaff = true };
+        var cmd = new TableReservationCommand { Guest = guest, Date = date, Time = time, Guests = guests, TableId = tableId, BranchId = branchId, SpecialRequest = specialRequest, CustomerUserId = customer?.UserId, ByStaff = true };
         if (await Attempt(async () => (_, createdCode, tableName) = await Run.Do((TableReservationService s) => s.CreateAsync(cmd))))
             done = true;
     }

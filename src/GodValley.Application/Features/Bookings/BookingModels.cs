@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using GodValley.Application.Features.Customers;
 using GodValley.Application.Features.Packages;
 using GodValley.Application.Features.Rooms;
 using GodValley.Domain.Bookings;
@@ -17,6 +18,13 @@ public class GuestInput
     [StringLength(100)] public string? Country { get; set; } = "Nepal";
     [StringLength(100)] public string? City { get; set; }
     [StringLength(20)] public string? ZipCode { get; set; }
+
+    /// <summary>The contact details of a registered customer, so staff don't have to type them.</summary>
+    public static GuestInput From(CustomerDto c) => new()
+    {
+        FullName = c.FullName, Email = c.Email ?? "", Phone = c.Phone ?? "", Address = c.Address, City = c.City, ZipCode = c.ZipCode,
+        Country = string.IsNullOrWhiteSpace(c.Country) ? "Nepal" : c.Country,
+    };
 
     public ContactDetails ToContact() => ContactDetails.Create(FullName, Email, Phone, Address, Country, City, ZipCode);
 }
@@ -65,6 +73,7 @@ public sealed record PackageChangeDto(decimal PackageTotal, decimal RoomsTotal, 
 public class PlaceBookingCommand
 {
     public BookingSource Source { get; set; } = BookingSource.Online;
+    /// <summary>The registered customer: the one signed in on the website, or the one staff looked up.</summary>
     public string? CustomerUserId { get; set; }
     /// <summary>The location the guest chose. All rooms must be there.</summary>
     public Guid? BranchId { get; set; }
@@ -94,6 +103,7 @@ public sealed record BookingListItemDto(Guid Id, string Code, string GuestName, 
     string? SpecialRequest, BookingStatus Status, PaymentStatus PaymentStatus, decimal GrandTotal, decimal AmountPaid,
     BookingSource Source, DateTime CreatedAtUtc, IReadOnlyList<BookingRoomLineDto> RoomLines)
 {
+    public string? CustomerCode { get; init; }
     public string? BranchName { get; init; }
 }
 

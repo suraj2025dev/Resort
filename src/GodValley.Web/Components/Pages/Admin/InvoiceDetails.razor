@@ -41,6 +41,7 @@ else
         <div class="d-flex justify-content-between small mb-3 flex-wrap gap-2">
             <div>
                 <div><strong>Bill to:</strong> @invoice.BillTo.FullName</div>
+                @if (invoice.CustomerCode is not null) { <div>Customer code: @invoice.CustomerCode</div> }
                 @if (invoice.BillTo.Address is not null) { <div>@invoice.BillTo.Address</div> }
                 @if (invoice.BillTo.Phone is not null) { <div>Phone: @invoice.BillTo.Phone</div> }
                 @if (invoice.BillTo.PanVatNumber is not null) { <div>PAN/VAT: @invoice.BillTo.PanVatNumber</div> }

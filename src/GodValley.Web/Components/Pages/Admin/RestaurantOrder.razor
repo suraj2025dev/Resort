@@ -2,6 +2,7 @@
 @page "/admin/room-service/new"
 @attribute [Authorize(Policy = Permissions.OrdersCreate)]
 @using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Customers
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Restaurant
 
@@ -36,9 +37,19 @@
                         <label class="form-label">Order for</label>
                         <button class="btn btn-ghost w-100 text-start" @onclick="() => showTables = true">@(table is null ? "Select table" : table.BranchName is null ? table.Title : $"{table.Title}, {table.BranchName}") <i class="bi bi-chevron-down float-end"></i></button>
                     </div>
-                    <div class="col-md-4"><label class="form-label" for="ro-cust">Customer (optional)</label><input id="ro-cust" class="form-control" @bind="customer" placeholder="Customer name" /></div>
+                    @if (account is null)
+                    {
+                        <div class="col-md-4"><label class="form-label" for="ro-cust">Customer (optional)</label><input id="ro-cust" class="form-control" @bind="customer" placeholder="Customer name" /></div>
+                    }
                 }
                 <div class="col-md-3"><label class="form-label" for="ro-search">Search your food</label><input id="ro-search" class="form-control" @bind="search" @bind:event="oninput" placeholder="Search" /></div>
+                @if (!RoomMode)
+                {
+                    <div class="col-12 col-lg-8">
+                        <CustomerLookup Value="account" ValueChanged="c => account = c" Disabled="@(existing?.CustomerUserId is not null)" />
+                        @if (existing?.CustomerUserId is not null) { <div class="small text-muted-2 mt-1">This table's open order is in this customer's name. <a href="admin/restaurant/orders/@existing.Id">Change it on the order</a></div> }
+                    </div>
+                }
             </div>
             <div class="d-flex flex-wrap gap-2 mb-3">
                 <button class="cat-pill @(categoryId is null ? "active" : "")" @onclick="() => categoryId = null">ALL</button>
@@ -136,6 +147,9 @@
     private Guid? bookingId;
     private string? roomNumber;
     private string? customer;
+    private CustomerDto? account;
+    /// <summary>The customer shown came with the table's open order, so it goes when another table is picked.</summary>
+    private bool accountFromOrder;
     private string? note;
     private bool showTables;
     private bool done;
@@ -174,6 +188,10 @@
         table = tile;
         showTables = false;
         existing = await Run.Do((FoodOrderService s) => s.GetOpenForTableAsync(tile.Id));
+        // An order already in a customer's name keeps it. Otherwise a customer found before picking the table stays chosen.
+        if (existing?.CustomerUserId is { } id) account = await Run.Do((ICustomerDirectory d) => d.GetAsync(id));
+        else if (accountFromOrder) account = null;
+        accountFromOrder = existing?.CustomerUserId is not null;
         customer = existing?.CustomerName;
     }
 
@@ -202,7 +220,7 @@
         else
         {
             if (table is null) { showTables = true; return; }
-            if (await Attempt(async () => lastOrderId = await Run.Do((FoodOrderService s) => s.OrderForTableAsync(table.Id, customer, null, note, items))))
+            if (await Attempt(async () => lastOrderId = await Run.Do((FoodOrderService s) => s.OrderForTableAsync(table.Id, customer, null, note, items, account?.UserId))))
                 await ShowDone();
         }
     }
