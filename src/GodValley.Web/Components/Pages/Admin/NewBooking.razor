@@ -38,6 +38,20 @@
                 }
                 <div class="col-md-3"><label class="form-label" for="nb-in">Check In Date</label><input id="nb-in" type="date" class="form-control" value="@checkIn.ToString("yyyy-MM-dd")" @onchange="e => DateChanged(e, true)" /></div>
                 <div class="col-md-3"><label class="form-label" for="nb-out">Check Out Date</label><input id="nb-out" type="date" class="form-control" value="@checkOut.ToString("yyyy-MM-dd")" min="@checkIn.AddDays(MinNights).ToString("yyyy-MM-dd")" title="@(SelectedPackage is null ? null : $"At least {SelectedPackage.DurationNights} night(s) for {SelectedPackage.Duration}")" @onchange="e => DateChanged(e, false)" /></div>
+                <div class="col-md-3">
+                    <label class="form-label" for="nb-adults">No. of Guests <span class="text-danger">*</span></label>
+                    <div class="input-group">
+                        <span class="input-group-text">Adults</span>
+                        <input id="nb-adults" type="number" class="form-control" min="1" max="200" value="@adults" @onchange="e => PartyChanged(e, true)" />
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="nb-children">&nbsp;</label>
+                    <div class="input-group">
+                        <span class="input-group-text">Children</span>
+                        <input id="nb-children" type="number" class="form-control" min="0" max="200" value="@children" @onchange="e => PartyChanged(e, false)" />
+                    </div>
+                </div>
                 @if (!PackageMode)
                 {
                     <div class="col-md-3"><label class="form-label">Total Nights</label><input class="form-control" value="@(checkOut.DayNumber - checkIn.DayNumber)" disabled /></div>
@@ -86,7 +100,7 @@
                                 <td class="small">@item.Room.MaxAdults A, @item.Room.MaxChildren C</td>
                                 <td>@item.FreeRooms</td>
                                 <td>@Fmt.Npr(item.Room.RatePerNight)</td>
-                                <td><input type="number" class="form-control form-control-sm" min="1" max="@item.FreeRooms" @bind="draft.Quantity" disabled="@(item.FreeRooms == 0)" /></td>
+                                <td><input type="number" class="form-control form-control-sm" min="1" max="@item.FreeRooms" @bind="draft.Quantity" @bind:after="() => SuggestGuests(item)" disabled="@(item.FreeRooms == 0)" /></td>
                                 <td><input type="number" class="form-control form-control-sm" min="1" @bind="draft.Adults" disabled="@(item.FreeRooms == 0)" /></td>
                                 <td><input type="number" class="form-control form-control-sm" min="0" @bind="draft.Children" disabled="@(item.FreeRooms == 0)" /></td>
                                 <td><button class="btn btn-sm btn-accent" disabled="@(item.FreeRooms == 0)" @onclick="() => AddLine(item)">ADD</button></td>
@@ -153,7 +167,7 @@
                         </InputSelect>
                     </div>
                 </div>
-                <div class="text-end mt-3"><button type="submit" class="btn btn-accent px-5" disabled="@(quote is null || !quote.IsBookable)">SUBMIT</button></div>
+                <div class="text-end mt-3"><button type="submit" class="btn btn-accent px-5" disabled="@(quote is null || !quote.IsBookable || GuestProblem is not null)">SUBMIT</button></div>
             </EditForm>
         </div>
     </div>
@@ -173,8 +187,9 @@
                     <tr><td>VAT</td><td class="text-end">@Fmt.Npr(quote.Price.Vat)</td></tr>
                     <tr class="fw-bold"><td>Grand total</td><td class="text-end">@Fmt.Npr(quote.Price.GrandTotal)</td></tr>
                 </table>
-                @foreach (var p in quote.Problems) { <div class="text-danger small mt-2">@p</div> }
             }
+            @if (quote is not null) { @foreach (var p in quote.Problems) { <div class="text-danger small mt-2" role="alert">@p</div> } }
+            @if (GuestProblem is not null) { <div class="text-danger small mt-2" role="alert">@GuestProblem</div> }
         </div>
     </div>
 </div>
@@ -183,7 +198,7 @@
     @if (quote is not null)
     {
         <div class="small">
-            <div class="d-flex justify-content-between"><span><strong>Dates:</strong> From @Fmt.Ordinal(checkIn) to @Fmt.Ordinal(checkOut)</span><span>@quote.Nights night(s)</span></div>
+            <div class="d-flex justify-content-between"><span><strong>Dates:</strong> From @Fmt.Ordinal(checkIn) to @Fmt.Ordinal(checkOut)</span><span><strong>No. of Guests:</strong> @quote.Adults Adults, @quote.Children Children</span><span>@quote.Nights night(s)</span></div>
             <table class="table table-sm mt-2">
                 <thead><tr><th>Item</th><th>Detail</th><th class="text-end">Amount</th></tr></thead>
                 @foreach (var l in quote.Lines) { <tr><td>@l.Description</td><td>@l.Detail</td><td class="text-end">@Fmt.Npr(l.Amount)</td></tr> }
@@ -209,6 +224,8 @@
 
     private DateOnly checkIn;
     private DateOnly checkOut;
+    private int adults = 2;
+    private int children;
     private BookingSource source = BookingSource.FrontDesk;
     private IReadOnlyList<Branch> branches = [];
     private Guid? branchId;
@@ -251,9 +268,39 @@
         await LoadAvailability();
     }
 
-    private int PartySize => Math.Max(1, lines.Count > 0 ? lines.Sum(l => l.Adults + l.Children) : SelectedPackage?.PricedForGuests ?? 2);
+    private int PartySize => adults + children;
 
-    private void FitPackageRooms() => PackageRooms.Fit(lines, availability, custom?.Items, PartySize, 0);
+    private string? GuestProblem => GuestRooms.Problem(lines, adults, children);
+
+    private void FitPackageRooms()
+    {
+        PackageRooms.Fit(lines, availability, custom?.Items, adults, children);
+        FitGuests();
+    }
+
+    /// <summary>Gives the whole party a place in the chosen rooms, and suggests who could go in each room not chosen yet.</summary>
+    private void FitGuests()
+    {
+        (adults, children) = GuestRooms.Fit(lines, availability, adults, children);
+        foreach (var a in availability) SuggestGuests(a);
+    }
+
+    private void SuggestGuests(RoomAvailabilityDto a)
+    {
+        var draft = drafts[a.Room.Id];
+        var others = GuestRooms.Placed(lines.Where(l => l.RoomId != a.Room.Id).ToList());
+        var rooms = Math.Max(1, draft.Quantity);
+        draft.Adults = Math.Clamp(adults - others.Adults, 1, Math.Max(1, a.Room.MaxAdults * rooms));
+        draft.Children = Math.Clamp(children - others.Children, 0, Math.Max(0, a.Room.MaxGuests * rooms - draft.Adults));
+    }
+
+    private async Task PartyChanged(ChangeEventArgs e, bool isAdults)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var n)) return;
+        if (isAdults) adults = Math.Clamp(n, 1, 200); else children = Math.Clamp(n, 0, 200);
+        FitGuests();
+        await Requote();
+    }
 
     private async Task PackageEdited()
     {
@@ -266,7 +313,7 @@
         await Attempt(async () =>
         {
             availability = await Run.Do((AvailabilityService s) => s.SearchAsync(checkIn, checkOut, branchId: branchId));
-            drafts = availability.ToDictionary(a => a.Room.Id, a => new BookingRoomRequest { RoomId = a.Room.Id, Quantity = 1, Adults = a.Room.MaxAdults, Children = 0 });
+            drafts = availability.ToDictionary(a => a.Room.Id, a => new BookingRoomRequest { RoomId = a.Room.Id, Quantity = 1, Adults = 1, Children = 0 });
             lines.RemoveAll(l => (availability.FirstOrDefault(a => a.Room.Id == l.RoomId)?.FreeRooms ?? 0) < l.Quantity);
             FitPackageRooms();
             await Requote();
@@ -291,6 +338,7 @@
     {
         packageId = Guid.TryParse(e.Value?.ToString(), out var id) ? id : null;
         var pkg = packages.FirstOrDefault(p => p.Id == packageId);
+        if (pkg is not null && lines.Count == 0 && PartySize < pkg.PricedForGuests) adults = pkg.PricedForGuests - children;
         custom = pkg is not null
             ? new PackageCustomisation { Title = pkg.Title, RatePerPerson = pkg.RatePerPerson, Items = PackageLineInput.From(pkg.Items, keepIds: false) }
             : e.Value?.ToString() == "custom" ? new PackageCustomisation { Title = "Custom package" } : null;
@@ -313,6 +361,8 @@
         var existing = lines.FirstOrDefault(l => l.RoomId == a.Room.Id);
         if (existing is not null) lines.Remove(existing);
         lines.Add(new BookingRoomRequest { RoomId = a.Room.Id, Quantity = d.Quantity, Adults = d.Adults, Children = d.Children });
+        (adults, children) = GuestRooms.Include(lines, adults, children);
+        foreach (var other in availability) SuggestGuests(other);
         ClearMessages();
         await Requote();
     }
@@ -320,6 +370,7 @@
     private async Task RemoveLine(BookingRoomRequest l)
     {
         lines.Remove(l);
+        foreach (var a in availability) SuggestGuests(a);
         await Requote();
     }
 
@@ -343,7 +394,7 @@
     {
         if (PackageMode && custom is null) { ErrorMessage = "Select a package."; return; }
         await Requote();
-        if (quote is { IsBookable: true }) showReview = true;
+        if (quote is { IsBookable: true } && GuestProblem is null) showReview = true;
     }
 
     private async Task Place()

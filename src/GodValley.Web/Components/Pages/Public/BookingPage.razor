@@ -32,7 +32,7 @@ else
     <div class="green-bar">
         <div><label for="b-in">Check In</label><input id="b-in" type="date" value="@checkIn.ToString("yyyy-MM-dd")" min="@Clock.Today.ToString("yyyy-MM-dd")" @onchange="e => SetDate(e, true)" /></div>
         <div><label for="b-out">Check Out</label><input id="b-out" type="date" value="@checkOut.ToString("yyyy-MM-dd")" min="@checkIn.AddDays(MinNights).ToString("yyyy-MM-dd")" @onchange="e => SetDate(e, false)" /></div>
-        <div><span class="bar-label">Guests</span><span class="bw-pair"><Stepper @bind-Value="adults" Label="Adults" Min="1" Max="40" /><Stepper @bind-Value="children" Label="Child" Min="0" Max="40" /></span></div>
+        <div><span class="bar-label">No. of Guests</span><span class="bw-pair"><Stepper Value="adults" ValueChanged="v => SetParty(v, children)" Label="Adults" Min="1" Max="40" /><Stepper Value="children" ValueChanged="v => SetParty(adults, v)" Label="Child" Min="0" Max="40" /></span></div>
         <button type="button" @onclick="Search" disabled="@Busy">CHECK AVAILABILITY</button>
     </div>
     <hr class="head-line" />
@@ -194,7 +194,7 @@ else
                 <div class="summary-body">
                     <div class="summary-line"><b>Dates:</b><span>@Fmt.Ordinal(checkIn) to @Fmt.Ordinal(checkOut)</span></div>
                     <div class="summary-line"><b>Nights:</b><span>@(checkOut.DayNumber - checkIn.DayNumber)</span></div>
-                    <div class="summary-line"><b>No. of Guests</b><span>@(quote?.Adults ?? adults) Adults, @(quote?.Children ?? children) Children</span></div>
+                    <div class="summary-line"><b>No. of Guests</b><span>@adults Adults, @children Children</span></div>
                     @if (quote is not null)
                     {
                         @foreach (var l in quote.Lines)
@@ -209,8 +209,9 @@ else
                         }
                         @foreach (var p in quote.Problems) { <p class="summary-problem" role="alert">@p</p> }
                     }
+                    @if (GuestProblem is not null) { <p class="summary-problem" role="alert">@GuestProblem</p> }
                     @if (lines.Count == 0) { <p class="summary-hint">Add a room to start your booking.</p> }
-                    <button type="button" class="green-btn wide" disabled="@(quote is null || !quote.IsBookable)" @onclick="Next">PROCEED</button>
+                    <button type="button" class="green-btn wide" disabled="@(quote is null || !quote.IsBookable || GuestProblem is not null)" @onclick="Next">PROCEED</button>
                     @if (step > 1) { <button type="button" class="back-link" @onclick="Back">Back to rooms</button> }
                 </div>
             </aside>
@@ -401,6 +402,7 @@ else
                 if (free == 0) lines.Remove(l); else l.Quantity = Math.Min(l.Quantity, free);
             }
             FitPackageRooms();
+            FitGuests();
             searched = true;
             await Requote();
         });
@@ -413,8 +415,21 @@ else
         var lineAdults = Math.Clamp(adults - assignedAdults, 1, a.Room.MaxAdults);
         var lineChildren = Math.Clamp(children - assignedChildren, 0, a.Room.MaxGuests - lineAdults);
         lines.Add(new BookingRoomRequest { RoomId = a.Room.Id, Quantity = 1, Adults = lineAdults, Children = lineChildren });
+        FitGuests();
         await Requote();
     }
+
+    private async Task SetParty(int newAdults, int newChildren)
+    {
+        (adults, children) = (newAdults, newChildren);
+        FitGuests();
+        await Requote();
+    }
+
+    /// <summary>Gives the whole party a place in the chosen rooms.</summary>
+    private void FitGuests() => (adults, children) = GuestRooms.Fit(lines, availability, adults, children);
+
+    private string? GuestProblem => GuestRooms.Problem(lines, adults, children);
 
     private async Task SetQuantity(BookingRoomRequest line, int qty)
     {
@@ -426,15 +441,18 @@ else
             line.Adults = Math.Min(line.Adults, room.MaxAdults * qty);
             line.Children = Math.Min(line.Children, room.MaxGuests * qty - line.Adults);
         }
+        FitGuests();
         await Requote();
     }
 
     private async Task SetGuests(BookingRoomRequest line, ChangeEventArgs e, bool isAdults)
     {
         if (!int.TryParse(e.Value?.ToString(), out var n)) return;
+        var everyoneHadARoom = GuestRooms.Placed(lines) == (adults, children);
         if (isAdults) line.Adults = n; else line.Children = n;
         var room = availability.First(a => a.Room.Id == line.RoomId).Room;
         line.Children = Math.Min(line.Children, room.MaxGuests * line.Quantity - line.Adults);
+        (adults, children) = everyoneHadARoom ? GuestRooms.Placed(lines) : GuestRooms.Include(lines, adults, children);
         await Requote();
     }
 
@@ -448,6 +466,7 @@ else
         else
         {
             FitPackageRooms();
+            FitGuests();
             await Requote();
         }
     }
@@ -495,7 +514,7 @@ else
     private async Task Next()
     {
         await Requote();
-        if (quote is { IsBookable: true }) await GoTo(step + 1);
+        if (quote is { IsBookable: true } && GuestProblem is null) await GoTo(step + 1);
     }
 
     private Task Back() => GoTo(step - 1);
