@@ -1,52 +1,160 @@
 @page "/admin/activity"
 @attribute [Authorize(Policy = Permissions.ActivityView)]
+@using System.Globalization
 @using GodValley.Application.Features.Audit
 @using GodValley.Domain.Audit
+@using GodValley.Application.Features.Branches
+@using GodValley.Application.Features.Staff
+@using GodValley.Domain.Staff
 
 <PageTitle>Activity Log | God Valley Admin</PageTitle>
 
 <h1 class="admin-title">Activity Log</h1>
 <p class="small text-muted-2">Every change in the system with the user who made it: invoices paid or voided, bookings, orders, settings and more.</p>
 <div class="panel">
-    <div class="row g-2 mb-3">
-        <div class="col-md-4"><input class="form-control" placeholder="Search number, user or change" @bind="search" @bind:event="oninput" @bind:after="Reload" aria-label="Search" /></div>
+    <div class="row g-2 mb-2">
+        <div class="col-md-4"><input class="form-control" placeholder="Search number, name or change" @bind="search" @bind:event="oninput" @bind:after="SearchChanged" aria-label="Search" /></div>
+        <BranchFilter @bind-Value="branchId" @bind-Value:after="Reload" />
+        <div class="col-md-3">
+            <select class="form-select" @bind="person" @bind:after="Reload" aria-label="Staff">
+                <option value="">All staff and guests</option>
+                @foreach (var s in staff) { <option value="@s.UserId">@s.Name@(s.Department is null ? "" : $" ({s.Department})")</option> }
+                <option value="@ActivityLogFilter.NotStaff">Guests, customers and system</option>
+            </select>
+        </div>
+        <div class="col-md-3">
+            <select class="form-select" @bind="departmentId" @bind:after="Reload" aria-label="Department">
+                <option value="">All departments</option>
+                @foreach (var d in departments) { <option value="@d.Id">@d.Title</option> }
+            </select>
+        </div>
+    </div>
+    <div class="row g-2 mb-2">
         <div class="col-md-3">
             <select class="form-select" @bind="subject" @bind:after="Reload" aria-label="Record type">
                 <option value="">All records</option>
                 @foreach (var s in subjects) { <option value="@s">@s</option> }
             </select>
         </div>
-        <div class="col-md-2"><input type="date" class="form-control" @bind="from" @bind:after="Reload" aria-label="From" /></div>
-        <div class="col-md-2"><input type="date" class="form-control" @bind="to" @bind:after="Reload" aria-label="To" /></div>
+        <div class="col-md-3">
+            <select class="form-select" @bind="action" @bind:after="Reload" aria-label="Action">
+                <option value="">All actions</option>
+                @foreach (var a in Enum.GetValues<ActivityAction>()) { <option value="@a">@a</option> }
+            </select>
+        </div>
+        <div class="col-md-3"><div class="input-group flex-nowrap"><label class="input-group-text" for="al-from">From</label><input id="al-from" type="date" class="form-control" @bind="from" @bind:after="Reload" /></div></div>
+        <div class="col-md-3"><div class="input-group flex-nowrap"><label class="input-group-text" for="al-to">To</label><input id="al-to" type="date" class="form-control" @bind="to" @bind:after="Reload" /></div></div>
     </div>
-    <ActivityTable Items="result.Items" ShowRecord="true" />
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        @foreach (var (label, first, last) in Periods())
+        {
+            var on = from == first && to == last;
+            <button type="button" class="btn btn-sm @(on ? "btn-accent" : "btn-ghost")" aria-pressed="@(on ? "true" : "false")" @onclick="() => SetPeriod(first, last)">@label</button>
+        }
+        @if (Filter != new ActivityLogFilter()) { <button type="button" class="btn btn-sm btn-ghost" @onclick="Clear">Clear filters</button> }
+        <span class="small text-muted-2 ms-auto" role="status">@result.TotalCount.ToString("#,##0", CultureInfo.InvariantCulture) @(result.TotalCount == 1 ? "record" : "records")</span>
+    </div>
+    <ActivityTable Items="result.Items" ShowRecord="true" LinkRecords="true" Branches="branchNames" Departments="departmentOf"
+                   EmptyText="@(from > to ? "The From date is after the To date." : "Nothing matches these filters.")" />
     <Pager Page="result.Page" TotalPages="result.TotalPages" TotalCount="result.TotalCount" PageChanged="Go" />
 </div>
 
 @code {
-    [SupplyParameterFromQuery(Name = "q")] public string? Query { get; set; }
+    // The filters are kept in the address, so going back from a record, or sharing the link, shows the same list.
+    [SupplyParameterFromQuery(Name = "q")] public string? QSearch { get; set; }
+    [SupplyParameterFromQuery(Name = "branch")] public Guid? QBranch { get; set; }
+    [SupplyParameterFromQuery(Name = "staff")] public string? QPerson { get; set; }
+    [SupplyParameterFromQuery(Name = "department")] public Guid? QDepartment { get; set; }
+    [SupplyParameterFromQuery(Name = "record")] public string? QSubject { get; set; }
+    [SupplyParameterFromQuery(Name = "action")] public string? QAction { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public string? QFrom { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public string? QTo { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] public int? QPage { get; set; }
 
     private string? search;
+    private Guid? branchId;
+    private string person = "";
+    private Guid? departmentId;
     private string subject = "";
+    private ActivityAction? action;
     private DateOnly? from;
     private DateOnly? to;
     private int page = 1;
+    private int loads;
+
     private IReadOnlyList<string> subjects = [];
+    private IReadOnlyList<ActivityPersonDto> staff = [];
+    private List<Department> departments = [];
+    private Dictionary<Guid, string>? branchNames;
+    private Dictionary<string, string?> departmentOf = [];
     private PagedResult<ActivityLogEntry> result = new([], 0, 1, 50);
+
+    private ActivityLogFilter Filter => new(Blank(search), Blank(subject), action, Blank(person), departmentId, branchId, from, to);
 
     protected override async Task OnInitializedAsync()
     {
-        search = Query;
+        (search, branchId, person, departmentId, subject) = (QSearch, QBranch, QPerson ?? "", QDepartment, QSubject ?? "");
+        action = Enum.TryParse<ActivityAction>(QAction, true, out var a) && Enum.IsDefined(a) ? a : null;
+        (from, to, page) = (Day(QFrom), Day(QTo), Math.Max(1, QPage ?? 1));
+
         subjects = await Run.Do((ActivityLogService s) => s.ListSubjectsAsync());
+        staff = await Run.Do((ActivityLogService s) => s.ListStaffAsync());
+        departmentOf = staff.ToDictionary(s => s.UserId, s => s.Department);
+        departments = await Run.Do((StaffService s) => s.ListDepartmentsAsync());
+        var branches = await Run.Do((BranchService s) => s.ListMineAsync());
+        if (branches.Count > 1) branchNames = branches.ToDictionary(b => b.Id, b => b.Title);
         await Load();
     }
 
-    private Task Reload() { page = 1; return Load(); }
-    private Task Go(int p) { page = p; return Load(); }
+    private async Task SearchChanged()
+    {
+        var mine = ++loads;
+        await Task.Delay(250); // wait until the person stops typing
+        if (mine == loads) await Reload();
+    }
+
+    private Task Reload() => Go(1);
+
+    private Task Go(int p)
+    {
+        page = p;
+        Nav.NavigateTo(Nav.GetUriWithQueryParameters(new Dictionary<string, object?>
+        {
+            ["q"] = Blank(search), ["branch"] = branchId, ["staff"] = Blank(person), ["department"] = departmentId, ["record"] = Blank(subject),
+            ["action"] = action?.ToString(), ["from"] = Day(from), ["to"] = Day(to), ["page"] = page > 1 ? page : null,
+        }), replace: true);
+        return Load();
+    }
 
     private async Task Load()
     {
-        var (q, sub, f, t, p) = (search, subject, from, to, page);
-        result = await Run.Do((ActivityLogService s) => s.ListAsync(q, sub, f, t, p, 50));
+        var (mine, filter, p) = (++loads, Filter, page);
+        var found = await Run.Do((ActivityLogService s) => s.ListAsync(filter, p, 50));
+        if (mine == loads) result = found; // a newer search has started otherwise
     }
+
+    private Task SetPeriod(DateOnly first, DateOnly last)
+    {
+        (from, to) = (first, last);
+        return Reload();
+    }
+
+    private Task Clear()
+    {
+        (search, branchId, person, departmentId, subject, action, from, to) = (null, null, "", null, "", null, null, null);
+        return Reload();
+    }
+
+    private IEnumerable<(string Label, DateOnly First, DateOnly Last)> Periods()
+    {
+        var today = Clock.Today;
+        yield return ("Today", today, today);
+        yield return ("Yesterday", today.AddDays(-1), today.AddDays(-1));
+        yield return ("Last 7 days", today.AddDays(-6), today);
+        yield return ("Last 30 days", today.AddDays(-29), today);
+    }
+
+    private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
+    private static string? Day(DateOnly? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private static DateOnly? Day(string? s) => DateOnly.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
 }

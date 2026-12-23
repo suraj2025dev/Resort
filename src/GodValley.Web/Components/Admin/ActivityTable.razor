@@ -1,5 +1,6 @@
+@using GodValley.Application.Features.Audit
 @using GodValley.Domain.Audit
-@inject IClock Clock
+@inherits AppComponentBase
 
 <div class="table-responsive">
     <table class="table table-sm align-middle">
@@ -9,13 +10,23 @@
             {
                 <tr>
                     <td class="text-nowrap small">@Fmt.DateTime(Clock.ToLocal(e.AtUtc))</td>
-                    <td class="text-nowrap">@e.UserName</td>
+                    <td class="text-nowrap">
+                        @e.UserName
+                        @if (e.UserId is not null && Departments?.GetValueOrDefault(e.UserId) is { } department) { <div class="small text-muted-2">@department</div> }
+                    </td>
                     <td><StatusBadge Text="@e.Action.ToString()" /></td>
-                    @if (ShowRecord) { <td class="text-nowrap">@e.Subject @if (e.Reference is not null) { <span class="fw-bold">@e.Reference</span> }</td> }
+                    @if (ShowRecord)
+                    {
+                        <td class="text-nowrap">
+                            @if (LinkRecords && Link(e) is { } href) { <a class="record-link" href="@href" title="Open">@e.Subject <span class="fw-bold">@e.Reference</span></a> }
+                            else { @e.Subject @if (e.Reference is not null) { <span class="fw-bold">@e.Reference</span> } }
+                            @if (e.BranchId is { } b && Branches?.GetValueOrDefault(b) is { } branch) { <div class="small text-muted-2">@branch</div> }
+                        </td>
+                    }
                     <td class="small" style="max-width:520px">@(!ShowRecord && e.Reference is not null && e.ParentId is not null ? $"{e.Subject} {e.Reference}: " : "")@(e.Details ?? "")</td>
                 </tr>
             }
-            @if (Items.Count == 0) { <tr><td colspan="5" class="text-center text-muted-2 py-3">No activity recorded.</td></tr> }
+            @if (Items.Count == 0) { <tr><td colspan="5" class="text-center text-muted-2 py-3">@EmptyText</td></tr> }
         </tbody>
     </table>
 </div>
@@ -23,4 +34,30 @@
 @code {
     [Parameter] public IReadOnlyList<ActivityLogEntry> Items { get; set; } = [];
     [Parameter] public bool ShowRecord { get; set; }
+    [Parameter] public string EmptyText { get; set; } = "No activity recorded.";
+    /// <summary>Links each entry to the page of its record, where there is one the viewer may open.</summary>
+    [Parameter] public bool LinkRecords { get; set; }
+    /// <summary>Branch names to show under the record.</summary>
+    [Parameter] public IReadOnlyDictionary<Guid, string>? Branches { get; set; }
+    /// <summary>Department of each login, to show under the name.</summary>
+    [Parameter] public IReadOnlyDictionary<string, string?>? Departments { get; set; }
+
+    private string? Link(ActivityLogEntry e)
+    {
+        // Lines of a booking, order or bill open the page of what they are part of, also after the line is gone.
+        var (permission, path, id) = e.Subject switch
+        {
+            "Booking" => (Permissions.BookingsView, "admin/bookings/{0}", Own(e)),
+            "Booking room" or "Booking service line" => (Permissions.BookingsView, "admin/bookings/{0}", e.ParentId),
+            "Food order" => (Permissions.OrdersView, "admin/restaurant/orders/{0}", Own(e)),
+            "Food order item" => (Permissions.OrdersView, "admin/restaurant/orders/{0}", e.ParentId),
+            "Invoice" => (Permissions.InvoicesView, "admin/invoices/{0}", Own(e)),
+            "Invoice line" or "Invoice charge" => (Permissions.InvoicesView, "admin/invoices/{0}", e.ParentId),
+            "Staff member" => (Permissions.StaffView, "admin/staff/{0}/details", Own(e)),
+            _ => ("", "", null),
+        };
+        return id is not null && Can(permission) ? string.Format(path, id) : null;
+    }
+
+    private static Guid? Own(ActivityLogEntry e) => e.Action == ActivityAction.Deleted ? null : e.SubjectId;
 }

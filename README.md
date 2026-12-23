@@ -130,7 +130,7 @@ Features are defined in `src/GodValley.Application/Abstractions/Permissions.cs`.
 - Restaurant items go *Cooking* → *Served* → *Completed* (when the order is paid or charged to the room). Placing an order, or adding dishes to it, sends a KOT to the kitchen and a BOT to the bar automatically (by food category). They show on **Restaurant > Kitchen & Bar Tickets**, which can also print each new ticket.
 - Only roles with *Mark dishes served* (kitchen and waiters) can mark dishes served, and each dish keeps who served it. Putting a dish back to cooking and cancelling dishes or orders needs *Override cooking and served status* (Admin, Manager). An order can't be paid or charged to the room while a dish is still cooking.
 - Staff get **notifications** (the bell in the admin panel) for tasks assigned to them, new tickets, served or cancelled orders, new bookings and table reservations, rooms to clean and changes to their login, depending on their role.
-- Every create, change and delete is written to the **activity log** (Finance > Activity Log) with the user who did it. Invoice, order and booking pages show the whole history from the first dish or booking to the payment.
+- Every create, change and delete is written to the **activity log** (Finance > Activity Log) with the user who did it. It can be searched and filtered by branch, staff member, department, record, action and date; the department is the one the person is in now. Invoice, order and booking pages show the whole history from the first dish or booking to the payment.
 - Dates are shown in AD (Gregorian). Times use Nepal time (Asia/Kathmandu).
 
 ## Not in this release
