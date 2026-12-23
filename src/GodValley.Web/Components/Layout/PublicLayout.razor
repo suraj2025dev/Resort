@@ -5,7 +5,7 @@
 @inject NavigationManager Nav
 @inject ServiceRunner Run
 
-<div class="site @(Path == "" ? "is-home" : "")">
+<div class="site @(Path == "" ? "is-home" : "")" style="--text-size:calc(@textSize / 100)">
     <SiteHeader Profile="profile" Style="@HeaderStyle" />
 
     <main class="site-main @(IsPlain ? "plain" : "")">
@@ -32,6 +32,7 @@
 
     private ResortProfile? profile;
     private SitePage? shared;
+    private int textSize = SiteTextSize.Standard;
 
     private string Path => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/').ToLowerInvariant();
 
@@ -55,6 +56,7 @@
     protected override async Task OnInitializedAsync()
     {
         profile = await Run.Do((SettingsService s) => s.GetProfileAsync());
+        textSize = await Run.Do((CmsService s) => s.GetTextSizeAsync());
         shared = await Run.Do((CmsService s) => s.GetPageAsync("SHARED"));
     }
 }

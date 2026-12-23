@@ -32,6 +32,14 @@ public class SiteContentTests
         Assert.False(section.HasLink);
     }
 
+    [Theory]
+    [InlineData(null, SiteTextSize.Standard)]
+    [InlineData("80", 80)]
+    [InlineData("500", SiteTextSize.Standard)]
+    [InlineData("big", SiteTextSize.Standard)]
+    public void Uses_the_standard_text_size_unless_a_listed_one_was_saved(string? saved, int expected) =>
+        Assert.Equal(expected, SiteTextSize.Parse(saved));
+
     [Fact]
     public void A_list_that_was_emptied_stays_empty()
     {

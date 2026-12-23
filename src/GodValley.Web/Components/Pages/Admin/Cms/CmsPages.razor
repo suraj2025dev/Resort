@@ -21,6 +21,16 @@
     </div>
 
     <div class="cms-side">
+        @if (page.Key == SiteTextSize.Page)
+        {
+            <div class="cms-box">
+                <label class="form-label" for="cms-text-size">Text size</label>
+                <select id="cms-text-size" class="form-select" @bind="textSize" @bind:after="SaveTextSize" disabled="@Busy">
+                    @foreach (var (percent, name) in SiteTextSize.Choices) { <option value="@percent">@name</option> }
+                </select>
+                <p class="cms-hint">For the text on the home page (not the footer), and for the menu on every page.</p>
+            </div>
+        }
         <div class="cms-box">
             <label class="form-label" for="cms-section">Section of the page</label>
             <select id="cms-section" class="form-select" value="@part?.Def.Key" @onchange="e => Select(e.Value?.ToString(), true)">
@@ -135,6 +145,7 @@
     private SiteItemRef? editingEntry;
     private SiteItemRef? deleting;
     private bool editing;
+    private int textSize = SiteTextSize.Standard;
     private bool resetting;
     private ElementReference box;
     private ElementReference frame;
@@ -158,6 +169,7 @@
     protected override async Task OnInitializedAsync()
     {
         route = page.Route;
+        textSize = await Run.Do((CmsService s) => s.GetTextSizeAsync());
         await Load(page.Sections[0].Key);
     }
 
@@ -221,6 +233,12 @@
     {
         await Load(part!.Def.Key);
         await Js.InvokeVoidAsync("gv.cmsPreview.reload", frame);
+    }
+
+    private async Task SaveTextSize()
+    {
+        if (await Attempt(() => Run.Do((CmsService s) => s.SaveTextSizeAsync(textSize)), "The text size was changed."))
+            await Js.InvokeVoidAsync("gv.cmsPreview.reload", frame);
     }
 
     private async Task SaveSection()

@@ -17,6 +17,21 @@ public class CmsService(IAppDbContext db)
         return SitePage.Build(def, saved);
     }
 
+    /// <summary>Text size of the landing page and the menu, in percent of the size in the design.</summary>
+    public async Task<int> GetTextSizeAsync(CancellationToken ct = default) =>
+        SiteTextSize.Parse(await db.ContentBlocks.AsNoTracking().Where(b => b.Page == SiteTextSize.Page && b.Section == null && b.Key == SiteTextSize.Key)
+            .Select(b => b.Title).FirstOrDefaultAsync(ct));
+
+    public async Task SaveTextSizeAsync(int percent, CancellationToken ct = default)
+    {
+        if (SiteTextSize.Choices.All(c => c.Percent != percent)) throw new DomainException("Choose one of the text sizes in the list.");
+        var value = percent.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var block = await db.ContentBlocks.FirstOrDefaultAsync(b => b.Page == SiteTextSize.Page && b.Section == null && b.Key == SiteTextSize.Key, ct);
+        if (block is null) db.ContentBlocks.Add(new ContentBlock(SiteTextSize.Page, SiteTextSize.Key, value, null, null, null));
+        else block.Update(value, null, null, null);
+        await db.SaveChangesAsync(ct);
+    }
+
     /// <summary>Saves the text, picture and button of a section.</summary>
     public async Task SaveSectionAsync(string page, string key, SiteText text, bool hidden, CancellationToken ct = default)
     {
