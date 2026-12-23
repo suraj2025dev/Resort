@@ -69,7 +69,7 @@
                 @foreach (var s in services)
                 {
                     var sv = s;
-                    <tr><td>@sv.Code</td><td>@sv.Title @if (sv.IsBestseller) { <span class="badge-soft">Bestseller</span> }</td><td>@Fmt.Npr(sv.Rate)</td><td>@Fmt.Words(sv.PricingUnit)</td><td>@(sv.IsActive ? "Active" : "Inactive")</td>
+                    <tr><td>@sv.Code</td><td>@sv.Title @if (sv.IsBestseller) { <span class="badge-soft">Bestseller</span> } @if (sv.CreatesTask) { <span class="badge-soft">To-do</span> }</td><td>@Fmt.Npr(sv.Rate)</td><td>@Fmt.Words(sv.PricingUnit)</td><td>@(sv.IsActive ? "Active" : "Inactive")</td>
                         <td class="text-end"><button class="action-btn" title="Edit" @onclick="() => service = PackageService.ToInput(sv)"><i class="bi bi-pencil-square"></i></button></td></tr>
                 }
             </tbody>
@@ -135,6 +135,10 @@
                 <div class="col-12 d-flex gap-4">
                     <label class="form-check"><input type="checkbox" class="form-check-input" @bind="service.IsActive" /> Active</label>
                     <label class="form-check"><input type="checkbox" class="form-check-input" @bind="service.IsBestseller" /> Bestseller</label>
+                </div>
+                <div class="col-12">
+                    <label class="form-check"><input type="checkbox" class="form-check-input" @bind="service.CreatesTask" /> Add to the staff to-do list when booked</label>
+                    <div class="form-text">For services someone has to carry out, such as an airport pickup.</div>
                 </div>
             </div>
         }

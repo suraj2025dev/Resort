@@ -152,6 +152,8 @@ public interface ILiveUpdates
 {
     /// <summary>Topic for food orders and their tickets.</summary>
     const string Orders = "orders";
+    /// <summary>Topic for staff tasks.</summary>
+    const string Tasks = "tasks";
     /// <summary>Topic for one user's notifications.</summary>
     static string User(string userId) => "user:" + userId;
 

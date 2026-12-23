@@ -5,6 +5,7 @@ using GodValley.Application.Features.Branches;
 using GodValley.Application.Features.Notifications;
 using GodValley.Application.Features.Rooms;
 using GodValley.Application.Features.Settings;
+using GodValley.Application.Features.Tasks;
 using GodValley.Domain.Billing;
 using GodValley.Domain.Bookings;
 using GodValley.Domain.Packages;
@@ -26,6 +27,7 @@ public class BookingService(
     IEmailService email,
     IBookingLinks links,
     NotificationService notifications,
+    TaskService tasks,
     ICurrentUser user,
     ILogger<BookingService> logger)
 {
@@ -83,6 +85,7 @@ public class BookingService(
 
         // Saved separately, after the room lock is released.
         await NotifyAsync(booking, "New booking", ct);
+        await tasks.SyncBookingAsync(booking, ct);
         await db.SaveChangesAsync(ct);
         await TrySendConfirmationAsync(booking.Id, ct);
         return (booking.Id, booking.Code);
@@ -304,6 +307,7 @@ public class BookingService(
             var b = await db.Bookings.Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services)
                 .FirstOrDefaultAsync(b => b.Id == cmd.BookingId, ct) ?? throw new NotFoundException("Booking");
             await ApplyPackageAsync(b, cmd, ct);
+            await tasks.SyncBookingAsync(b, ct);
             await db.SaveChangesAsync(ct);
             return true;
         }, ct);
@@ -313,7 +317,7 @@ public class BookingService(
     public async Task RemovePackageAsync(Guid id, CancellationToken ct = default)
     {
         await EnsureNotBilledAsync(id, ct);
-        await MutateAsync(id, b => b.SetPackage(null, 0), ct);
+        await MutateAsync(id, b => b.SetPackage(null, 0), ct, syncTasks: true);
     }
 
     private async Task EnsureNotBilledAsync(Guid bookingId, CancellationToken ct)
@@ -381,7 +385,7 @@ public class BookingService(
     }
 
     public Task CancelAsync(Guid id, string reason, string? remarks, CancellationToken ct = default) =>
-        MutateAsync(id, b => b.Cancel(reason, remarks, clock.UtcNow), ct);
+        MutateAsync(id, b => b.Cancel(reason, remarks, clock.UtcNow), ct, syncTasks: true);
     public Task RecordPaymentAsync(Guid id, decimal amount, PaymentMethod method, CancellationToken ct = default) =>
         MutateAsync(id, b => b.RecordPayment(amount, method), ct);
     public Task SetNoteAsync(Guid id, string? note, CancellationToken ct = default) => MutateAsync(id, b => b.SetInternalNote(note), ct);
@@ -393,6 +397,7 @@ public class BookingService(
                       ?? throw new NotFoundException("Booking");
         CancelOnline(booking);
         await NotifyAsync(booking, "Booking cancelled by the guest", ct);
+        await tasks.SyncBookingAsync(booking, ct);
         await db.SaveChangesAsync(ct);
     }
 
@@ -413,6 +418,7 @@ public class BookingService(
         var booking = await db.Bookings.FirstAsync(b => b.Id == found.Id, ct);
         CancelOnline(booking);
         await NotifyAsync(booking, "Booking cancelled by the guest", ct);
+        await tasks.SyncBookingAsync(booking, ct);
         await db.SaveChangesAsync(ct);
     }
 
@@ -444,12 +450,13 @@ public class BookingService(
         notifications.AddForPermissionAsync(Permissions.BookingsManage, b.BranchId, NotificationKind.Booking, $"{what}: {b.Guest.FullName}",
             $"#{b.Code}, {b.Stay.CheckIn:dd MMM} to {b.Stay.CheckOut:dd MMM}{(b.BranchName is null ? "" : $", {b.BranchName}")}", $"admin/bookings/{b.Id}", ct: ct);
 
-    private async Task MutateAsync(Guid id, Action<Booking> action, CancellationToken ct)
+    private async Task MutateAsync(Guid id, Action<Booking> action, CancellationToken ct, bool syncTasks = false)
     {
         user.Demand(Denied, Permissions.BookingsManage);
         var booking = await db.Bookings.Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services)
             .FirstOrDefaultAsync(b => b.Id == id, ct) ?? throw new NotFoundException("Booking");
         action(booking);
+        if (syncTasks) await tasks.SyncBookingAsync(booking, ct);
         await db.SaveChangesAsync(ct);
     }
 

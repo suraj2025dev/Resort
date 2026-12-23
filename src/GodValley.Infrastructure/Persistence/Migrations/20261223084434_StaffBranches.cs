@@ -76,6 +76,7 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                 UPDATE "Invoices" x SET "BranchName" = b."Title" FROM "Branches" b WHERE b."Id" = x."BranchId";
 
                 UPDATE "WorkTasks" x SET "BranchId" = COALESCE(
+                    (SELECT k."BranchId" FROM "Bookings" k WHERE k."Id" = x."BookingId"),
                     (SELECT s."BranchId" FROM "StaffMembers" s WHERE s."Id" = x."AssignedToStaffId"),
                     (SELECT s."BranchId" FROM "StaffMembers" s WHERE s."UserId" = x."AssignedByUserId" LIMIT 1), {main});
                 UPDATE "InventoryItems" SET "BranchId" = {main};

@@ -13,6 +13,8 @@ public class AdditionalService : AggregateRoot
     public ServicePricingUnit PricingUnit { get; private set; }
     public bool IsActive { get; private set; } = true;
     public bool IsBestseller { get; private set; }
+    /// <summary>Each booking with this service puts a customer service task on the staff to-do list.</summary>
+    public bool CreatesTask { get; private set; }
 
     private AdditionalService() { }
 
@@ -32,6 +34,8 @@ public class AdditionalService : AggregateRoot
         IsActive = isActive;
         IsBestseller = isBestseller;
     }
+
+    public void SetCreatesTask(bool createsTask) => CreatesTask = createsTask;
 
     public void SetImage(string? image) => Image = image;
 

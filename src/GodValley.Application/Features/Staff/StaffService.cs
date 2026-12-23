@@ -155,10 +155,13 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
                     $"{user.ToActor().Name} changed your branch, department, designation, supervisor or employment status.", "admin/profile");
         }
 
-        // Unfinished work moves along with the person.
+        // Unfinished work moves along with the person, except for bookings of the branch they leave: those need someone there.
         if (before.BranchId != staff.BranchId)
             foreach (var task in await db.WorkTasks.Where(t => t.AssignedToStaffId == staff.Id && t.Status != WorkTaskStatus.Completed).ToListAsync(ct))
-                task.SetBranch(staff.BranchId);
+            {
+                if (task.BookingId is null) task.SetBranch(staff.BranchId);
+                else task.Release();
+            }
 
         await db.SaveChangesAsync(ct);
         await staffBranches.ReloadAsync(ct);

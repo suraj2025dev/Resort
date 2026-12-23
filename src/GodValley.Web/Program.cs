@@ -56,6 +56,7 @@ builder.Services.AddScoped<IEmailSender<ApplicationUser>, IdentityEmailSender>()
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddScoped<ServiceRunner>();
+builder.Services.AddHostedService<TaskReminderWorker>();
 builder.Services.AddScoped<RecentBookings>();
 builder.Services.AddSingleton<IBookingLinks, BookingLinks>();
 // Keys sign login cookies and booking links. Keep them in a stable folder in production so links survive restarts.

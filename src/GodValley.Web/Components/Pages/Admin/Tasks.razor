@@ -27,7 +27,7 @@
                     var task = t;
                     <tr>
                         <td>#@task.Code</td>
-                        <td>@task.Title <span class="small text-muted-2">(@task.Category)</span></td>
+                        <td>@task.Title <span class="small text-muted-2">(@Fmt.Words(task.Category))</span></td>
                         <td class="text-nowrap">@Fmt.DateTime(task.StartAt)</td>
                         <td class="text-nowrap @(task.Status != WorkTaskStatus.Completed && task.DueAt < Clock.LocalNow ? "text-danger" : "")">@Fmt.DateTime(task.DueAt)</td>
                         <td><StatusBadge Text="@task.Priority.ToString()" /></td>

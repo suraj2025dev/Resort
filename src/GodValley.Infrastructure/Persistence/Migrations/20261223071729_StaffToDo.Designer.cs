@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace GodValley.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261223071907_StaffBranches")]
-    partial class StaffBranches
+    [Migration("20261223071729_StaffToDo")]
+    partial class StaffToDo
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -36,9 +36,6 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime>("AtUtc")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("BranchId")
-                        .HasColumnType("uuid");
 
                     b.Property<string>("Details")
                         .HasMaxLength(4000)
@@ -76,8 +73,6 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("SubjectId");
 
-                    b.HasIndex("BranchId", "AtUtc");
-
                     b.ToTable("ActivityLog", (string)null);
                 });
 
@@ -100,13 +95,6 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("BookingId")
                         .HasColumnType("uuid");
-
-                    b.Property<Guid?>("BranchId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("BranchName")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
 
                     b.Property<decimal>("ChangeReturned")
                         .HasPrecision(14, 2)
@@ -230,8 +218,6 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         });
 
                     b.HasKey("Id");
-
-                    b.HasIndex("BranchId");
 
                     b.HasIndex("InvoiceNumber")
                         .IsUnique();
@@ -827,9 +813,6 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("BranchId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("Category")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -867,10 +850,10 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UnitId");
-
-                    b.HasIndex("BranchId", "Code")
+                    b.HasIndex("Code")
                         .IsUnique();
+
+                    b.HasIndex("UnitId");
 
                     b.ToTable("InventoryItems");
                 });
@@ -1039,6 +1022,9 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("CreatesTask")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Description")
                         .HasMaxLength(3000)
@@ -1311,9 +1297,6 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("BookingId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("BranchId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("BranchName")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -1380,8 +1363,6 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("BookingId");
-
-                    b.HasIndex("BranchId");
 
                     b.HasIndex("Code")
                         .IsUnique();
@@ -2066,7 +2047,7 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("AssignedToStaffId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("BranchId")
+                    b.Property<Guid?>("BookingId")
                         .HasColumnType("uuid");
 
                     b.Property<int>("Category")
@@ -2090,8 +2071,22 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("DueAt")
                         .HasColumnType("timestamp without time zone");
 
+                    b.Property<DateTime?>("OverdueNotifiedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("Priority")
                         .HasColumnType("integer");
+
+                    b.Property<int>("RemindMinutesBefore")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(60);
+
+                    b.Property<DateTime?>("ReminderSentAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ServiceId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime>("StartAt")
                         .HasColumnType("timestamp without time zone");
@@ -2109,10 +2104,12 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("BranchId");
+                    b.HasIndex("BookingId");
 
                     b.HasIndex("Code")
                         .IsUnique();
+
+                    b.HasIndex("Status", "DueAt");
 
                     b.ToTable("WorkTasks");
                 });
@@ -2394,14 +2391,6 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
-            modelBuilder.Entity("GodValley.Domain.Billing.Invoice", b =>
-                {
-                    b.HasOne("GodValley.Domain.Staff.Branch", null)
-                        .WithMany()
-                        .HasForeignKey("BranchId")
-                        .OnDelete(DeleteBehavior.SetNull);
-                });
-
             modelBuilder.Entity("GodValley.Domain.Billing.InvoiceCharge", b =>
                 {
                     b.HasOne("GodValley.Domain.Billing.Invoice", null)
@@ -2466,11 +2455,6 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("GodValley.Domain.Inventory.InventoryItem", b =>
                 {
-                    b.HasOne("GodValley.Domain.Staff.Branch", null)
-                        .WithMany()
-                        .HasForeignKey("BranchId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
                     b.HasOne("GodValley.Domain.Inventory.UnitOfMeasure", "Unit")
                         .WithMany()
                         .HasForeignKey("UnitId")
@@ -2515,14 +2499,6 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Category");
-                });
-
-            modelBuilder.Entity("GodValley.Domain.Restaurant.FoodOrder", b =>
-                {
-                    b.HasOne("GodValley.Domain.Staff.Branch", null)
-                        .WithMany()
-                        .HasForeignKey("BranchId")
-                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("GodValley.Domain.Restaurant.FoodOrderItem", b =>
@@ -2578,14 +2554,6 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Navigation("Department");
 
                     b.Navigation("Designation");
-                });
-
-            modelBuilder.Entity("GodValley.Domain.Tasks.WorkTask", b =>
-                {
-                    b.HasOne("GodValley.Domain.Staff.Branch", null)
-                        .WithMany()
-                        .HasForeignKey("BranchId")
-                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>

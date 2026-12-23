@@ -20,23 +20,38 @@ public class WorkTask : AggregateRoot, IBranchOwned
     public DateTime? CompletedAtUtc { get; private set; }
     /// <summary>The branch the work is for: the assignee's, or the one chosen while nobody is assigned.</summary>
     public Guid? BranchId { get; private set; }
+    /// <summary>How long before the deadline the assignee is reminded. 0 means no reminder.</summary>
+    public int RemindMinutesBefore { get; private set; } = DefaultReminder;
+    public DateTime? ReminderSentAtUtc { get; private set; }
+    public DateTime? OverdueNotifiedAtUtc { get; private set; }
+    /// <summary>The booking and booked service this task was made for, such as an airport pickup.</summary>
+    public Guid? BookingId { get; private set; }
+    public Guid? ServiceId { get; private set; }
+
+    public const int DefaultReminder = 60;
 
     private WorkTask() { }
 
     public WorkTask(string code, string title, DateTime startAt, DateTime dueAt, TaskPriority priority, TaskCategory category,
-        string? details, Guid? assignedToStaffId, string? assignedToName, string? assignedByName, string? assignedByUserId = null)
+        string? details, Guid? assignedToStaffId, string? assignedToName, string? assignedByName, string? assignedByUserId = null,
+        int remindMinutesBefore = DefaultReminder)
     {
         Code = Guard.NotEmpty(code, "Code", 30);
         AssignedByName = assignedByName;
         AssignedByUserId = assignedByUserId;
-        Update(title, startAt, dueAt, priority, category, details, assignedToStaffId, assignedToName);
+        Update(title, startAt, dueAt, priority, category, details, assignedToStaffId, assignedToName, remindMinutesBefore);
     }
 
     public void Update(string title, DateTime startAt, DateTime dueAt, TaskPriority priority, TaskCategory category,
-        string? details, Guid? assignedToStaffId, string? assignedToName)
+        string? details, Guid? assignedToStaffId, string? assignedToName, int remindMinutesBefore = DefaultReminder)
     {
         Title = Guard.NotEmpty(title, "Title", 200);
         if (dueAt < startAt) throw new DomainException("Due date must be after the start date.");
+        if (remindMinutesBefore is < 0 or > 60 * 24 * 30) throw new DomainException("The reminder can be at most 30 days before the deadline.");
+        // A new deadline or a new person needs its own reminder.
+        if (dueAt != DueAt || remindMinutesBefore != RemindMinutesBefore || assignedToStaffId != AssignedToStaffId)
+            (ReminderSentAtUtc, OverdueNotifiedAtUtc) = (null, null);
+        RemindMinutesBefore = remindMinutesBefore;
         StartAt = startAt;
         DueAt = dueAt;
         Priority = priority;
@@ -47,6 +62,33 @@ public class WorkTask : AggregateRoot, IBranchOwned
     }
 
     public void SetBranch(Guid? branchId) => BranchId = branchId;
+
+    /// <summary>Marks the task as belonging to a service on a booking, so it follows changes to that booking.</summary>
+    public void LinkToBooking(Guid bookingId, Guid serviceId) => (BookingId, ServiceId) = (bookingId, serviceId);
+
+    /// <summary>A staff member takes a task nobody has yet.</summary>
+    public void Take(Guid staffId, string staffName)
+    {
+        if (Status == WorkTaskStatus.Completed) throw new DomainException("This task is already completed.");
+        if (AssignedToStaffId is not null) throw new DomainException($"This task is already assigned to {AssignedToName}.");
+        AssignedToStaffId = staffId;
+        AssignedToName = staffName;
+        // The reminder may have gone to the managers before anyone had the task.
+        ReminderSentAtUtc = null;
+    }
+
+    /// <summary>Puts the task back for someone else to take.</summary>
+    public void Release()
+    {
+        AssignedToStaffId = null;
+        AssignedToName = null;
+        ReminderSentAtUtc = null;
+    }
+
+    public bool IsOverdue(DateTime localNow) => Status != WorkTaskStatus.Completed && Category != TaskCategory.Event && DueAt <= localNow;
+
+    public void MarkReminded(DateTime nowUtc) => ReminderSentAtUtc = nowUtc;
+    public void MarkOverdueNotified(DateTime nowUtc) => OverdueNotifiedAtUtc = nowUtc;
 
     public void Complete(DateTime nowUtc)
     {
@@ -69,6 +111,6 @@ public class WorkTask : AggregateRoot, IBranchOwned
 
 public enum TaskPriority { Low = 0, Medium = 1, High = 2 }
 
-public enum TaskCategory { Task = 0, Event = 1, Personal = 2, Resort = 3 }
+public enum TaskCategory { Task = 0, Event = 1, Personal = 2, Resort = 3, CustomerService = 4 }
 
 public enum WorkTaskStatus { Pending = 0, InProgress = 1, Completed = 2 }

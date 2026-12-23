@@ -94,13 +94,14 @@ public class PackageService(IAppDbContext db)
         else service = await db.AdditionalServices.FirstOrDefaultAsync(s => s.Id == input.Id, ct) ?? throw new NotFoundException("Service");
         service.Update(input.Title, input.Description, input.Rate, input.PricingUnit, input.IsActive, input.IsBestseller);
         service.SetImage(input.Image);
+        service.SetCreatesTask(input.CreatesTask);
         await db.SaveChangesAsync(ct);
     }
 
     public static AdditionalServiceInput ToInput(AdditionalService s) => new()
     {
         Id = s.Id, Code = s.Code, Title = s.Title, Description = s.Description, Rate = s.Rate,
-        PricingUnit = s.PricingUnit, IsActive = s.IsActive, IsBestseller = s.IsBestseller, Image = s.Image,
+        PricingUnit = s.PricingUnit, IsActive = s.IsActive, IsBestseller = s.IsBestseller, Image = s.Image, CreatesTask = s.CreatesTask,
     };
 }
 
@@ -164,5 +165,6 @@ public class AdditionalServiceInput
     public ServicePricingUnit PricingUnit { get; set; } = ServicePricingUnit.PerGuest;
     public bool IsActive { get; set; } = true;
     public bool IsBestseller { get; set; }
+    public bool CreatesTask { get; set; }
     public string? Image { get; set; }
 }
