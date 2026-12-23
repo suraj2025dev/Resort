@@ -110,6 +110,8 @@ h1:focus { outline: none; }
 .admin-content { padding: .5rem 1.5rem 7rem; flex: 1; position: relative; z-index: 1; }
 .admin-skyline { position: absolute; left: 0; right: 0; bottom: 0; height: 110px; background: url('images/site/skyline.png') bottom center / auto 100% repeat-x; opacity: .35; pointer-events: none; }
 .admin-title { font-weight: 900; text-transform: uppercase; letter-spacing: .03em; font-size: 1.15rem; margin: .5rem 0 1rem; }
+.admin-shell a.record-link { color: var(--ad-accent); text-decoration: none; }
+.admin-shell a.record-link:hover { text-decoration: underline; }
 .panel { background: var(--ad-panel); border: 1px solid var(--ad-border); border-radius: 12px; padding: 1.1rem; }
 .todo-list { list-style: none; margin: 0; padding: 0; max-height: 26rem; overflow: auto; }
 .todo-item { display: flex; gap: .75rem; align-items: flex-start; padding: .65rem .75rem; border-left: 3px solid transparent; border-bottom: 1px solid var(--ad-border); }
