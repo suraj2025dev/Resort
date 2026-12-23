@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
+using GodValley.Application.Features.Branches;
 using GodValley.Application.Features.Notifications;
 using GodValley.Domain.Common;
 using GodValley.Domain.Notifications;
@@ -18,10 +19,13 @@ public class TaskInput
     public TaskPriority Priority { get; set; } = TaskPriority.Medium;
     public TaskCategory Category { get; set; } = TaskCategory.Task;
     public Guid? AssignedToStaffId { get; set; }
+    /// <summary>Used while nobody is assigned; otherwise the task is for the assignee's branch.</summary>
+    public Guid? BranchId { get; set; }
     [StringLength(4000)] public string? Details { get; set; }
 }
 
-public class TaskService(IAppDbContext db, ICodeGenerator codes, ICurrentUser user, IClock clock, NotificationService notifications)
+public class TaskService(IAppDbContext db, ICodeGenerator codes, ICurrentUser user, IClock clock, NotificationService notifications,
+    BranchService branches)
 {
     private bool SeesAll => user.Can(Permissions.TasksManage);
 
@@ -60,14 +64,22 @@ public class TaskService(IAppDbContext db, ICodeGenerator codes, ICurrentUser us
     {
         user.Demand("You don't have access to assign tasks.", Permissions.TasksManage);
         string? assigneeName = null;
+        Guid? branchId = null;
         if (input.AssignedToStaffId is { } sid)
-            assigneeName = await db.StaffMembers.Where(s => s.Id == sid).Select(s => s.FullName).FirstOrDefaultAsync(ct);
+        {
+            // Only staff of the user's own branch are found, unless the user is the administrator.
+            var assignee = await db.StaffMembers.Where(s => s.Id == sid).Select(s => new { s.FullName, s.BranchId }).FirstOrDefaultAsync(ct)
+                           ?? throw new DomainException("Choose someone from your branch for this task.");
+            (assigneeName, branchId) = (assignee.FullName, assignee.BranchId);
+        }
+        branchId ??= await branches.RequireAsync(input.BranchId, "the task", ct);
         var start = DateTime.SpecifyKind(input.StartAt, DateTimeKind.Unspecified);
         var due = DateTime.SpecifyKind(input.DueAt, DateTimeKind.Unspecified);
         if (input.Id is null)
         {
             var task = new WorkTask(await codes.NextAsync("GVRT", 6, ct), input.Title, start, due, input.Priority, input.Category,
                 input.Details, input.AssignedToStaffId, assigneeName, user.DisplayName ?? user.UserName, user.UserId);
+            task.SetBranch(branchId);
             db.WorkTasks.Add(task);
             await NotifyAsync(task.AssignedToStaffId, "New task", task, ct);
         }
@@ -76,6 +88,7 @@ public class TaskService(IAppDbContext db, ICodeGenerator codes, ICurrentUser us
             var task = await db.WorkTasks.FirstOrDefaultAsync(t => t.Id == input.Id, ct) ?? throw new NotFoundException("Task");
             var (previous, old) = (task.AssignedToStaffId, (task.Title, task.StartAt, task.DueAt, task.Priority, task.Details));
             task.Update(input.Title, start, due, input.Priority, input.Category, input.Details, input.AssignedToStaffId, assigneeName);
+            task.SetBranch(branchId);
             if (previous != task.AssignedToStaffId)
             {
                 await NotifyAsync(previous, "Task given to someone else", task, ct);
@@ -90,7 +103,7 @@ public class TaskService(IAppDbContext db, ICodeGenerator codes, ICurrentUser us
     public static TaskInput ToInput(WorkTask t) => new()
     {
         Id = t.Id, Title = t.Title, StartAt = t.StartAt, DueAt = t.DueAt, Priority = t.Priority, Category = t.Category,
-        AssignedToStaffId = t.AssignedToStaffId, Details = t.Details,
+        AssignedToStaffId = t.AssignedToStaffId, BranchId = t.BranchId, Details = t.Details,
     };
 
     public Task CompleteAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, t => t.Complete(clock.UtcNow), "completed", ct);

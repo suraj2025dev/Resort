@@ -12,6 +12,7 @@
 <div class="panel">
     <div class="row g-2 mb-3">
         <div class="col-md-4"><input class="form-control" placeholder="Search name, code, email or phone" @bind="search" @bind:event="oninput" @bind:after="Reload" aria-label="Search" /></div>
+        <BranchFilter @bind-Value="branchId" @bind-Value:after="Reload" />
         <div class="col-md-3">
             <select class="form-select" @bind="department" @bind:after="Reload" aria-label="Department">
                 <option value="">All departments</option>
@@ -36,7 +37,7 @@
                             <div class="d-flex align-items-center gap-2">
                                 @if (s.Photo is not null) { <img src="@s.Photo" alt="" class="avatar" style="width:36px;height:36px;border-radius:50%;object-fit:cover" /> }
                                 else { <span class="avatar" style="width:36px;height:36px;font-size:.8rem">@Fmt.Initials(s.FullName)</span> }
-                                <span>@s.FullName</span>
+                                <span>@s.FullName@if (s.Branch is not null) { <div class="small text-muted-2">@s.Branch</div> }</span>
                             </div>
                         </td>
                         <td>@s.Code</td>
@@ -59,6 +60,7 @@
 
 @code {
     private string? search;
+    private Guid? branchId;
     private string department = "";
     private string status = "";
     private int page = 1;
@@ -78,6 +80,6 @@
     {
         EmploymentStatus? st = Enum.TryParse<EmploymentStatus>(status, out var x) ? x : null;
         Guid? dep = Guid.TryParse(department, out var d) ? d : null;
-        result = await Run.Do((StaffService s) => s.ListAsync(search, st, dep, page, 20));
+        result = await Run.Do((StaffService s) => s.ListAsync(search, st, dep, page, 20, branchId));
     }
 }

@@ -23,10 +23,13 @@ public class ActivityLogEntry : Entity
     /// <summary>The record this one belongs to (for example the invoice of an invoice line), so history can be shown together.</summary>
     public Guid? ParentId { get; private set; }
 
+    /// <summary>The branch the record belongs to. Null for what the whole resort shares, such as the menu.</summary>
+    public Guid? BranchId { get; private set; }
+
     private ActivityLogEntry() { }
 
     public ActivityLogEntry(DateTime atUtc, string? userId, string userName, ActivityAction action, string subject, Guid subjectId,
-        string? reference, string? details, Guid? parentId)
+        string? reference, string? details, Guid? parentId, Guid? branchId = null)
     {
         AtUtc = atUtc;
         UserId = userId;
@@ -37,6 +40,7 @@ public class ActivityLogEntry : Entity
         Reference = Trim(reference, 200);
         Details = Trim(details, 4000);
         ParentId = parentId;
+        BranchId = branchId;
     }
 
     private static string? Trim(string? value, int max) =>

@@ -64,7 +64,7 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
             var details = action == ActivityAction.Updated ? Changes(entry) : Summary(entry);
             if (action == ActivityAction.Updated && details is null) continue; // only timestamps changed
             context.Add(new ActivityLogEntry(now, currentUser?.UserId, userName, action, Friendly(entry.Metadata.ClrType.Name),
-                entry.Entity.Id, Reference(entry), details, Parent(entry)));
+                entry.Entity.Id, Reference(entry), details, Parent(entry), Branch(context, entry)));
         }
     }
 
@@ -130,6 +130,22 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
             var p = entry.Properties.FirstOrDefault(x => x.Metadata.Name == name && x.Metadata.IsForeignKey());
             if (p?.CurrentValue is Guid g && g != Guid.Empty) return g;
         }
+        return null;
+    }
+
+    /// <summary>The branch of the record or of what it is part of; for anything shared by the resort, the branch of the user.</summary>
+    private Guid? Branch(DbContext context, EntityEntry<Entity> entry)
+    {
+        for (EntityEntry? e = entry; e is not null; e = Owner(context, e))
+            if (e.Entity is IBranchOwned owned) return owned.BranchId;
+        return currentUser is { IsBranchLimited: true } ? currentUser.BranchId : null;
+    }
+
+    private static EntityEntry? Owner(DbContext context, EntityEntry entry)
+    {
+        foreach (var key in entry.Metadata.GetForeignKeys().Where(k => k.DeleteBehavior == DeleteBehavior.Cascade && k.Properties.Count == 1))
+            if (entry.Property(key.Properties[0].Name).CurrentValue is Guid id
+                && context.ChangeTracker.Entries<Entity>().FirstOrDefault(x => x.Entity.Id == id) is { } owner) return owner;
         return null;
     }
 

@@ -3,6 +3,8 @@
 @implements IDisposable
 @inject NavigationManager Nav
 @inject IRoleAccess Access
+@inject IStaffBranches StaffBranches
+@inject ServiceRunner Run
 
 <div class="admin-shell @(collapsed ? "collapsed" : "")">
     <aside class="admin-sidebar" aria-label="Admin menu">
@@ -91,7 +93,7 @@
                     <div class="admin-user" @onclick="() => userMenu = !userMenu">
                         <div class="text-end lh-sm">
                             <div class="fw-bold fs-6">@(context.User.FindFirst("full_name")?.Value ?? context.User.Identity?.Name)</div>
-                            <small class="text-muted-2">@RoleName</small>
+                            <small class="text-muted-2">@RoleName@(branchName is null ? "" : $" · {branchName}")</small>
                         </div>
                         <div class="avatar">@Fmt.Initials(context.User.FindFirst("full_name")?.Value ?? context.User.Identity?.Name)</div>
                         @if (userMenu)
@@ -110,6 +112,7 @@
             </div>
         </header>
         <div class="admin-content">
+            @if (noBranch) { <div class="alert alert-warning">@GodValley.Application.Features.Branches.BranchService.NoBranch</div> }
             @Body
         </div>
         <div class="admin-skyline" aria-hidden="true"></div>
@@ -127,6 +130,8 @@
 
     private bool collapsed;
     private bool userMenu;
+    private bool noBranch;
+    private string? branchName;
     private System.Security.Claims.ClaimsPrincipal? user;
 
     private bool Can(string permission) => Access.Allows(user, permission);
@@ -138,6 +143,11 @@
     protected override async Task OnParametersSetAsync()
     {
         if (AuthState is not null) user = (await AuthState).User;
+        if (!StaffBranches.InUse) return;
+        if (user?.IsInRole(Roles.Admin) == true) { branchName = "All branches"; return; }
+        var id = StaffBranches.BranchOf(user?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value);
+        noBranch = id is null;
+        branchName = id is null ? null : (await Run.Do((GodValley.Application.Features.Branches.BranchService s) => s.NamesAsync())).GetValueOrDefault(id.Value);
     }
 
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)

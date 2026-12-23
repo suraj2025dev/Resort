@@ -275,7 +275,7 @@ public class BookingService(
             foreach (var unit in room.Units.Where(u => unitIds.Contains(u.Id) && u.Status == RoomUnitStatus.InService).ToList())
                 room.SetUnitStatus(unit.Id, RoomUnitStatus.Cleaning);
         var numbers = string.Join(", ", booking.Rooms.SelectMany(r => r.Units).Select(u => u.RoomNumber));
-        await notifications.AddForPermissionAsync(Permissions.RoomsStatus, NotificationKind.Room, $"Room {numbers} needs cleaning{(booking.BranchName is null ? "" : $" at {booking.BranchName}")}",
+        await notifications.AddForPermissionAsync(Permissions.RoomsStatus, booking.BranchId, NotificationKind.Room, $"Room {numbers} needs cleaning{(booking.BranchName is null ? "" : $" at {booking.BranchName}")}",
             $"{booking.Guest.FullName} checked out.", "admin/rooms?tab=housekeeping", ct: ct);
         await db.SaveChangesAsync(ct);
     }
@@ -441,7 +441,7 @@ public class BookingService(
     private const string Denied = "You don't have access to manage bookings.";
 
     private Task NotifyAsync(Booking b, string what, CancellationToken ct) =>
-        notifications.AddForPermissionAsync(Permissions.BookingsManage, NotificationKind.Booking, $"{what}: {b.Guest.FullName}",
+        notifications.AddForPermissionAsync(Permissions.BookingsManage, b.BranchId, NotificationKind.Booking, $"{what}: {b.Guest.FullName}",
             $"#{b.Code}, {b.Stay.CheckIn:dd MMM} to {b.Stay.CheckOut:dd MMM}{(b.BranchName is null ? "" : $", {b.BranchName}")}", $"admin/bookings/{b.Id}", ct: ct);
 
     private async Task MutateAsync(Guid id, Action<Booking> action, CancellationToken ct)

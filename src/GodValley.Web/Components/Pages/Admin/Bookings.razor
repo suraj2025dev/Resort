@@ -51,7 +51,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        branches = await Run.Do((BranchService s) => s.ListAsync());
+        branches = await Run.Do((BranchService s) => s.ListMineAsync());
         if (!string.IsNullOrWhiteSpace(SearchParam)) filter.Search = SearchParam;
         await Load();
     }

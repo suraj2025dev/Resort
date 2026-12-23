@@ -50,7 +50,7 @@ public class PackageService(IAppDbContext db)
 
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
     {
-        if (await db.Bookings.AnyAsync(b => b.PackageId == id, ct))
+        if (await db.Bookings.IgnoreQueryFilters().AnyAsync(b => b.PackageId == id, ct))
             throw new DomainException("This package has bookings. Mark it inactive instead of deleting it.");
         var p = await db.Packages.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null) return;

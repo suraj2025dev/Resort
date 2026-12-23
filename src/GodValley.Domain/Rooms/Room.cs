@@ -90,7 +90,7 @@ public sealed record RoomDetails(decimal RatePerNight, int MaxAdults, int MaxChi
 }
 
 /// <summary>A physical room with its own number (for example A545), price, occupancy, description, amenities and photos.</summary>
-public class RoomUnit : Entity
+public class RoomUnit : Entity, IBranchOwned
 {
     /// <summary>The room type.</summary>
     public Guid RoomId { get; private set; }

@@ -19,10 +19,17 @@ namespace GodValley.Infrastructure.Persistence;
 /// the catalogue (rooms, packages, menu, tables, website text) taken from the approved designs.
 /// Every step only runs when its table is empty, so it is safe to run on each start-up.
 /// </summary>
-public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleManager<IdentityRole> roles, IRoleAccess access, IConfiguration config,
+public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleManager<IdentityRole> roles, IRoleAccess access, IStaffBranches staffBranches,
+    IConfiguration config,
     ILogger<DbSeeder> logger)
 {
     public async Task SeedAsync(CancellationToken ct = default)
+    {
+        await SeedDataAsync(ct);
+        await staffBranches.ReloadAsync(ct);
+    }
+
+    private async Task SeedDataAsync(CancellationToken ct)
     {
         await db.Database.MigrateAsync(ct);
         await SeedRolesAsync(ct);

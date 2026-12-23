@@ -98,6 +98,14 @@ Access is set per role under **Settings > Roles & Access**: tick the features a 
 
 Staff logins are created from **Staffs > Create Staff** (or later from the staff member's edit page) by ticking *Create a login* and choosing a role. People can only give roles, and edit roles, whose access is within their own.
 
+### Branch separation
+
+The role decides *what* someone can do, their branch decides *where*. Every staff member belongs to one branch and only sees and handles its bookings, table reservations, rooms, tables, orders, tickets, bills, revenue, stock, tasks, staff, activity log and notifications. Only the **Admin** role works across all branches; Admin pages have a branch filter. A changed branch applies right away, and the person's unfinished tasks move along.
+
+- Enforced in `AppDbContext`: a query filter on every `IBranchOwned` record, and a check on every save. New records that belong to a branch should implement `IBranchOwned`. Guests on the website and background work are not limited.
+- Room types, menu, packages, extra services, taxes, website content, vendors, customer accounts and roles are shared by the whole resort, so anyone whose role allows it can change them.
+- Without an active branch the resort is one location and nobody is limited. The first active branch takes over all existing records and staff.
+
 Features are defined in `src/GodValley.Application/Abstractions/Permissions.cs`. Pages use the keys as authorization policies and the services check them again with `ICurrentUser.Demand`.
 
 ## Business rules worth knowing

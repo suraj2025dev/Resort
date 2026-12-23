@@ -58,7 +58,7 @@ public abstract class AppComponentBase : ComponentBase
     /// <summary>Active branches for a staff form, starting with the signed-in person's own branch when they have one.</summary>
     protected async Task<(IReadOnlyList<Branch> Branches, Guid? Selected)> LoadBranchesAsync()
     {
-        var branches = (await Run.Do((BranchService s) => s.ListAsync())).Where(b => b.IsActive).ToList();
+        var branches = (await Run.Do((BranchService s) => s.ListMineAsync())).Where(b => b.IsActive).ToList();
         if (branches.Count <= 1) return (branches, branches.FirstOrDefault()?.Id);
         var userId = AuthState is null ? null : (await AuthState).User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
         var own = userId is null ? null : (await Run.Do((StaffService s) => s.GetByUserIdAsync(userId)))?.BranchId;

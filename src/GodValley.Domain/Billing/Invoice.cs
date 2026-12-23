@@ -4,7 +4,7 @@ using GodValley.Domain.Common;
 namespace GodValley.Domain.Billing;
 
 /// <summary>A tax invoice issued when a guest pays, either for a resort stay or for a restaurant order.</summary>
-public class Invoice : AggregateRoot
+public class Invoice : AggregateRoot, IBranchOwned
 {
     private readonly List<InvoiceLine> _lines = [];
     private readonly List<InvoiceCharge> _charges = [];
@@ -13,6 +13,9 @@ public class Invoice : AggregateRoot
     public InvoiceKind Kind { get; private set; }
     public Guid? BookingId { get; private set; }
     public Guid? FoodOrderId { get; private set; }
+    /// <summary>The branch of the booking or order it settles.</summary>
+    public Guid? BranchId { get; private set; }
+    public string? BranchName { get; private set; }
     public string Reference { get; private set; } = "";
     public ContactDetails BillTo { get; private set; } = null!;
     public DateTime IssuedAtUtc { get; private set; }
@@ -56,6 +59,12 @@ public class Invoice : AggregateRoot
             VatRate = taxPolicy.VatRate,
             Status = InvoiceStatus.Draft,
         };
+
+    public void SetBranch(Guid? branchId, string? branchName)
+    {
+        BranchId = branchId;
+        BranchName = Guard.Optional(branchName, "Branch", 100);
+    }
 
     public void AddLine(string section, string particular, decimal quantity, decimal rate)
     {

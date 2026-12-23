@@ -1,5 +1,6 @@
 @inherits AppComponentBase
 @using GodValley.Application.Features.Branches
+@inject IStaffBranches StaffBranches
 @using GodValley.Domain.Staff
 
 <Alerts Error="@(form is null ? ErrorMessage : null)" Success="@SuccessMessage" OnDismiss="ClearMessages" />
@@ -9,7 +10,7 @@
             With two or more branches on the website, the contact page shows a section for each one and guests choose a location before booking a room or table.
             With one branch, the website shows the contact details from <a href="admin/settings/general">General settings</a>.
         </p>
-        <button class="btn btn-accent" @onclick="New"><i class="bi bi-plus-lg"></i> New branch</button>
+        @if (canAdd) { <button class="btn btn-accent" @onclick="New"><i class="bi bi-plus-lg"></i> New branch</button> }
     </div>
     <div class="table-responsive">
         <table class="table table-hover align-middle">
@@ -26,7 +27,7 @@
                         <td>@(br.IsPublic ? "Shown" : "Hidden")</td>
                         <td class="text-end text-nowrap">
                             <button class="action-btn" title="Edit" @onclick="() => { ClearMessages(); form = BranchInput.From(br); }"><i class="bi bi-pencil-square"></i></button>
-                            <button class="action-btn danger" title="Delete" @onclick="() => deleting = br"><i class="bi bi-trash"></i></button>
+                            @if (canAdd) { <button class="action-btn danger" title="Delete" @onclick="() => deleting = br"><i class="bi bi-trash"></i></button> }
                         </td>
                     </tr>
                 }
@@ -65,13 +66,19 @@
 <ConfirmDialog Show="deleting is not null" ShowChanged='v => { if (!v) deleting = null; }' Message="@($"Delete branch {deleting?.Title}?")" ConfirmText="Delete" OnConfirm="Delete" />
 
 @code {
+    /// <summary>Staff of one branch can only edit that branch.</summary>
+    private bool canAdd;
     private List<Branch> branches = [];
     private BranchInput? form;
     private Branch? deleting;
 
-    protected override Task OnInitializedAsync() => Load();
+    protected override async Task OnInitializedAsync()
+    {
+        canAdd = !StaffBranches.InUse || (AuthState is not null && (await AuthState).User.IsInRole(Roles.Admin));
+        await Load();
+    }
 
-    private async Task Load() => branches = await Run.Do((BranchService s) => s.ListAsync());
+    private async Task Load() => branches = await Run.Do((BranchService s) => s.ListMineAsync());
 
     private async Task New()
     {

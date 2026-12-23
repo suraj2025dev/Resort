@@ -230,6 +230,7 @@ public class FoodOrderConfig : IEntityTypeConfiguration<FoodOrder>
     public void Configure(EntityTypeBuilder<FoodOrder> b)
     {
         b.IgnoreEvents();
+        b.HasOne<Branch>().WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.SetNull);
         b.HasIndex(x => x.Code).IsUnique();
         b.HasIndex(x => x.Status);
         b.HasIndex(x => x.BookingId);
@@ -256,6 +257,7 @@ public class InvoiceConfig : IEntityTypeConfiguration<Invoice>
     public void Configure(EntityTypeBuilder<Invoice> b)
     {
         b.IgnoreEvents();
+        b.HasOne<Branch>().WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.SetNull);
         b.HasIndex(x => x.InvoiceNumber).IsUnique();
         b.HasIndex(x => x.IssuedAtUtc);
         b.ComplexProperty(x => x.BillTo, c => c.Contact<Invoice>());
@@ -325,6 +327,7 @@ public class WorkTaskConfig : IEntityTypeConfiguration<WorkTask>
     public void Configure(EntityTypeBuilder<WorkTask> b)
     {
         b.IgnoreEvents();
+        b.HasOne<Branch>().WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.SetNull);
         b.HasIndex(x => x.Code).IsUnique();
         b.Property(x => x.Details).HasMaxLength(4000);
         // Task times are resort-local wall-clock times.
@@ -341,7 +344,9 @@ public class InventoryItemConfig : IEntityTypeConfiguration<InventoryItem>
     public void Configure(EntityTypeBuilder<InventoryItem> b)
     {
         b.IgnoreEvents();
-        b.HasIndex(x => x.Code).IsUnique();
+        b.HasOne<Branch>().WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
+        // Two branches may stock the same item.
+        b.HasIndex(x => new { x.BranchId, x.Code }).IsUnique();
         b.HasOne(x => x.Unit).WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Transactions).WithOne().HasForeignKey(t => t.InventoryItemId).OnDelete(DeleteBehavior.Cascade);
         b.Navigation(x => x.Transactions).UsePropertyAccessMode(PropertyAccessMode.Field);
@@ -402,6 +407,7 @@ public class ActivityLogEntryConfig : IEntityTypeConfiguration<GodValley.Domain.
     {
         b.ToTable("ActivityLog");
         b.Property(x => x.Details).HasMaxLength(4000);
+        b.HasIndex(x => new { x.BranchId, x.AtUtc });
         b.HasIndex(x => x.AtUtc);
         b.HasIndex(x => x.SubjectId);
         b.HasIndex(x => x.ParentId);

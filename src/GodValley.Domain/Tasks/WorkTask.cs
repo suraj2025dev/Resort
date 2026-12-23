@@ -3,7 +3,7 @@ using GodValley.Domain.Common;
 namespace GodValley.Domain.Tasks;
 
 /// <summary>A task or calendar event assigned to a staff member.</summary>
-public class WorkTask : AggregateRoot
+public class WorkTask : AggregateRoot, IBranchOwned
 {
     public string Code { get; private set; } = "";
     public string Title { get; private set; } = "";
@@ -18,6 +18,8 @@ public class WorkTask : AggregateRoot
     public string? AssignedByUserId { get; private set; }
     public WorkTaskStatus Status { get; private set; } = WorkTaskStatus.Pending;
     public DateTime? CompletedAtUtc { get; private set; }
+    /// <summary>The branch the work is for: the assignee's, or the one chosen while nobody is assigned.</summary>
+    public Guid? BranchId { get; private set; }
 
     private WorkTask() { }
 
@@ -43,6 +45,8 @@ public class WorkTask : AggregateRoot
         AssignedToStaffId = assignedToStaffId;
         AssignedToName = assignedToName;
     }
+
+    public void SetBranch(Guid? branchId) => BranchId = branchId;
 
     public void Complete(DateTime nowUtc)
     {

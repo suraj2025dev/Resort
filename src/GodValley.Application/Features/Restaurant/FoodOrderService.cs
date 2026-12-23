@@ -50,7 +50,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
             var table = await db.DiningTables.FirstOrDefaultAsync(t => t.Id == tableId, ct) ?? throw new NotFoundException("Table");
             if (!table.IsActive) throw new DomainException($"{table.Title} is not in use.");
             order = FoodOrder.ForTable(await codes.NextAsync("GVO", 6, ct), table, customerName, phone, note, user.ToActor());
-            order.SetBranch(await db.Branches.Where(b => b.Id == table.BranchId).Select(b => b.Title).FirstOrDefaultAsync(ct));
+            order.SetBranch(table.BranchId, await db.Branches.Where(b => b.Id == table.BranchId).Select(b => b.Title).FirstOrDefaultAsync(ct));
             db.FoodOrders.Add(order);
         }
         else
@@ -77,7 +77,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
         if (!assigned.Contains(roomNumber)) throw new DomainException($"Room {roomNumber} is not part of booking {booking.Code}.");
         var order = FoodOrder.ForRoom(await codes.NextAsync("GVO", 6, ct), booking.Id, booking.Code, roomNumber, booking.Guest.FullName,
             booking.Guest.Phone, note, user.ToActor());
-        order.SetBranch(booking.BranchName);
+        order.SetBranch(booking.BranchId, booking.BranchName);
         db.FoodOrders.Add(order);
         await AddItemsAsync(order, items, ct);
         await db.SaveChangesAsync(ct);
@@ -116,7 +116,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
             var bar = station == PrepStation.Bar;
             var code = await codes.NextAsync(bar ? "BOT" : "KOT", 6, ct);
             var items = order.IssueTicket(station, code, clock.UtcNow);
-            await notifications.AddForPermissionAsync(bar ? Permissions.TicketsBar : Permissions.TicketsKitchen, NotificationKind.Ticket,
+            await notifications.AddForPermissionAsync(bar ? Permissions.TicketsBar : Permissions.TicketsKitchen, order.BranchId, NotificationKind.Ticket,
                 $"New {code}: {Where(order)}", string.Join(", ", items.Select(i => $"{i.Quantity} x {i.Title}")),
                 "admin/restaurant/tickets", skipRolesWith: Permissions.OrdersOverride, ct: ct);
         }
@@ -175,7 +175,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
         var (title, message) = ($"{what}: {item.Quantity} x {item.Title}, {Where(order)}", $"#{order.Code}, by {user.ToActor().Name}");
         notifications.AddForUser(order.PlacedByUserId, NotificationKind.Order, title, message, $"admin/restaurant/orders/{order.Id}");
         await notifications.AddForPermissionAsync(item.Station == PrepStation.Bar ? Permissions.TicketsBar : Permissions.TicketsKitchen,
-            NotificationKind.Ticket, title, message, "admin/restaurant/tickets", skipRolesWith: Permissions.OrdersOverride, ct: ct);
+            order.BranchId, NotificationKind.Ticket, title, message, "admin/restaurant/tickets", skipRolesWith: Permissions.OrdersOverride, ct: ct);
     }
 
     private static string Where(FoodOrder o) => (o.Type == FoodOrderType.DineIn ? $"Table {o.TableTitle}" : $"Room {o.RoomNumber}") + At(o);
@@ -212,7 +212,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
         notifications.AddForUser(order.PlacedByUserId, NotificationKind.Order, title, message, $"admin/restaurant/orders/{order.Id}");
         foreach (var station in order.Items.Where(i => i.Status == FoodItemStatus.Cooking).Select(i => i.Station).Distinct())
             await notifications.AddForPermissionAsync(station == PrepStation.Bar ? Permissions.TicketsBar : Permissions.TicketsKitchen,
-                NotificationKind.Ticket, title, message, "admin/restaurant/tickets", skipRolesWith: Permissions.OrdersOverride, ct: ct);
+                order.BranchId, NotificationKind.Ticket, title, message, "admin/restaurant/tickets", skipRolesWith: Permissions.OrdersOverride, ct: ct);
         await db.SaveChangesAsync(ct);
     }
 
@@ -233,10 +233,11 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
     }
 
     public async Task<PagedResult<FoodOrderRowDto>> ListAsync(FoodOrderType? type, FoodOrderStatus? status, string? search, int page,
-        int pageSize, CancellationToken ct = default)
+        int pageSize, Guid? branchId = null, CancellationToken ct = default)
     {
         var q = db.FoodOrders.AsNoTracking();
         if (type is not null) q = q.Where(o => o.Type == type);
+        if (branchId is not null) q = q.Where(o => o.BranchId == branchId);
         if (status is not null) q = q.Where(o => o.Status == status);
         if (!string.IsNullOrWhiteSpace(search))
         {

@@ -173,7 +173,7 @@
     {
         ClearMessages();
         types = await Run.Do((RoomService s) => s.ListTypesAsync());
-        branches = await Run.Do((BranchService s) => s.ListAsync());
+        branches = await Run.Do((BranchService s) => s.ListMineAsync());
         allUnits = id is null ? await Run.Do((RoomService s) => s.ListUnitsAsync(null, null)) : [];
         await Attempt(async () => editor = id is null ? new RoomInput() : await Run.Do((RoomService s) => s.GetRoomInputAsync(id.Value)));
     }

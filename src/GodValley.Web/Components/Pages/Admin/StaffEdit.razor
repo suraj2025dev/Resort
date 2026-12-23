@@ -38,7 +38,7 @@
             <div class="panel mt-3">
                 <h2 class="h6 mb-3">Official information</h2>
                 <div class="row g-2">
-                    <div class="col-md-4"><label class="form-label" for="st-br">Branch</label><InputSelect id="st-br" class="form-select" @bind-Value="input.BranchId"><option value="">Select</option>@foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }</InputSelect></div>
+                    <div class="col-md-4"><label class="form-label" for="st-br">Branch @if (branches.Count > 0) { <text>*</text> }</label><InputSelect id="st-br" class="form-select" @bind-Value="input.BranchId"><option value="">Select</option>@foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }</InputSelect><div class="small text-muted-2 mt-1">@(input.Role == Roles.Admin ? "Admin logins work across all branches." : "This person only sees and handles this branch's work.")</div></div>
                     <div class="col-md-4"><label class="form-label" for="st-dep">Department</label><InputSelect id="st-dep" class="form-select" @bind-Value="input.DepartmentId"><option value="">Select</option>@foreach (var d in departments) { <option value="@d.Id">@d.Title</option> }</InputSelect></div>
                     <div class="col-md-4"><label class="form-label" for="st-des">Designation</label><InputSelect id="st-des" class="form-select" @bind-Value="input.DesignationId"><option value="">Select</option>@foreach (var d in designations) { <option value="@d.Id">@d.Title</option> }</InputSelect></div>
                     <div class="col-md-4"><label class="form-label" for="st-sup">Supervisor</label><InputSelect id="st-sup" class="form-select" @bind-Value="input.SupervisorId"><option value="">None</option>@foreach (var s in supervisors.Where(s => s.Id != Id)) { <option value="@s.Id">@s.FullName</option> }</InputSelect></div>
@@ -111,7 +111,7 @@
     protected override async Task OnParametersSetAsync()
     {
         roles = await Run.Do((StaffRoleService s) => s.ListAssignableAsync());
-        branches = await Run.Do((StaffService s) => s.ListBranchesAsync());
+        branches = await Run.Do((GodValley.Application.Features.Branches.BranchService s) => s.ListMineAsync());
         departments = await Run.Do((StaffService s) => s.ListDepartmentsAsync());
         designations = await Run.Do((StaffService s) => s.ListDesignationsAsync());
         supervisors = await Run.Do((StaffService s) => s.ListActiveAsync());
@@ -121,7 +121,7 @@
             input = await Run.Do((StaffService s) => s.GetInputAsync(id));
             photos = input.Photo is null ? [] : [input.Photo];
         }
-        else input = new StaffInput { JoinDate = Clock.Today };
+        else input = new StaffInput { JoinDate = Clock.Today, BranchId = branches.Count == 1 ? branches[0].Id : null };
     }
 
     private async Task Save()

@@ -57,7 +57,7 @@ public class Dish : AggregateRoot
     public void SetImage(string? image) => Image = image;
 }
 
-public class DiningTable : AggregateRoot
+public class DiningTable : AggregateRoot, IBranchOwned
 {
     public string Title { get; private set; } = "";
     public string ShortCode { get; private set; } = "";

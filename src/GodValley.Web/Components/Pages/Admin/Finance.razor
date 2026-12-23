@@ -7,6 +7,7 @@
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
     <h1 class="admin-title">Revenue</h1>
     <div class="d-flex gap-2 align-items-center">
+        <BranchFilter Class="flex-shrink-0" @bind-Value="branchId" @bind-Value:after="Load" />
         <input type="date" class="form-control" @bind="from" @bind:after="Load" aria-label="From" />
         <span>to</span>
         <input type="date" class="form-control" @bind="to" @bind:after="Load" aria-label="To" />
@@ -50,6 +51,7 @@
 }
 
 @code {
+    private Guid? branchId;
     private DateOnly from;
     private DateOnly to;
     private RevenueSummaryDto? summary;
@@ -66,6 +68,6 @@
     private async Task Load()
     {
         if (to < from) (from, to) = (to, from);
-        summary = await Run.Do((BillingService s) => s.RevenueAsync(from, to));
+        summary = await Run.Do((BillingService s) => s.RevenueAsync(from, to, branchId));
     }
 }

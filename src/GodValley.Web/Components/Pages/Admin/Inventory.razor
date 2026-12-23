@@ -20,6 +20,7 @@
         case "stock":
             <div class="d-flex flex-wrap gap-2 mb-3">
                 <input class="form-control" style="max-width:260px" placeholder="Search item" @bind="search" @bind:event="oninput" @bind:after="Load" aria-label="Search" />
+                <BranchFilter Class="flex-shrink-0" @bind-Value="branchId" @bind-Value:after="Load" />
                 <label class="form-check align-self-center ms-2"><input type="checkbox" class="form-check-input" @bind="lowOnly" @bind:after="Load" /> Low stock only</label>
                 <div class="ms-auto d-flex gap-2">
                     <button class="btn btn-ghost" @onclick="() => OpenMovement(StockTransactionType.Usage)"><i class="bi bi-box-arrow-up"></i> Record usage</button>
@@ -35,7 +36,7 @@
                         {
                             var row = s;
                             <tr>
-                                <td>@row.Code</td><td>@row.Name</td><td>@row.Category</td>
+                                <td>@row.Code</td><td>@row.Name@if (row.BranchName is not null) { <div class="small text-muted-2">@row.BranchName</div> }</td><td>@row.Category</td>
                                 <td class="text-end">@row.QuantityOnHand.ToString("0.###") @row.Unit</td>
                                 <td class="text-end">@row.ReorderLevel.ToString("0.###")</td>
                                 <td class="text-end">@Fmt.Npr(row.LastUnitPrice)</td>
@@ -53,6 +54,7 @@
         case "usage":
             <div class="d-flex gap-2 mb-3">
                 <input class="form-control" style="max-width:260px" placeholder="Search item" @bind="search" @bind:event="oninput" @bind:after="Load" aria-label="Search" />
+                <BranchFilter Class="flex-shrink-0" @bind-Value="branchId" @bind-Value:after="Reload" />
                 <button class="btn btn-accent ms-auto" @onclick="OpenMovementForView"><i class="bi bi-plus-lg"></i> Record @view</button>
             </div>
             <div class="table-responsive">
@@ -62,7 +64,7 @@
                         @foreach (var t in transactions.Items)
                         {
                             <tr>
-                                <td>@Fmt.Date(t.Date)</td><td>@t.ItemCode · @t.ItemName</td><td class="text-end">@t.Quantity.ToString("0.###") @t.Unit</td>
+                                <td>@Fmt.Date(t.Date)</td><td>@t.ItemCode · @t.ItemName@if (t.BranchName is not null) { <div class="small text-muted-2">@t.BranchName</div> }</td><td class="text-end">@t.Quantity.ToString("0.###") @t.Unit</td>
                                 @if (view == "purchase") { <td class="text-end">@Fmt.Npr(t.UnitPrice)</td><td class="text-end">@Fmt.Npr(t.Total)</td><td>@t.Vendor</td><td>@t.LotNumber</td><td>@(t.ExpiryDate is { } e ? Fmt.Date(e) : "")</td> }
                                 <td>@t.Note</td>
                             </tr>
@@ -113,6 +115,10 @@
                 <div class="col-6"><label class="form-label" for="it-cat">Category</label><input id="it-cat" class="form-control" @bind="item.Category" placeholder="Kitchen, Housekeeping..." /></div>
                 <div class="col-3"><label class="form-label" for="it-unit">Unit</label><select id="it-unit" class="form-select" @bind="item.UnitId"><option value="@Guid.Empty">Select</option>@foreach (var u in units) { <option value="@u.Id">@u.Symbol</option> }</select></div>
                 <div class="col-3"><label class="form-label" for="it-re">Reorder at</label><input id="it-re" type="number" class="form-control" @bind="item.ReorderLevel" /></div>
+                @if (branches.Count > 1)
+                {
+                    <div class="col-12"><label class="form-label" for="it-br">Branch</label><select id="it-br" class="form-select" @bind="item.BranchId"><option value="">Select</option>@foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }</select></div>
+                }
             </div>
         }
     </ChildContent>
@@ -124,7 +130,7 @@
         @if (movement is not null)
         {
             <div class="row g-2">
-                <div class="col-12"><label class="form-label" for="mv-item">Item</label><select id="mv-item" class="form-select" @bind="movement.ItemId"><option value="@Guid.Empty">Select</option>@foreach (var s in allItems) { <option value="@s.Id">@s.Code · @s.Name (@s.QuantityOnHand.ToString("0.###") @s.Unit)</option> }</select></div>
+                <div class="col-12"><label class="form-label" for="mv-item">Item</label><select id="mv-item" class="form-select" @bind="movement.ItemId"><option value="@Guid.Empty">Select</option>@foreach (var s in allItems) { <option value="@s.Id">@s.Code · @s.Name@(branches.Count > 1 && s.BranchName is not null ? $" · {s.BranchName}" : "") (@s.QuantityOnHand.ToString("0.###") @s.Unit)</option> }</select></div>
                 <div class="col-6"><label class="form-label" for="mv-qty">Quantity</label><input id="mv-qty" type="number" class="form-control" @bind="movement.Quantity" /></div>
                 <div class="col-6"><label class="form-label" for="mv-date">Date</label><input id="mv-date" type="date" class="form-control" @bind="movement.Date" /></div>
                 @if (movementType == StockTransactionType.Purchase)
@@ -181,6 +187,8 @@
     private string view = "stock";
     private string? search;
     private bool lowOnly;
+    private Guid? branchId;
+    private List<GodValley.Domain.Staff.Branch> branches = [];
     private int page = 1;
     private IReadOnlyList<StockRowDto> stock = [];
     private IReadOnlyList<StockRowDto> allItems = [];
@@ -194,7 +202,7 @@
     private VendorForm? vendor;
     private UnitForm? unit;
 
-    private sealed class ItemForm { public Guid? Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string? Category { get; set; } public Guid UnitId { get; set; } public decimal ReorderLevel { get; set; } }
+    private sealed class ItemForm { public Guid? Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string? Category { get; set; } public Guid UnitId { get; set; } public Guid? BranchId { get; set; } public decimal ReorderLevel { get; set; } }
     private sealed class UnitForm { public Guid? Id; public string Title { get; set; } = ""; public string Symbol { get; set; } = ""; }
     private sealed class VendorForm
     {
@@ -207,19 +215,21 @@
     {
         units = await Run.Do((InventoryService s) => s.ListUnitsAsync());
         vendors = await Run.Do((InventoryService s) => s.ListVendorsAsync());
+        branches = await Run.Do((GodValley.Application.Features.Branches.BranchService s) => s.ListMineAsync());
         await Load();
     }
 
     private Task SetView(string v) { view = v; page = 1; search = null; ClearMessages(); return Load(); }
+    private Task Reload() { page = 1; return Load(); }
     private Task Go(int p) { page = p; return Load(); }
 
     private async Task Load()
     {
         switch (view)
         {
-            case "stock": stock = await Run.Do((InventoryService s) => s.ListStockAsync(search, lowOnly)); break;
-            case "purchase": transactions = await Run.Do((InventoryService s) => s.ListTransactionsAsync(StockTransactionType.Purchase, search, page, 20)); break;
-            case "usage": transactions = await Run.Do((InventoryService s) => s.ListTransactionsAsync(StockTransactionType.Usage, search, page, 20)); break;
+            case "stock": stock = await Run.Do((InventoryService s) => s.ListStockAsync(search, lowOnly, branchId)); break;
+            case "purchase": transactions = await Run.Do((InventoryService s) => s.ListTransactionsAsync(StockTransactionType.Purchase, search, page, 20, branchId)); break;
+            case "usage": transactions = await Run.Do((InventoryService s) => s.ListTransactionsAsync(StockTransactionType.Usage, search, page, 20, branchId)); break;
             case "vendors": vendors = await Run.Do((InventoryService s) => s.ListVendorsAsync()); break;
             case "units": units = await Run.Do((InventoryService s) => s.ListUnitsAsync()); break;
         }
@@ -228,7 +238,7 @@
     private async Task EditItem(StockRowDto row)
     {
         var i = await Run.Do((InventoryService s) => s.GetItemAsync(row.Id));
-        if (i is not null) item = new ItemForm { Id = i.Id, Code = i.Code, Name = i.Name, Category = i.Category, UnitId = i.UnitId, ReorderLevel = i.ReorderLevel };
+        if (i is not null) item = new ItemForm { Id = i.Id, Code = i.Code, Name = i.Name, Category = i.Category, UnitId = i.UnitId, BranchId = i.BranchId, ReorderLevel = i.ReorderLevel };
     }
 
     private async Task SaveItem()
@@ -236,12 +246,12 @@
         var f = item!;
         if (f.UnitId == Guid.Empty) { ErrorMessage = "Choose a unit."; item = null; return; }
         item = null;
-        if (await Attempt(() => Run.Do((InventoryService s) => s.SaveItemAsync(f.Id, f.Code, f.Name, f.UnitId, f.ReorderLevel, f.Category)), "Item saved.")) await Load();
+        if (await Attempt(() => Run.Do((InventoryService s) => s.SaveItemAsync(f.Id, f.Code, f.Name, f.UnitId, f.ReorderLevel, f.Category, f.BranchId)), "Item saved.")) await Load();
     }
 
     private async Task OpenMovement(StockTransactionType type)
     {
-        allItems = await Run.Do((InventoryService s) => s.ListStockAsync(null, false));
+        allItems = await Run.Do((InventoryService s) => s.ListStockAsync(null, false, branchId));
         movementType = type;
         movement = new StockMovementInput { Date = Clock.Today };
     }
