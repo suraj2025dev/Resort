@@ -16,6 +16,7 @@
                 <option value="Restaurant">Restaurant</option>
             </select>
         </div>
+        <BranchFilter @bind-Value="branchId" @bind-Value:after="Reload" />
         <div class="col-md-2"><input type="date" class="form-control" @bind="from" @bind:after="Reload" aria-label="From" /></div>
         <div class="col-md-2"><input type="date" class="form-control" @bind="to" @bind:after="Reload" aria-label="To" /></div>
     </div>
@@ -29,7 +30,7 @@
                         <td>@i.InvoiceNumber</td>
                         <td class="text-nowrap">@Fmt.DateTime(Clock.ToLocal(i.IssuedAtUtc))</td>
                         <td>@i.Kind</td>
-                        <td>@i.Reference</td>
+                        <td>@i.Reference@if (i.BranchName is not null) { <div class="small text-muted-2">@i.BranchName</div> }</td>
                         <td>@i.BillTo</td>
                         <td>@Fmt.Words(i.Method)</td>
                         <td class="text-end text-nowrap">@Fmt.Npr(i.GrandTotal)</td>
@@ -48,6 +49,7 @@
 @code {
     private string? search;
     private string kind = "";
+    private Guid? branchId;
     private DateOnly? from;
     private DateOnly? to;
     private int page = 1;
@@ -60,6 +62,6 @@
     private async Task Load()
     {
         InvoiceKind? k = Enum.TryParse<InvoiceKind>(kind, out var x) ? x : null;
-        result = await Run.Do((BillingService s) => s.ListAsync(k, from, to, search, page, 20));
+        result = await Run.Do((BillingService s) => s.ListAsync(k, from, to, search, page, 20, branchId));
     }
 }

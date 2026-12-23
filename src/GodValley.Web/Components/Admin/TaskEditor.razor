@@ -30,9 +30,19 @@
                     <label class="form-label" for="te-asg">Assign to</label>
                     <select id="te-asg" class="form-select" @bind="Input.AssignedToStaffId">
                         <option value="">Nobody</option>
-                        @foreach (var s in staff) { <option value="@s.Id">@s.FullName</option> }
+                        @foreach (var s in staff) { <option value="@s.Id">@s.FullName@(branches.Count > 1 && s.Branch is not null ? $" · {s.Branch.Title}" : "")</option> }
                     </select>
                 </div>
+                @if (branches.Count > 1 && staff.FirstOrDefault(s => s.Id == Input.AssignedToStaffId)?.BranchId is null)
+                {
+                    <div class="col-12">
+                        <label class="form-label" for="te-br">Branch</label>
+                        <select id="te-br" class="form-select" @bind="Input.BranchId">
+                            <option value="">Select</option>
+                            @foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }
+                        </select>
+                    </div>
+                }
                 <div class="col-12"><label class="form-label" for="te-det">Details</label><textarea id="te-det" class="form-control" rows="4" @bind="Input.Details"></textarea></div>
             </div>
             @if (error is not null) { <div class="alert alert-danger py-2 mt-3">@error</div> }
@@ -53,10 +63,15 @@
         [(0, "No reminder"), (15, "15 minutes"), (30, "30 minutes"), (60, "1 hour"), (120, "2 hours"), (24 * 60, "1 day")];
 
     private List<StaffMember> staff = [];
+    private List<Branch> branches = [];
     private string? error;
     private bool busy;
 
-    protected override async Task OnInitializedAsync() => staff = await Run.Do((StaffService s) => s.ListActiveAsync());
+    protected override async Task OnInitializedAsync()
+    {
+        staff = await Run.Do((StaffService s) => s.ListActiveAsync());
+        branches = await Run.Do((GodValley.Application.Features.Branches.BranchService s) => s.ListMineAsync());
+    }
 
     private async Task Close(bool show)
     {

@@ -118,7 +118,7 @@ public static class Roles
     /// <summary>The access each built-in role starts with. Changes made by the administrator are kept.</summary>
     public static readonly IReadOnlyList<(string Name, string Description, IReadOnlyList<string> Permissions)> BuiltIn =
     [
-        (Admin, "Administrator: full access to everything", Permissions.All.Select(p => p.Key).ToList()),
+        (Admin, "Administrator: full access to everything, at every branch", Permissions.All.Select(p => p.Key).ToList()),
         (Manager, "Runs the resort day to day: everything except creating roles",
             Permissions.All.Select(p => p.Key).Where(k => k != Permissions.RolesManage).ToList()),
         (Staff, "Front office: reservations, rooms, restaurant and billing",

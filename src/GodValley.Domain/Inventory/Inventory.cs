@@ -43,7 +43,7 @@ public class Vendor : AggregateRoot
 }
 
 /// <summary>A stock item (for example rice, towels or cleaning liquid). Quantity changes only through transactions.</summary>
-public class InventoryItem : AggregateRoot
+public class InventoryItem : AggregateRoot, IBranchOwned
 {
     private readonly List<StockTransaction> _transactions = [];
 
@@ -52,6 +52,8 @@ public class InventoryItem : AggregateRoot
     public string? Category { get; private set; }
     public Guid UnitId { get; private set; }
     public UnitOfMeasure? Unit { get; private set; }
+    /// <summary>Where the stock is kept.</summary>
+    public Guid? BranchId { get; private set; }
     public decimal QuantityOnHand { get; private set; }
     public decimal ReorderLevel { get; private set; }
     public decimal LastUnitPrice { get; private set; }
@@ -75,6 +77,8 @@ public class InventoryItem : AggregateRoot
         ReorderLevel = Guard.NotNegative(reorderLevel, "Reorder level");
         Category = Guard.Optional(category, "Category", 100);
     }
+
+    public void SetBranch(Guid? branchId) => BranchId = branchId;
 
     public StockTransaction Purchase(decimal quantity, decimal unitPrice, Guid? vendorId, string? lotNumber, DateOnly? expiryDate,
         DateOnly date, string? note)

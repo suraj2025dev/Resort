@@ -1,0 +1,26 @@
+@using GodValley.Application.Features.Branches
+@using GodValley.Domain.Staff
+@inject ServiceRunner Run
+
+@* Lets the administrator look at one branch. Staff see only their own, so there is nothing to choose. *@
+@if (branches.Count > 1)
+{
+    <div class="@Class">
+        <select class="form-select" value="@Value" @onchange="Changed" aria-label="Branch">
+            <option value="">All branches</option>
+            @foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }
+        </select>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid? Value { get; set; }
+    [Parameter] public EventCallback<Guid?> ValueChanged { get; set; }
+    [Parameter] public string Class { get; set; } = "col-md-2";
+
+    private List<Branch> branches = [];
+
+    protected override async Task OnInitializedAsync() => branches = await Run.Do((BranchService s) => s.ListMineAsync());
+
+    private Task Changed(ChangeEventArgs e) => ValueChanged.InvokeAsync(Guid.TryParse(e.Value?.ToString(), out var id) ? id : null);
+}

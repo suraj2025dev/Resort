@@ -45,6 +45,22 @@ public interface ICurrentUser
     bool IsInRole(string role);
     /// <summary>True when one of the user's roles has the permission (see <see cref="Permissions"/>).</summary>
     bool Can(string permission);
+    /// <summary>
+    /// True for staff who work for one branch only: everyone in the back office except the administrator, once the resort has
+    /// branches. Guests and background work are not limited.
+    /// </summary>
+    bool IsBranchLimited { get; }
+    /// <summary>The branch in the user's staff record, if any.</summary>
+    Guid? BranchId { get; }
+}
+
+/// <summary>Which branch each login works for. Held in memory and refreshed when staff or branches are saved, so changes apply immediately.</summary>
+public interface IStaffBranches
+{
+    /// <summary>False while there is no active branch: the resort is then one location and nobody is limited.</summary>
+    bool InUse { get; }
+    Guid? BranchOf(string? userId);
+    Task ReloadAsync(CancellationToken ct = default);
 }
 
 public static class CurrentUserExtensions

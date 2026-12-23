@@ -34,7 +34,7 @@ public class TaskReminderService(IAppDbContext db, NotificationService notificat
             if (t.AssignedByUserId is not null && t.AssignedByUserId != assignee && (overdue || assignee is null))
                 notifications.AddForUser(t.AssignedByUserId, NotificationKind.Task, title, message, "admin/tasks");
             else if (assignee is null && t.AssignedByUserId is null)
-                await notifications.AddForPermissionAsync(Permissions.TasksManage, NotificationKind.Task, title, message, "admin", ct: ct);
+                await notifications.AddForPermissionAsync(Permissions.TasksManage, t.BranchId, NotificationKind.Task, title, message, "admin", ct: ct);
 
             if (overdue) t.MarkOverdueNotified(clock.UtcNow);
             else t.MarkReminded(clock.UtcNow);

@@ -1,4 +1,5 @@
 using GodValley.Application.Abstractions;
+using GodValley.Application.Features.Branches;
 using GodValley.Domain.Audit;
 using GodValley.Domain.Billing;
 using GodValley.Domain.Bookings;
@@ -18,7 +19,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GodValley.Infrastructure.Persistence;
 
-public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbContext<ApplicationUser>(options), IAppDbContext
+public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser? user = null) : IdentityDbContext<ApplicationUser>(options), IAppDbContext
 {
     public DbSet<Room> Rooms => Set<Room>();
     public DbSet<Package> Packages => Set<Package>();
@@ -55,9 +56,45 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
         base.OnModelCreating(builder);
         builder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
 
+        LimitToBranch<Booking>(builder);
+        LimitToBranch<TableReservation>(builder);
+        LimitToBranch<RoomUnit>(builder);
+        LimitToBranch<DiningTable>(builder);
+        LimitToBranch<FoodOrder>(builder);
+        LimitToBranch<Invoice>(builder);
+        LimitToBranch<StaffMember>(builder);
+        LimitToBranch<WorkTask>(builder);
+        LimitToBranch<InventoryItem>(builder);
+        builder.Entity<ActivityLogEntry>().HasQueryFilter(e => !BranchLimited || e.BranchId == OwnBranchId);
+
         // Ids are assigned by the domain (Guid v7), so EF must never treat a new child entity as existing.
         foreach (var entityType in builder.Model.GetEntityTypes().Where(t => typeof(Entity).IsAssignableFrom(t.ClrType)))
             builder.Entity(entityType.ClrType).Property(nameof(Entity.Id)).ValueGeneratedNever();
+    }
+
+    // Read by the query filters each time a query runs.
+    private bool BranchLimited => user?.IsBranchLimited ?? false;
+    private Guid? OwnBranchId => user?.BranchId;
+
+    /// <summary>
+    /// Staff only ever load records of their own branch, whichever query asks for them. Use IgnoreQueryFilters only for checks
+    /// that must look at every branch, never to show another branch's records.
+    /// </summary>
+    private void LimitToBranch<T>(ModelBuilder builder) where T : class, IBranchOwned =>
+        builder.Entity<T>().HasQueryFilter(e => !BranchLimited || e.BranchId == OwnBranchId);
+
+    /// <summary>The same rule for saving: staff can't create, change, move or delete anything of another branch.</summary>
+    private void EnsureOwnBranch()
+    {
+        if (!BranchLimited) return;
+        var own = OwnBranchId;
+        foreach (var entry in ChangeTracker.Entries<IBranchOwned>())
+        {
+            var before = entry.State is EntityState.Modified or EntityState.Deleted ? entry.OriginalValues.GetValue<Guid?>(nameof(IBranchOwned.BranchId)) : own;
+            var after = entry.State is EntityState.Modified or EntityState.Added ? entry.Entity.BranchId : own;
+            if (before != own || after != own || (own is null && entry.State is (EntityState.Added or EntityState.Modified or EntityState.Deleted)))
+                throw new DomainException(own is null ? BranchService.NoBranch : BranchService.OtherBranch);
+        }
     }
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
@@ -68,6 +105,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        EnsureOwnBranch();
         var now = DateTime.UtcNow;
         foreach (var entry in ChangeTracker.Entries<AuditableEntity>())
         {

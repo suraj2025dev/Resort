@@ -26,6 +26,7 @@ public static class DependencyInjection
         services.AddSingleton<IClock, NepalClock>();
         services.AddSingleton<ILiveUpdates, LiveUpdates>();
         services.AddSingleton<IRoleAccess, RoleAccess>();
+        services.AddSingleton<IStaffBranches, StaffBranches>();
         services.AddScoped<ICodeGenerator, CodeGenerator>();
         services.Configure<SmtpOptions>(configuration.GetSection("Smtp"));
         services.AddScoped<IEmailService, SmtpEmailService>();

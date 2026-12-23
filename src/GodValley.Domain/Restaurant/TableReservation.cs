@@ -3,7 +3,7 @@ using GodValley.Domain.Common;
 namespace GodValley.Domain.Restaurant;
 
 /// <summary>A restaurant table reservation for a date and time.</summary>
-public class TableReservation : AggregateRoot
+public class TableReservation : AggregateRoot, IBranchOwned
 {
     /// <summary>How long a reservation holds a table.</summary>
     public static readonly TimeSpan SlotLength = TimeSpan.FromHours(2);

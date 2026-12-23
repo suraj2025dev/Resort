@@ -46,7 +46,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        branches = await Run.Do((BranchService s) => s.ListAsync());
+        branches = await Run.Do((BranchService s) => s.ListMineAsync());
         await Load();
     }
 

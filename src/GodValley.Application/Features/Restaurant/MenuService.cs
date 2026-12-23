@@ -97,10 +97,11 @@ public class MenuService(IAppDbContext db, IClock clock, BranchService branches)
 
     public async Task DeleteTableAsync(Guid id, CancellationToken ct = default)
     {
-        if (await db.FoodOrders.AnyAsync(o => o.TableId == id, ct) || await db.TableReservations.AnyAsync(r => r.TableId == id, ct))
-            throw new DomainException("This table has orders or reservations. Mark it inactive instead.");
         var t = await db.DiningTables.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (t is null) return;
+        // Including those from before the table moved to this branch.
+        if (await db.FoodOrders.IgnoreQueryFilters().AnyAsync(o => o.TableId == id, ct) || await db.TableReservations.IgnoreQueryFilters().AnyAsync(r => r.TableId == id, ct))
+            throw new DomainException("This table has orders or reservations. Mark it inactive instead.");
         db.DiningTables.Remove(t);
         await db.SaveChangesAsync(ct);
     }

@@ -159,10 +159,11 @@ public class RoomService(IAppDbContext db, IClock clock, ICurrentUser user, Bran
     public async Task DeleteTypeAsync(Guid id, CancellationToken ct = default)
     {
         user.Demand("You don't have access to change room types.", Permissions.SettingsManage);
-        var type = await db.Rooms.Include(r => r.Units).FirstOrDefaultAsync(r => r.Id == id, ct);
+        // Rooms of every branch count, also those the user can't see.
+        var type = await db.Rooms.IgnoreQueryFilters().Include(r => r.Units).FirstOrDefaultAsync(r => r.Id == id, ct);
         if (type is null) return;
         if (type.Units.Count > 0)
-            throw new DomainException($"{type.Units.Count} room(s) have the type {type.Name}. Delete them or change their type first.");
+            throw new DomainException($"{type.Units.Count} room(s) have the type {type.Name}, counting all branches. Delete them or change their type first.");
         if (await db.Packages.AnyAsync(p => p.Items.Any(i => i.Kind == PackageItemKind.Room && i.SourceId == id), ct))
             throw new DomainException($"A package includes {type.Name}. Take it out of the package first.");
         db.Rooms.Remove(type);
@@ -221,9 +222,10 @@ public class RoomService(IAppDbContext db, IClock clock, ICurrentUser user, Bran
     public async Task RemoveRoomAsync(Guid unitId, CancellationToken ct = default)
     {
         user.Demand(DeniedRooms, Permissions.RoomsManage);
-        if (await db.Bookings.AnyAsync(b => b.Rooms.Any(r => r.Units.Any(u => u.RoomUnitId == unitId)), ct))
+        var type = await LoadTypeOfAsync(unitId, ct);
+        if (await db.Bookings.IgnoreQueryFilters().AnyAsync(b => b.Rooms.Any(r => r.Units.Any(u => u.RoomUnitId == unitId)), ct))
             throw new DomainException("This room has bookings. Set it to Maintenance or Out of order instead of deleting it.");
-        (await LoadTypeOfAsync(unitId, ct)).RemoveUnit(unitId);
+        type.RemoveUnit(unitId);
         await db.SaveChangesAsync(ct);
     }
 

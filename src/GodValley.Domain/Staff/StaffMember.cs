@@ -3,7 +3,7 @@ using GodValley.Domain.Common;
 namespace GodValley.Domain.Staff;
 
 /// <summary>An employee of the resort. Staff with a login are linked to an identity user.</summary>
-public class StaffMember : AggregateRoot
+public class StaffMember : AggregateRoot, IBranchOwned
 {
     public string Code { get; private set; } = "";
     public string FullName { get; private set; } = "";

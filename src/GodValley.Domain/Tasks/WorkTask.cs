@@ -3,7 +3,7 @@ using GodValley.Domain.Common;
 namespace GodValley.Domain.Tasks;
 
 /// <summary>A task or calendar event assigned to a staff member.</summary>
-public class WorkTask : AggregateRoot
+public class WorkTask : AggregateRoot, IBranchOwned
 {
     public string Code { get; private set; } = "";
     public string Title { get; private set; } = "";
@@ -18,6 +18,8 @@ public class WorkTask : AggregateRoot
     public string? AssignedByUserId { get; private set; }
     public WorkTaskStatus Status { get; private set; } = WorkTaskStatus.Pending;
     public DateTime? CompletedAtUtc { get; private set; }
+    /// <summary>The branch the work is for: the assignee's, or the one chosen while nobody is assigned.</summary>
+    public Guid? BranchId { get; private set; }
     /// <summary>How long before the deadline the assignee is reminded. 0 means no reminder.</summary>
     public int RemindMinutesBefore { get; private set; } = DefaultReminder;
     public DateTime? ReminderSentAtUtc { get; private set; }
@@ -59,6 +61,8 @@ public class WorkTask : AggregateRoot
         AssignedToName = assignedToName;
     }
 
+    public void SetBranch(Guid? branchId) => BranchId = branchId;
+
     /// <summary>Marks the task as belonging to a service on a booking, so it follows changes to that booking.</summary>
     public void LinkToBooking(Guid bookingId, Guid serviceId) => (BookingId, ServiceId) = (bookingId, serviceId);
 
@@ -70,6 +74,14 @@ public class WorkTask : AggregateRoot
         AssignedToStaffId = staffId;
         AssignedToName = staffName;
         // The reminder may have gone to the managers before anyone had the task.
+        ReminderSentAtUtc = null;
+    }
+
+    /// <summary>Puts the task back for someone else to take.</summary>
+    public void Release()
+    {
+        AssignedToStaffId = null;
+        AssignedToName = null;
         ReminderSentAtUtc = null;
     }
 

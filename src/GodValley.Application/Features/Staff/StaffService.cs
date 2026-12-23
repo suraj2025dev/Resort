@@ -1,10 +1,12 @@
 using System.ComponentModel.DataAnnotations;
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
+using GodValley.Application.Features.Branches;
 using GodValley.Application.Features.Notifications;
 using GodValley.Domain.Common;
 using GodValley.Domain.Notifications;
 using GodValley.Domain.Staff;
+using GodValley.Domain.Tasks;
 using Microsoft.EntityFrameworkCore;
 
 namespace GodValley.Application.Features.Staff;
@@ -50,13 +52,14 @@ public class StaffInput
 }
 
 public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityService identity, StaffRoleService roles,
-    NotificationService notifications, ICurrentUser user)
+    NotificationService notifications, BranchService branches, IStaffBranches staffBranches, ICurrentUser user)
 {
     public async Task<PagedResult<StaffRowDto>> ListAsync(string? search, EmploymentStatus? status, Guid? departmentId, int page, int pageSize,
-        CancellationToken ct = default)
+        Guid? branchId = null, CancellationToken ct = default)
     {
         var q = db.StaffMembers.AsNoTracking();
         if (status is not null) q = q.Where(s => s.EmploymentStatus == status);
+        if (branchId is not null) q = q.Where(s => s.BranchId == branchId);
         if (departmentId is not null) q = q.Where(s => s.DepartmentId == departmentId);
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -72,7 +75,7 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
     }
 
     public Task<List<StaffMember>> ListActiveAsync(CancellationToken ct = default) =>
-        db.StaffMembers.AsNoTracking().Where(s => s.EmploymentStatus != EmploymentStatus.Resigned).OrderBy(s => s.FullName).ToListAsync(ct);
+        db.StaffMembers.AsNoTracking().Include(s => s.Branch).Where(s => s.EmploymentStatus != EmploymentStatus.Resigned).OrderBy(s => s.FullName).ToListAsync(ct);
 
     public Task<StaffMember?> GetAsync(Guid id, CancellationToken ct = default) =>
         db.StaffMembers.AsNoTracking().Include(s => s.Branch).Include(s => s.Department).Include(s => s.Designation)
@@ -102,10 +105,13 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
     public async Task<(Guid Id, string Name)> SaveAsync(StaffInput input, CancellationToken ct = default)
     {
         user.Demand(Denied, Permissions.StaffManage);
+        // The administrator works across all branches; everyone else belongs to one.
+        if (!(user.IsInRole(Roles.Admin) && input.Role == Roles.Admin && (input.HasLogin || input.CreateLogin)) || input.BranchId is not null)
+            input.BranchId = await branches.RequireAsync(input.BranchId, "this staff member", ct);
         StaffMember staff;
         if (input.Id is null)
         {
-            if (await db.StaffMembers.AnyAsync(s => s.Email == input.Email.Trim(), ct)) throw new DomainException("A staff member with this email already exists.");
+            if (await db.StaffMembers.IgnoreQueryFilters().AnyAsync(s => s.Email == input.Email.Trim(), ct)) throw new DomainException("A staff member with this email already exists.");
             staff = new StaffMember(await codes.NextAsync("S", 5, ct), input.FullName, input.Email, input.Phone, input.JoinDate);
             db.StaffMembers.Add(staff);
         }
@@ -149,7 +155,16 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
                     $"{user.ToActor().Name} changed your branch, department, designation, supervisor or employment status.", "admin/profile");
         }
 
+        // Unfinished work moves along with the person, except for bookings of the branch they leave: those need someone there.
+        if (before.BranchId != staff.BranchId)
+            foreach (var task in await db.WorkTasks.Where(t => t.AssignedToStaffId == staff.Id && t.Status != WorkTaskStatus.Completed).ToListAsync(ct))
+            {
+                if (task.BookingId is null) task.SetBranch(staff.BranchId);
+                else task.Release();
+            }
+
         await db.SaveChangesAsync(ct);
+        await staffBranches.ReloadAsync(ct);
         return (staff.Id, staff.FullName);
     }
 
@@ -170,7 +185,6 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
 
     // Organisation structure -------------------------------------------------
 
-    public Task<List<Branch>> ListBranchesAsync(CancellationToken ct = default) => db.Branches.AsNoTracking().OrderBy(b => b.Title).ToListAsync(ct);
     public Task<List<Department>> ListDepartmentsAsync(CancellationToken ct = default) => db.Departments.AsNoTracking().OrderBy(d => d.Title).ToListAsync(ct);
     public Task<List<Designation>> ListDesignationsAsync(CancellationToken ct = default) => db.Designations.AsNoTracking().OrderBy(d => d.Title).ToListAsync(ct);
 
@@ -192,14 +206,14 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
 
     public async Task DeleteDepartmentAsync(Guid id, CancellationToken ct = default)
     {
-        if (await db.StaffMembers.AnyAsync(s => s.DepartmentId == id, ct)) throw new DomainException("Staff are assigned to this department.");
+        if (await db.StaffMembers.IgnoreQueryFilters().AnyAsync(s => s.DepartmentId == id, ct)) throw new DomainException("Staff are assigned to this department.");
         var d = await db.Departments.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (d is not null) { db.Departments.Remove(d); await db.SaveChangesAsync(ct); }
     }
 
     public async Task DeleteDesignationAsync(Guid id, CancellationToken ct = default)
     {
-        if (await db.StaffMembers.AnyAsync(s => s.DesignationId == id, ct)) throw new DomainException("Staff have this designation.");
+        if (await db.StaffMembers.IgnoreQueryFilters().AnyAsync(s => s.DesignationId == id, ct)) throw new DomainException("Staff have this designation.");
         var d = await db.Designations.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (d is not null) { db.Designations.Remove(d); await db.SaveChangesAsync(ct); }
     }

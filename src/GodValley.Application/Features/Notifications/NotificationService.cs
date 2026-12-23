@@ -8,7 +8,7 @@ namespace GodValley.Application.Features.Notifications;
 /// Creates and reads staff notifications. The Add methods only queue the notification; it is stored by the caller's
 /// SaveChanges, together with the change it is about. Nobody is notified of their own action.
 /// </summary>
-public class NotificationService(IAppDbContext db, IIdentityService identity, IRoleAccess access, ICurrentUser user, IClock clock)
+public class NotificationService(IAppDbContext db, IIdentityService identity, IRoleAccess access, IStaffBranches staffBranches, ICurrentUser user, IClock clock)
 {
     public void AddForUser(string? userId, NotificationKind kind, string title, string? message = null, string? link = null)
     {
@@ -17,16 +17,19 @@ public class NotificationService(IAppDbContext db, IIdentityService identity, IR
     }
 
     /// <summary>
-    /// Notifies everyone whose role has the permission. With <paramref name="skipRolesWith"/>, roles that also have that
+    /// Notifies everyone whose role has the permission and who works at the branch the news is about; administrators hear about
+    /// every branch. With <paramref name="skipRolesWith"/>, roles that also have that
     /// permission are left out (managers can see the kitchen board without being told about each ticket).
     /// </summary>
-    public async Task AddForPermissionAsync(string permission, NotificationKind kind, string title, string? message = null, string? link = null,
+    public async Task AddForPermissionAsync(string permission, Guid? branchId, NotificationKind kind, string title, string? message = null, string? link = null,
         string? skipRolesWith = null, CancellationToken ct = default)
     {
         var roles = access.StaffRoles
             .Where(r => access.Allows([r], permission) && (skipRolesWith is null || !access.Allows([r], skipRolesWith))).ToList();
         if (roles.Count == 0) return;
-        foreach (var id in await identity.ListUserIdsInRolesAsync(roles, ct)) AddForUser(id, kind, title, message, link);
+        var admins = staffBranches.InUse ? (await identity.ListUserIdsInRolesAsync([Roles.Admin], ct)).ToHashSet() : [];
+        foreach (var id in await identity.ListUserIdsInRolesAsync(roles, ct))
+            if (!staffBranches.InUse || staffBranches.BranchOf(id) == branchId || admins.Contains(id)) AddForUser(id, kind, title, message, link);
     }
 
     public async Task<(int Unread, IReadOnlyList<StaffNotification> Items)> ListMineAsync(int take, bool unreadOnly = false, CancellationToken ct = default)

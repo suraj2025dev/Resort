@@ -59,7 +59,7 @@ public class TableReservationService(IAppDbContext db, SettingsService settings,
         var tables = await db.DiningTables.AsNoTracking().Where(t => t.IsActive && t.Capacity >= guests)
             .Where(t => t.BranchId == branchId || (branchId == null && !online))
             .OrderBy(t => t.Capacity).ThenBy(t => t.Title).ToListAsync(ct);
-        var sameDay = await db.TableReservations.AsNoTracking()
+        var sameDay = await db.TableReservations.IgnoreQueryFilters().AsNoTracking()
             .Where(r => r.Date == date && (r.Status == TableReservationStatus.Pending || r.Status == TableReservationStatus.Confirmed))
             .ToListAsync(ct);
         return tables.Where(t => !sameDay.Any(r => r.TableId == t.Id && r.Overlaps(date, time))).ToList();
@@ -147,7 +147,7 @@ public class TableReservationService(IAppDbContext db, SettingsService settings,
     }
 
     private Task NotifyAsync(TableReservation r, string what, CancellationToken ct) =>
-        notifications.AddForPermissionAsync(Permissions.TablesManage, NotificationKind.TableReservation, $"{what}: {r.Guest.FullName}",
+        notifications.AddForPermissionAsync(Permissions.TablesManage, r.BranchId, NotificationKind.TableReservation, $"{what}: {r.Guest.FullName}",
             $"{r.TableTitle}{(r.BranchName is null ? "" : $" at {r.BranchName}")}, {r.Date:dd MMM} at {r.Time:h:mm tt}, {r.Guests} guest(s)", "admin/table-reservations", ct: ct);
 
     private async Task MutateAsync(Guid id, Action<TableReservation> action, CancellationToken ct)

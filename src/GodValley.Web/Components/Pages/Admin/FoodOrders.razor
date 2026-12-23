@@ -19,6 +19,7 @@
                 @foreach (var s in Enum.GetValues<FoodOrderStatus>()) { <option value="@s">@(s == FoodOrderStatus.Open ? "Open (cooking or served)" : Fmt.Words(s))</option> }
             </select>
         </div>
+        <BranchFilter Class="col-md-3" @bind-Value="branchId" @bind-Value:after="Reload" />
     </div>
     <FoodOrdersTable Items="result.Items" RoomService="RoomMode" OnChanged="Load" />
     <Pager Page="result.Page" TotalPages="result.TotalPages" TotalCount="result.TotalCount" PageChanged="Go" />
@@ -28,6 +29,7 @@
     private bool RoomMode => Nav.ToBaseRelativePath(Nav.Uri).StartsWith("admin/room-service", StringComparison.OrdinalIgnoreCase);
     private string Heading => RoomMode ? "Room Service Order List" : "Restaurant Order List";
     private string? search;
+    private Guid? branchId;
     private string status = "";
     private int page = 1;
     private PagedResult<FoodOrderRowDto> result = new([], 0, 1, 15);
@@ -40,6 +42,6 @@
     {
         FoodOrderStatus? st = Enum.TryParse<FoodOrderStatus>(status, out var x) ? x : null;
         var type = RoomMode ? FoodOrderType.RoomService : FoodOrderType.DineIn;
-        result = await Run.Do((FoodOrderService s) => s.ListAsync(type, st, search, page, 15));
+        result = await Run.Do((FoodOrderService s) => s.ListAsync(type, st, search, page, 15, branchId));
     }
 }

@@ -145,7 +145,7 @@
     private async Task Load()
     {
         categories = await Run.Do((MenuService s) => s.ListCategoriesAsync());
-        branches = await Run.Do((GodValley.Application.Features.Branches.BranchService s) => s.ListAsync());
+        branches = await Run.Do((GodValley.Application.Features.Branches.BranchService s) => s.ListMineAsync());
         tables = await Run.Do((MenuService s) => s.ListTablesAsync());
         dishes = await Run.Do((MenuService s) => s.ListDishesAsync(false));
     }

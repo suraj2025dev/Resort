@@ -8,7 +8,7 @@ namespace GodValley.Domain.Bookings;
 /// A resort reservation: one stay period, one or more rooms, an optional package and optional extra services.
 /// Pricing is snapshotted when the booking is made so later rate changes do not affect it.
 /// </summary>
-public class Booking : AggregateRoot
+public class Booking : AggregateRoot, IBranchOwned
 {
     private readonly List<BookingRoom> _rooms = [];
     private readonly List<BookingServiceLine> _services = [];

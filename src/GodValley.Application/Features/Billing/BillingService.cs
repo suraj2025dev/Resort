@@ -33,7 +33,7 @@ public class PaymentCommand
 }
 
 public sealed record InvoiceRowDto(Guid Id, string InvoiceNumber, InvoiceKind Kind, string Reference, string BillTo, DateTime IssuedAtUtc,
-    decimal GrandTotal, decimal AmountDue, PaymentMethod Method, InvoiceStatus Status, string? IssuedBy);
+    decimal GrandTotal, decimal AmountDue, PaymentMethod Method, InvoiceStatus Status, string? IssuedBy, string? BranchName);
 
 public sealed record RevenueSummaryDto(decimal ResortRevenue, decimal RestaurantRevenue, decimal Vat, decimal ServiceCharge, int InvoiceCount,
     IReadOnlyList<DailyRevenueDto> Daily);
@@ -102,6 +102,7 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
             Pick(cmd.BillToPhone, booking.Guest.Phone), Pick(cmd.BillToAddress, booking.Guest.Address), booking.Guest.Country,
             booking.Guest.City, booking.Guest.ZipCode, null, cmd.BillToPan);
         var invoice = Invoice.Draft(number, InvoiceKind.Resort, booking.Code, billTo, await settings.GetTaxPolicyAsync(ct), bookingId: booking.Id);
+        invoice.SetBranch(booking.BranchId, booking.BranchName);
 
         foreach (var r in booking.Rooms)
         {
@@ -161,6 +162,7 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
         var billTo = ContactDetails.Create(name, null, Pick(cmd.BillToPhone, order.CustomerPhone), cmd.BillToAddress, panVatNumber: cmd.BillToPan);
         var invoice = Invoice.Draft(number, InvoiceKind.Restaurant, $"{order.Code} / {order.TableTitle ?? "Room " + order.RoomNumber}", billTo,
             await settings.GetTaxPolicyAsync(ct), foodOrderId: order.Id);
+        invoice.SetBranch(order.BranchId, order.BranchName);
         foreach (var item in order.Items.Where(i => i.Status != FoodItemStatus.Cancelled))
             invoice.AddLine("Restaurant", item.Title, item.Quantity, item.Rate);
         foreach (var c in cmd.Charges.Where(c => c.Amount > 0)) invoice.AddCharge(c.Description, c.Amount);
@@ -173,9 +175,10 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
         db.Invoices.AsNoTracking().Include(i => i.Lines).Include(i => i.Charges).FirstOrDefaultAsync(i => i.Id == id, ct);
 
     public async Task<PagedResult<InvoiceRowDto>> ListAsync(InvoiceKind? kind, DateOnly? from, DateOnly? to, string? search, int page,
-        int pageSize, CancellationToken ct = default)
+        int pageSize, Guid? branchId = null, CancellationToken ct = default)
     {
         var q = db.Invoices.AsNoTracking().Where(i => i.Status != InvoiceStatus.Draft);
+        if (branchId is not null) q = q.Where(i => i.BranchId == branchId);
         if (kind is not null) q = q.Where(i => i.Kind == kind);
         if (from is not null) { var f = from.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-6); q = q.Where(i => i.IssuedAtUtc >= f); }
         if (to is not null) { var t = to.Value.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc); q = q.Where(i => i.IssuedAtUtc < t); }
@@ -187,7 +190,7 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
         var total = await q.CountAsync(ct);
         var rows = await q.OrderByDescending(i => i.IssuedAtUtc).Page(page, pageSize)
             .Select(i => new InvoiceRowDto(i.Id, i.InvoiceNumber, i.Kind, i.Reference, i.BillTo.FullName, i.IssuedAtUtc, i.GrandTotal,
-                i.GrandTotal - i.AdvancePaid, i.PaymentMethod, i.Status, i.IssuedBy))
+                i.GrandTotal - i.AdvancePaid, i.PaymentMethod, i.Status, i.IssuedBy, i.BranchName))
             .ToListAsync(ct);
         return new PagedResult<InvoiceRowDto>(rows, total, page, pageSize);
     }
@@ -201,12 +204,13 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
     }
 
     /// <summary>Revenue from paid invoices between two resort-local dates (inclusive).</summary>
-    public async Task<RevenueSummaryDto> RevenueAsync(DateOnly from, DateOnly to, CancellationToken ct = default)
+    public async Task<RevenueSummaryDto> RevenueAsync(DateOnly from, DateOnly to, Guid? branchId = null, CancellationToken ct = default)
     {
         var fromUtc = from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-6);
         var toUtc = to.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
         var invoices = await db.Invoices.AsNoTracking()
             .Where(i => i.Status == InvoiceStatus.Paid && i.IssuedAtUtc >= fromUtc && i.IssuedAtUtc < toUtc)
+            .Where(i => branchId == null || i.BranchId == branchId)
             .Select(i => new { i.Kind, i.GrandTotal, i.Vat, i.ServiceCharge, i.IssuedAtUtc })
             .ToListAsync(ct);
         var inRange = invoices.Select(i => new { i.Kind, i.GrandTotal, i.Vat, i.ServiceCharge, Date = DateOnly.FromDateTime(clock.ToLocal(i.IssuedAtUtc)) })

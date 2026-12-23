@@ -28,7 +28,8 @@ public class AvailabilityService(IAppDbContext db)
 
     internal async Task<HashSet<Guid>> BusyUnitIdsAsync(DateOnly checkIn, DateOnly checkOut, Guid? ignoreBookingId, CancellationToken ct)
     {
-        var ids = await db.Bookings.AsNoTracking()
+        // Every branch: a room is taken no matter whose booking holds it.
+        var ids = await db.Bookings.IgnoreQueryFilters().AsNoTracking()
             .Where(b => Holding.Contains(b.Status) && b.Id != ignoreBookingId)
             .Where(b => b.Stay.CheckIn < checkOut && checkIn < b.Stay.CheckOut)
             .SelectMany(b => b.Rooms.SelectMany(r => r.Units.Select(u => u.RoomUnitId)))
