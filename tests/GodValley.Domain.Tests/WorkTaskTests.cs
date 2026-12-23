@@ -44,6 +44,26 @@ public class WorkTaskTests
     }
 
     [Fact]
+    public void New_dates_cannot_be_in_the_past()
+    {
+        var now = new DateTime(2026, 1, 10, 14, 30, 0);
+        WorkTask.EnsureNotInPast(now.Date.AddHours(9), now.AddHours(1), now); // started this morning, still open
+        Assert.Throws<DomainException>(() => WorkTask.EnsureNotInPast(now.AddDays(-1), now.AddHours(1), now));
+        Assert.Throws<DomainException>(() => WorkTask.EnsureNotInPast(now.Date.AddHours(9), now.AddMinutes(-1), now));
+    }
+
+    [Fact]
+    public void A_late_task_keeps_its_dates_but_cannot_move_to_other_past_dates()
+    {
+        var t = Make();
+        var now = Due.AddDays(3);
+        WorkTask.EnsureNotInPast(t.StartAt, t.DueAt, now, t);
+        WorkTask.EnsureNotInPast(t.StartAt, now.AddHours(2), now, t);
+        Assert.Throws<DomainException>(() => WorkTask.EnsureNotInPast(t.StartAt, t.DueAt.AddDays(1), now, t));
+        Assert.Throws<DomainException>(() => WorkTask.EnsureNotInPast(t.StartAt.AddDays(-1), t.DueAt, now, t));
+    }
+
+    [Fact]
     public void Completed_tasks_and_past_events_are_not_overdue()
     {
         var t = Make();
