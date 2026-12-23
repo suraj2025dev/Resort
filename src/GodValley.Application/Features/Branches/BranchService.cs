@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using System.Text.RegularExpressions;
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
 using GodValley.Domain.Common;
@@ -15,7 +14,7 @@ public sealed record LocationDto(Guid Id, string Name, string? Address);
 /// Resort branches: their contact details, and which of them guests can book at. Rooms and tables always belong to a branch
 /// once there is one; while there are none, everything works as a single location.
 /// </summary>
-public partial class BranchService(IAppDbContext db, ICurrentUser user, IStaffBranches staffBranches)
+public class BranchService(IAppDbContext db, ICurrentUser user, IStaffBranches staffBranches)
 {
     public Task<List<Branch>> ListAsync(CancellationToken ct = default) =>
         db.Branches.AsNoTracking().OrderBy(b => b.DisplayOrder).ThenBy(b => b.Title).ToListAsync(ct);
@@ -83,7 +82,7 @@ public partial class BranchService(IAppDbContext db, ICurrentUser user, IStaffBr
         if (input.Id is null) db.Branches.Add(branch = new Branch(input.Title, input.Address, input.IsActive));
         else branch = await db.Branches.FirstOrDefaultAsync(b => b.Id == input.Id, ct) ?? throw new NotFoundException("Branch");
         branch.Update(input.Title, input.Address, input.IsActive);
-        branch.UpdateContact(input.Phones, Email(input.InfoEmail), Email(input.ReservationEmail), MapUrl(input.MapEmbedUrl));
+        branch.UpdateContact(input.Phones, Email(input.InfoEmail), Email(input.ReservationEmail), MapLink.Parse(input.Map), input.ShowMap);
         branch.SetWebsite(input.ShowOnWebsite, input.DisplayOrder);
         await db.RunExclusiveAsync("branches", async () =>
         {
@@ -142,17 +141,6 @@ public partial class BranchService(IAppDbContext db, ICurrentUser user, IStaffBr
         if (string.IsNullOrWhiteSpace(value)) return null;
         return new EmailAddressAttribute().IsValid(value.Trim()) ? value.Trim() : throw new DomainException($"{value.Trim()} is not a valid email address.");
     }
-
-    /// <summary>Accepts the link itself or the whole &lt;iframe&gt; code that Google Maps offers to copy.</summary>
-    public static string? MapUrl(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return null;
-        var src = IframeSrc().Match(value);
-        return src.Success ? System.Net.WebUtility.HtmlDecode(src.Groups[1].Value) : value.Trim();
-    }
-
-    [GeneratedRegex("""<iframe[^>]*\ssrc=["']([^"']+)["']""", RegexOptions.IgnoreCase)]
-    private static partial Regex IframeSrc();
 }
 
 public class BranchInput
@@ -163,7 +151,9 @@ public class BranchInput
     public string? Phones { get; set; }
     public string? InfoEmail { get; set; }
     public string? ReservationEmail { get; set; }
-    public string? MapEmbedUrl { get; set; }
+    /// <summary>A place, link or embed code. Empty shows the address on the map.</summary>
+    public string? Map { get; set; }
+    public bool ShowMap { get; set; } = true;
     public bool IsActive { get; set; } = true;
     public bool ShowOnWebsite { get; set; } = true;
     public int DisplayOrder { get; set; }
@@ -171,6 +161,6 @@ public class BranchInput
     public static BranchInput From(Branch b) => new()
     {
         Id = b.Id, Title = b.Title, Address = b.Address, Phones = b.Phones, InfoEmail = b.InfoEmail, ReservationEmail = b.ReservationEmail,
-        MapEmbedUrl = b.MapEmbedUrl, IsActive = b.IsActive, ShowOnWebsite = b.ShowOnWebsite, DisplayOrder = b.DisplayOrder,
+        Map = MapLink.ForEditing(b.MapEmbedUrl), ShowMap = b.ShowMap, IsActive = b.IsActive, ShowOnWebsite = b.ShowOnWebsite, DisplayOrder = b.DisplayOrder,
     };
 }

@@ -1810,6 +1810,9 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<bool>("ShowMap")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("ShowOnWebsite")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")

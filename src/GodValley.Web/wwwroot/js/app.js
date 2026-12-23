@@ -1,3 +1,15 @@
+// Marks the page once only the bottom strip of the website's header is left in view, so the strip can show the small logo.
+// The class is on <html>, which Blazor doesn't render, so it survives updates of the header.
+{
+    const mark = () => {
+        const header = document.querySelector('.site-header');
+        document.documentElement.classList.toggle('site-scrolled', !!header && window.scrollY > 0 && window.scrollY >= -parseFloat(getComputedStyle(header).top) - 1);
+    };
+    window.addEventListener('scroll', mark, { passive: true });
+    window.addEventListener('resize', mark);
+    mark();
+}
+
 // Small browser helpers used by the Blazor pages.
 window.gv = {
     print: () => window.print(),

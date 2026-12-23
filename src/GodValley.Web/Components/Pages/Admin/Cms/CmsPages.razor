@@ -21,16 +21,13 @@
     </div>
 
     <div class="cms-side">
-        @if (page.Key == SiteTextSize.Page)
-        {
-            <div class="cms-box">
-                <label class="form-label" for="cms-text-size">Text size</label>
-                <select id="cms-text-size" class="form-select" @bind="textSize" @bind:after="SaveTextSize" disabled="@Busy">
-                    @foreach (var (percent, name) in SiteTextSize.Choices) { <option value="@percent">@name</option> }
-                </select>
-                <p class="cms-hint">For the text on the home page (not the footer), and for the menu on every page.</p>
-            </div>
-        }
+        <div class="cms-box">
+            <label class="form-label" for="cms-text-size">Text size of the website</label>
+            <select id="cms-text-size" class="form-select" @bind="textSize" @bind:after="SaveTextSize" disabled="@Busy">
+                @foreach (var (percent, name) in SiteTextSize.Choices) { <option value="@percent">@name</option> }
+            </select>
+            <p class="cms-hint">One size for the text on all public pages, the menu and the footer.</p>
+        </div>
         <div class="cms-box">
             <label class="form-label" for="cms-section">Section of the page</label>
             <select id="cms-section" class="form-select" value="@part?.Def.Key" @onchange="e => Select(e.Value?.ToString(), true)">

@@ -47,8 +47,8 @@
         <BranchContacts Branches="branches" RoomBranches="roomBranches" TableBranches="tableBranches" />
     }
 
-    @* Branches with their own map don't need the general one. *@
-    @if (cms["map"] is { IsHidden: false } map && !(branches.Count > 1 && branches.Any(b => b.MapEmbedUrl is not null)))
+    @* Branches with a map next to them don't need the general one. *@
+    @if (cms["map"] is { IsHidden: false } map && !(branches.Count > 1 && branches.Any(b => MapLink.For(b) is not null)))
     {
         <section class="contact-map" data-cms="@map.Path">
             <h2>@map.Title</h2>
@@ -103,7 +103,9 @@
     private List<Guid> roomBranches = [];
     private List<Guid> tableBranches = [];
 
-    private string? MapUrl => profile?.MapEmbedUrl is { } u && u.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? u : null;
+    /// <summary>The map of a resort in one place: the one from General settings, or else the map of its branch.</summary>
+    private string? MapUrl => profile?.MapEmbedUrl is { } u && u.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? u
+        : branches is [var only] ? MapLink.For(only) : null;
 
     protected override async Task OnInitializedAsync()
     {
