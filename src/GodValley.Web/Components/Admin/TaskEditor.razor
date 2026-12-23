@@ -3,6 +3,7 @@
 @using GodValley.Domain.Staff
 @using GodValley.Domain.Tasks
 @inject ServiceRunner Run
+@inject IClock Clock
 
 <Modal Show="Input is not null" ShowChanged="Close" Title="@(Input?.Id is null ? "Create Task / Event" : "Edit Task / Event")">
     <ChildContent>
@@ -10,8 +11,8 @@
         {
             <div class="mb-2"><label class="form-label" for="te-title">Title</label><input id="te-title" class="form-control" @bind="Input.Title" /></div>
             <div class="row g-2">
-                <div class="col-6"><label class="form-label" for="te-start">Start</label><input id="te-start" type="datetime-local" class="form-control" @bind="Input.StartAt" /></div>
-                <div class="col-6"><label class="form-label" for="te-due">End</label><input id="te-due" type="datetime-local" class="form-control" @bind="Input.DueAt" /></div>
+                <div class="col-6"><label class="form-label" for="te-start">Start</label><input id="te-start" type="datetime-local" class="form-control" min="@Clock.LocalNow.ToString("yyyy-MM-ddT00:00")" @bind="Input.StartAt" /></div>
+                <div class="col-6"><label class="form-label" for="te-due">End</label><input id="te-due" type="datetime-local" class="form-control" min="@Clock.LocalNow.ToString("yyyy-MM-ddTHH:mm")" @bind="Input.DueAt" /></div>
                 <div class="col-6">
                     <label class="form-label" for="te-cat">Type</label>
                     <select id="te-cat" class="form-select" @bind="Input.Category">@foreach (var c in Enum.GetValues<TaskCategory>()) { <option value="@c">@Fmt.Words(c)</option> }</select>

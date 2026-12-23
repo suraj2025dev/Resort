@@ -37,7 +37,7 @@
         }
     </div>
 </div>
-<div class="small text-muted-2 mt-2">@(canManage ? "Double-click a day to add a task or event. " : "")Arrival counts come from bookings.</div>
+<div class="small text-muted-2 mt-2">@(canManage ? "Double-click today or a later day to add a task or event. " : "")Arrival counts come from bookings.</div>
 
 <Modal Show="selected is not null" ShowChanged='v => { if (!v) selected = null; }' Title="@(selected?.Title ?? "")">
     <ChildContent>
@@ -96,7 +96,11 @@
     private void New(DateOnly date)
     {
         if (!canManage) return;
+        ClearMessages();
+        if (date < Clock.Today) { ErrorMessage = "Tasks and events can't be added to a past date. Choose today or a later day."; return; }
         var start = date.ToDateTime(new TimeOnly(10, 0));
+        var nextHour = Clock.LocalNow.Date.AddHours(Clock.LocalNow.Hour + 1);
+        if (start < nextHour) start = nextHour;
         editing = new TaskInput { StartAt = start, DueAt = start.AddHours(1), Category = TaskCategory.Event };
     }
 

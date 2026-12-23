@@ -63,6 +63,18 @@ public class WorkTask : AggregateRoot, IBranchOwned
 
     public void SetBranch(Guid? branchId) => BranchId = branchId;
 
+    /// <summary>
+    /// Stops new tasks and events from being planned in the past: they start today or later and end after now. Dates that an
+    /// edit leaves as they were are not checked, so a late task can still be changed.
+    /// </summary>
+    public static void EnsureNotInPast(DateTime startAt, DateTime dueAt, DateTime localNow, WorkTask? existing = null)
+    {
+        if (startAt.Date < localNow.Date && startAt != existing?.StartAt)
+            throw new DomainException("The start date can't be in the past. Choose today or a later date.");
+        if (dueAt <= localNow && dueAt != existing?.DueAt)
+            throw new DomainException("The end time has already passed. Choose a later time.");
+    }
+
     /// <summary>Marks the task as belonging to a service on a booking, so it follows changes to that booking.</summary>
     public void LinkToBooking(Guid bookingId, Guid serviceId) => (BookingId, ServiceId) = (bookingId, serviceId);
 

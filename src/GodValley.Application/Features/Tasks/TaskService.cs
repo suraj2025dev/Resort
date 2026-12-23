@@ -146,6 +146,9 @@ public class TaskService(IAppDbContext db, ICodeGenerator codes, ICurrentUser us
         user.Demand("You don't have access to assign tasks.", Permissions.TasksManage);
         var existing = input.Id is null ? null
             : await db.WorkTasks.AsNoTracking().FirstOrDefaultAsync(t => t.Id == input.Id, ct) ?? throw new NotFoundException("Task");
+        var start = DateTime.SpecifyKind(input.StartAt, DateTimeKind.Unspecified);
+        var due = DateTime.SpecifyKind(input.DueAt, DateTimeKind.Unspecified);
+        WorkTask.EnsureNotInPast(start, due, clock.LocalNow, existing);
         string? assigneeName = null;
         Guid? branchId = null;
         // An administrator of any branch may have taken the task; others can still edit it.
@@ -166,8 +169,6 @@ public class TaskService(IAppDbContext db, ICodeGenerator codes, ICurrentUser us
             branchId = existing.BranchId;
         }
         branchId ??= await branches.RequireAsync(input.BranchId, "the task", ct);
-        var start = DateTime.SpecifyKind(input.StartAt, DateTimeKind.Unspecified);
-        var due = DateTime.SpecifyKind(input.DueAt, DateTimeKind.Unspecified);
         if (input.Id is null)
         {
             var task = new WorkTask(await codes.NextAsync("GVRT", 6, ct), input.Title, start, due, input.Priority, input.Category,
