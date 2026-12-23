@@ -17,6 +17,8 @@ public class Booking : AggregateRoot, IBranchOwned
     public string Code { get; private set; } = "";
     public BookingSource Source { get; private set; }
     public string? CustomerUserId { get; private set; }
+    /// <summary>Code of the registered customer this is for, for example GVC000012.</summary>
+    public string? CustomerCode { get; private set; }
     public ContactDetails Guest { get; private set; } = null!;
     public StayPeriod Stay { get; private set; } = null!;
     public string? SpecialRequest { get; private set; }
@@ -229,13 +231,17 @@ public class Booking : AggregateRoot, IBranchOwned
         Raise(new BookingConfirmed(Id, Code));
     }
 
-    /// <summary>Attaches a booking made without an account to the customer who proved they own it.</summary>
-    public void LinkToCustomer(string userId)
+    /// <summary>Attaches a booking to a customer account: one who proved they own it, or one staff looked up.</summary>
+    public void LinkToCustomer(string userId, string? customerCode = null)
     {
         if (CustomerUserId is not null && CustomerUserId != userId)
             throw new DomainException("This booking already belongs to another account.");
         CustomerUserId = Guard.NotEmpty(userId, "Customer", 450);
+        CustomerCode = Guard.Optional(customerCode, "Customer code", 30);
     }
+
+    /// <summary>Takes the booking off an account it was linked to by mistake.</summary>
+    public void UnlinkCustomer() => CustomerUserId = CustomerCode = null;
 
     public void CheckIn(DateTime nowUtc) => CheckIn(nowUtc, TotalAdults, TotalChildren);
 

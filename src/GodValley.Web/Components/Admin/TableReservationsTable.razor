@@ -13,7 +13,7 @@
                     <td>@item.Code</td>
                     <td class="text-nowrap">@Fmt.Date(item.Date)</td>
                     <td>@Fmt.Time(item.Time)</td>
-                    <td>@item.GuestName</td>
+                    <td>@item.GuestName@if (item.CustomerCode is not null) { <div class="small text-muted-2">@item.CustomerCode</div> }</td>
                     <td>@item.Guests</td>
                     <td>@item.Phone</td>
                     <td>@item.TableTitle@if (item.BranchName is not null) { <div class="small text-muted-2">@item.BranchName</div> }</td>

@@ -2,6 +2,7 @@
 @page "/admin/package-reservation"
 @attribute [Authorize(Policy = Permissions.BookingsManage)]
 @using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Customers
 @using GodValley.Application.Features.Packages
 @using GodValley.Domain.Bookings
 @using GodValley.Domain.Staff
@@ -148,6 +149,7 @@
 
         <div class="panel mb-3">
             <h2 class="h6 fw-bold">Guest Details</h2>
+            <div class="mb-3" style="max-width:520px"><CustomerLookup Value="customer" ValueChanged="CustomerChanged" /></div>
             <EditForm Model="guest" OnValidSubmit="Review" FormName="admin-booking">
                 <DataAnnotationsValidator />
                 <div class="row g-3">
@@ -205,7 +207,7 @@
                 <tr class="fw-bold"><td colspan="2">Grand Total (including service charge and @quote.Price.Vat.ToString("N0") VAT)</td><td class="text-end">@Fmt.Npr(quote.Price.GrandTotal)</td></tr>
             </table>
             <div class="row">
-                <div class="col-md-6"><strong>Name:</strong> @guest.FullName<br /><strong>Contact:</strong> @guest.Phone<br /><strong>Email:</strong> @guest.Email</div>
+                <div class="col-md-6"><strong>Name:</strong> @guest.FullName@(customer is null ? "" : $" ({customer.Code})")<br /><strong>Contact:</strong> @guest.Phone<br /><strong>Email:</strong> @guest.Email</div>
                 <div class="col-md-6"><strong>Country:</strong> @guest.Country<br /><strong>City:</strong> @guest.City<br /><strong>Zip Code:</strong> @guest.ZipCode</div>
             </div>
             @if (!string.IsNullOrWhiteSpace(specialRequest)) { <p class="mt-2"><strong>Special Request:</strong> @specialRequest</p> }
@@ -240,6 +242,7 @@
     private PackageCustomisation? custom;
     private IReadOnlyList<PackageChoiceDto> choices = [];
     private GuestInput guest = new();
+    private CustomerDto? customer;
     private string? specialRequest;
     private decimal advance;
     private PaymentMethod advanceMethod = PaymentMethod.Cash;
@@ -382,9 +385,15 @@
         await Requote();
     }
 
+    private void CustomerChanged(CustomerDto? c)
+    {
+        customer = c;
+        guest = c is null ? new() : GuestInput.From(c);
+    }
+
     private PlaceBookingCommand Command() => new()
     {
-        Source = source, BranchId = branchId, Guest = guest, CheckIn = checkIn, CheckOut = checkOut, Rooms = lines.ToList(), PackageId = packageId, CustomPackage = custom,
+        Source = source, CustomerUserId = customer?.UserId, BranchId = branchId, Guest = guest, CheckIn = checkIn, CheckOut = checkOut, Rooms = lines.ToList(), PackageId = packageId, CustomPackage = custom,
         Services = chosenServices.ToList(), SpecialRequest = specialRequest, AdvancePayment = advance, AdvancePaymentMethod = advanceMethod,
     };
 

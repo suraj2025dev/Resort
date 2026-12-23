@@ -139,5 +139,5 @@ public class IdentityService(UserManager<ApplicationUser> users, RoleManager<Ide
     }
 
     private static UserProfileDto ToDto(ApplicationUser u) => new(u.Id, u.UserName ?? "", u.Email ?? "", u.FullName, u.PhoneNumber, u.Address,
-        u.Country, u.City, u.ZipCode, u.CreatedAtUtc, u.LockoutEnd > DateTimeOffset.UtcNow);
+        u.Country, u.City, u.ZipCode, u.CreatedAtUtc, u.LockoutEnd > DateTimeOffset.UtcNow) { CustomerCode = u.CustomerCode };
 }

@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
+using GodValley.Application.Features.Customers;
 using GodValley.Application.Features.Settings;
 using GodValley.Application.Features.Notifications;
 using GodValley.Domain.Billing;
@@ -42,7 +43,7 @@ public sealed record DailyRevenueDto(DateOnly Date, decimal Resort, decimal Rest
 
 /// <summary>Builds and settles invoices for resort stays and restaurant orders.</summary>
 public class BillingService(IAppDbContext db, SettingsService settings, ICodeGenerator codes, IClock clock, ICurrentUser user,
-    NotificationService notifications)
+    NotificationService notifications, ICustomerDirectory customers)
 {
     private const string Denied = "You don't have access to take payments.";
 
@@ -103,6 +104,7 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
             booking.Guest.City, booking.Guest.ZipCode, null, cmd.BillToPan);
         var invoice = Invoice.Draft(number, InvoiceKind.Resort, booking.Code, billTo, await settings.GetTaxPolicyAsync(ct), bookingId: booking.Id);
         invoice.SetBranch(booking.BranchId, booking.BranchName);
+        invoice.SetCustomer(booking.CustomerUserId, booking.CustomerCode);
 
         foreach (var r in booking.Rooms)
         {
@@ -159,10 +161,14 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
         if (order.Status != FoodOrderStatus.Open) throw new DomainException($"This order is {order.Status} and cannot be billed again.");
         order.EnsureHasItems();
         var name = Pick(cmd.BillToName, order.CustomerName) ?? "Walk-in guest";
-        var billTo = ContactDetails.Create(name, null, Pick(cmd.BillToPhone, order.CustomerPhone), cmd.BillToAddress, panVatNumber: cmd.BillToPan);
+        // An order only keeps the customer's name and phone; the rest comes from the account.
+        var account = await customers.GetAsync(order.CustomerUserId, ct);
+        var billTo = ContactDetails.Create(name, account?.Email, Pick(cmd.BillToPhone, order.CustomerPhone), Pick(cmd.BillToAddress, account?.Address),
+            account?.Country, account?.City, account?.ZipCode, panVatNumber: cmd.BillToPan);
         var invoice = Invoice.Draft(number, InvoiceKind.Restaurant, $"{order.Code} / {order.TableTitle ?? "Room " + order.RoomNumber}", billTo,
             await settings.GetTaxPolicyAsync(ct), foodOrderId: order.Id);
         invoice.SetBranch(order.BranchId, order.BranchName);
+        invoice.SetCustomer(order.CustomerUserId, order.CustomerCode);
         foreach (var item in order.Items.Where(i => i.Status != FoodItemStatus.Cancelled))
             invoice.AddLine("Restaurant", item.Title, item.Quantity, item.Rate);
         foreach (var c in cmd.Charges.Where(c => c.Amount > 0)) invoice.AddCharge(c.Description, c.Amount);
@@ -185,7 +191,8 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim().ToLower();
-            q = q.Where(i => i.InvoiceNumber.ToLower().Contains(s) || i.Reference.ToLower().Contains(s) || i.BillTo.FullName.ToLower().Contains(s));
+            q = q.Where(i => i.InvoiceNumber.ToLower().Contains(s) || i.Reference.ToLower().Contains(s) || i.BillTo.FullName.ToLower().Contains(s)
+                             || (i.CustomerCode != null && i.CustomerCode.ToLower().Contains(s)));
         }
         var total = await q.CountAsync(ct);
         var rows = await q.OrderByDescending(i => i.IssuedAtUtc).Page(page, pageSize)

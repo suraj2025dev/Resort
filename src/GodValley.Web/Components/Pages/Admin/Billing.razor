@@ -4,6 +4,7 @@
 @attribute [Authorize(Policy = Permissions.BillingTake)]
 @using GodValley.Application.Features.Billing
 @using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Customers
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Billing
 @using GodValley.Domain.Bookings
@@ -22,11 +23,11 @@
     <div class="col-xl-4">
         <div class="panel">
             <h2 class="h6 mb-3">@(restaurant ? "Open restaurant orders" : "Guests staying now")</h2>
-            <input class="form-control mb-2" placeholder="@(restaurant ? "Search table or order" : "Search guest, booking or room")" @bind="filter" @bind:event="oninput" aria-label="Search" />
+            <input class="form-control mb-2" placeholder="@(restaurant ? "Search table, order or customer" : "Search guest, booking or room")" @bind="filter" @bind:event="oninput" aria-label="Search" />
             <div class="list-group list-group-flush" style="max-height:60vh;overflow:auto">
                 @if (restaurant)
                 {
-                    @foreach (var o in openOrders.Where(o => Match(o.Code, o.Where, o.CustomerName)))
+                    @foreach (var o in openOrders.Where(o => Match(o.Code, o.Where, o.CustomerName, o.CustomerCode)))
                     {
                         var order = o;
                         <button class="list-group-item list-group-item-action bg-transparent text-reset @(sourceId == order.Id ? "active" : "")" @onclick="() => Select(order.Id)">
@@ -38,7 +39,7 @@
                 }
                 else
                 {
-                    @foreach (var b in inHouse.Where(b => Match(b.Code, b.GuestName, string.Join(",", b.RoomLines.Select(r => r.RoomNumbers)))))
+                    @foreach (var b in inHouse.Where(b => Match(b.Code, b.GuestName, b.CustomerCode, b.Phone, string.Join(",", b.RoomLines.Select(r => r.RoomNumbers)))))
                     {
                         var booking = b;
                         <button class="list-group-item list-group-item-action bg-transparent text-reset @(sourceId == booking.Id ? "active" : "")" @onclick="() => Select(booking.Id)">
@@ -69,6 +70,7 @@
                         <div class="fw-bold">@preview.BillTo.FullName</div>
                     </div>
                 </div>
+                <div class="mb-3" style="max-width:520px"><CustomerLookup @key="sourceId" Value="customer" ValueChanged="SetCustomer" /></div>
                 @if (cooking.Count > 0)
                 {
                     <div class="alert alert-warning py-2">Still cooking: @string.Join(", ", cooking). Kitchen staff or a waiter must mark these served before the bill can be settled.</div>
@@ -109,7 +111,7 @@
                             <input id="bl-disc" type="number" min="0" max="100" class="form-control form-control-sm" style="max-width:120px" @bind="cmd.DiscountPercent" @bind:after="Refresh" />
                         </div>
                         <div class="row g-2 mt-2">
-                            <div class="col-6"><label class="form-label small" for="bl-name">Bill to name</label><input id="bl-name" class="form-control form-control-sm" @bind="cmd.BillToName" /></div>
+                            <div class="col-6"><label class="form-label small" for="bl-name">Bill to name</label><input id="bl-name" class="form-control form-control-sm" @bind="cmd.BillToName" @bind:after="Refresh" /></div>
                             <div class="col-6"><label class="form-label small" for="bl-pan">PAN / VAT no.</label><input id="bl-pan" class="form-control form-control-sm" @bind="cmd.BillToPan" /></div>
                             <div class="col-6"><label class="form-label small" for="bl-ph">Phone</label><input id="bl-ph" class="form-control form-control-sm" @bind="cmd.BillToPhone" /></div>
                             <div class="col-6"><label class="form-label small" for="bl-ad">Address</label><input id="bl-ad" class="form-control form-control-sm" @bind="cmd.BillToAddress" /></div>
@@ -171,6 +173,7 @@
     private Guid? sourceId;
     private PaymentCommand cmd = new();
     private Invoice? preview;
+    private CustomerDto? customer;
     private IReadOnlyList<string> cooking = [];
     private bool paying;
     private IReadOnlyList<BookingListItemDto> inHouse = [];
@@ -241,7 +244,7 @@
         // Preview only the finished charges, so a half-typed charge never hides the bill.
         var previewCmd = new PaymentCommand
         {
-            SourceId = cmd.SourceId, DiscountPercent = cmd.DiscountPercent,
+            SourceId = cmd.SourceId, DiscountPercent = cmd.DiscountPercent, BillToName = cmd.BillToName,
             Charges = cmd.Charges.Where(c => c.Amount > 0 && !string.IsNullOrWhiteSpace(c.Description)).ToList()
         };
         try
@@ -255,6 +258,20 @@
             ErrorMessage = ex.Message;
             preview = null;
         }
+        if (preview?.CustomerUserId != customer?.UserId) customer = await Run.Do((ICustomerDirectory d) => d.GetAsync(preview?.CustomerUserId));
+    }
+
+    /// <summary>Puts the bill in the name of a registered customer, or takes it out again.</summary>
+    private async Task SetCustomer(CustomerDto? c)
+    {
+        if (sourceId is not { } id) return;
+        var ok = await Attempt(() => restaurant
+            ? Run.Do((FoodOrderService s) => s.SetCustomerAsync(id, c?.UserId))
+            : Run.Do((BookingService s) => s.SetCustomerAsync(id, c?.UserId)));
+        if (!ok) return;
+        (cmd.BillToName, cmd.BillToPhone, cmd.BillToAddress) = (c?.FullName, c?.Phone, c?.Address);
+        openOrders = await Run.Do((FoodOrderService s) => s.ListOpenAsync(FoodOrderType.DineIn));
+        await Refresh();
     }
 
     /// <summary>Dishes on this bill that nobody has marked served yet.</summary>

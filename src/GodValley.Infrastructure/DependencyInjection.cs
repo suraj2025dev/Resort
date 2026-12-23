@@ -1,4 +1,5 @@
 using GodValley.Application.Abstractions;
+using GodValley.Application.Features.Customers;
 using GodValley.Infrastructure.Identity;
 using GodValley.Infrastructure.Persistence;
 using GodValley.Infrastructure.Services;
@@ -32,6 +33,7 @@ public static class DependencyInjection
         services.AddScoped<IEmailService, SmtpEmailService>();
         services.AddSingleton<IFileStorage, LocalFileStorage>();
         services.AddScoped<IIdentityService, IdentityService>();
+        services.AddScoped<ICustomerDirectory, CustomerDirectory>();
         services.AddScoped<DbSeeder>();
         return services;
     }

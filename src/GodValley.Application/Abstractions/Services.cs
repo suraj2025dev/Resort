@@ -105,4 +105,8 @@ public sealed record IdentityResultDto(bool Succeeded, string? UserId, IReadOnly
 }
 
 public sealed record UserProfileDto(string UserId, string UserName, string Email, string FullName, string? Phone,
-    string? Address, string? Country, string? City, string? ZipCode, DateTime CreatedAtUtc, bool IsLockedOut);
+    string? Address, string? Country, string? City, string? ZipCode, DateTime CreatedAtUtc, bool IsLockedOut)
+{
+    /// <summary>Only website customers have one.</summary>
+    public string? CustomerCode { get; init; }
+}

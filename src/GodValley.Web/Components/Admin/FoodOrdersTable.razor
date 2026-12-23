@@ -15,7 +15,7 @@
                 <tr>
                     <td>@item.Code</td>
                     <td class="text-nowrap">@Fmt.DateTime(Clock.ToLocal(item.CreatedAtUtc))</td>
-                    <td>@(item.CustomerName ?? "N/A")</td>
+                    <td>@(item.CustomerName ?? "N/A")@if (item.CustomerCode is not null) { <div class="small text-muted-2">@item.CustomerCode</div> }</td>
                     <td>@item.Where</td>
                     @if (RoomService) { <td>@item.BookingCode</td> }
                     <td class="position-relative">

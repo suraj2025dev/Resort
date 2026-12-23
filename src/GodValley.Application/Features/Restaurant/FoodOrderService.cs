@@ -1,5 +1,6 @@
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
+using GodValley.Application.Features.Customers;
 using GodValley.Application.Features.Notifications;
 using GodValley.Domain.Bookings;
 using GodValley.Domain.Common;
@@ -15,6 +16,10 @@ public sealed record FoodOrderRowDto(Guid Id, string Code, FoodOrderType Type, D
     string? Note, FoodOrderStatus Status, decimal Total, IReadOnlyList<FoodOrderItemDto> Items, string? BookingCode, Guid? BookingId,
     string? PlacedBy)
 {
+    /// <summary>The registered customer the order is billed to, if any.</summary>
+    public string? CustomerUserId { get; init; }
+    public string? CustomerCode { get; init; }
+
     /// <summary>Cooking, Served, Charged to room, Paid or Cancelled.</summary>
     public string Stage => FoodOrder.StageOf(Status, Items.Select(i => i.Status));
 }
@@ -31,18 +36,23 @@ public sealed record OrderTicketDto(string Code, PrepStation Station, string Ord
 
 public sealed record OrderTicketLine(string Title, int Quantity, string? Remarks, bool Cancelled);
 
-public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clock, ICurrentUser user, NotificationService notifications)
+public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clock, ICurrentUser user, NotificationService notifications,
+    ICustomerDirectory customers)
 {
     private const string DeniedOrder = "You don't have access to take orders.";
     private const string DeniedServe = "Only kitchen staff and waiters can mark dishes served.";
     private const string DeniedOverride = "The kitchen or bar already has this order. Only an administrator or manager can change its cooking or served status.";
 
-    /// <summary>Starts an order for a table, or adds to the table's open order if there is one.</summary>
+    /// <summary>
+    /// Starts an order for a table, or adds to the table's open order if there is one. With a registered customer the order and
+    /// its bill are in the name of their account.
+    /// </summary>
     public async Task<Guid> OrderForTableAsync(Guid tableId, string? customerName, string? phone, string? note,
-        IReadOnlyList<OrderItemRequest> items, CancellationToken ct = default)
+        IReadOnlyList<OrderItemRequest> items, string? customerUserId = null, CancellationToken ct = default)
     {
         user.Demand(DeniedOrder, Permissions.OrdersCreate);
         if (items.Count == 0) throw new DomainException("Add at least one dish to the order.");
+        var customer = customerUserId is null ? null : await customers.GetAsync(customerUserId, ct) ?? throw new NotFoundException("Customer");
         var order = await db.FoodOrders.Include(o => o.Items)
             .FirstOrDefaultAsync(o => o.TableId == tableId && o.Status == FoodOrderStatus.Open, ct);
         if (order is null)
@@ -55,9 +65,12 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
         }
         else
         {
-            if (!string.IsNullOrWhiteSpace(customerName)) order.SetCustomer(customerName, phone ?? order.CustomerPhone);
+            if (customer is not null && order.CustomerUserId is not null && order.CustomerUserId != customer.UserId)
+                throw new DomainException($"This table's open order is already for customer {order.CustomerCode}. Change the customer on the order first.");
+            if (order.CustomerUserId is null && !string.IsNullOrWhiteSpace(customerName)) order.SetCustomer(customerName, phone ?? order.CustomerPhone);
             if (!string.IsNullOrWhiteSpace(note)) order.UpdateNote(note);
         }
+        if (customer is not null) order.LinkCustomer(customer.UserId, customer.Code, customer.FullName, customer.Phone);
         await AddItemsAsync(order, items, ct);
         await db.SaveChangesAsync(ct);
         return order.Id;
@@ -199,8 +212,17 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
 
     public Task UpdateNoteAsync(Guid orderId, string? note, CancellationToken ct = default) => MutateAsync(orderId, o => o.UpdateNote(note), ct);
 
-    public Task SetCustomerAsync(Guid orderId, string? name, string? phone, CancellationToken ct = default) =>
-        MutateAsync(orderId, o => o.SetCustomer(name, phone), ct);
+    /// <summary>Puts a restaurant order in the name of a registered customer, or takes it out again (null). The cashier can do it too.</summary>
+    public async Task SetCustomerAsync(Guid orderId, string? customerUserId, CancellationToken ct = default)
+    {
+        var customer = customerUserId is null ? null : await customers.GetAsync(customerUserId, ct) ?? throw new NotFoundException("Customer");
+        await MutateAsync(orderId, o =>
+        {
+            if (o.Type != FoodOrderType.DineIn) throw new DomainException("Room service is billed with the booking. Set the customer on the booking.");
+            if (customer is null) o.UnlinkCustomer();
+            else o.LinkCustomer(customer.UserId, customer.Code, customer.FullName, customer.Phone);
+        }, ct, Permissions.OrdersCreate, Permissions.BillingTake);
+    }
 
     /// <summary>Cancels an order. Its dishes are already with the kitchen or bar, so this needs a manager.</summary>
     public async Task CancelAsync(Guid orderId, string reason, string? remarks, CancellationToken ct = default)
@@ -243,6 +265,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
         {
             var s = search.Trim().ToLower();
             q = q.Where(o => o.Code.ToLower().Contains(s) || (o.CustomerName != null && o.CustomerName.ToLower().Contains(s))
+                             || (o.CustomerCode != null && o.CustomerCode.ToLower().Contains(s))
                              || (o.TableTitle != null && o.TableTitle.ToLower().Contains(s)) || (o.RoomNumber != null && o.RoomNumber.ToLower().Contains(s)));
         }
         var total = await q.CountAsync(ct);
@@ -269,7 +292,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
         (o.Type == FoodOrderType.DineIn ? o.TableTitle : $"Room {o.RoomNumber}") + At(o), o.Note, o.Status, o.Total,
         o.Items.OrderBy(i => i.Title).Select(i => new FoodOrderItemDto(i.Id, i.Title, i.Quantity, i.Rate, i.LineTotal, i.Status, i.Remarks,
             i.Station, i.TicketCode, i.TicketedAtUtc, i.AddedByName, i.ServedByName, i.ServedAtUtc)).ToList(),
-        o.BookingCode, o.BookingId, o.PlacedByName);
+        o.BookingCode, o.BookingId, o.PlacedByName) { CustomerUserId = o.CustomerUserId, CustomerCode = o.CustomerCode };
 
     private async Task<FoodOrder> LoadAsync(Guid id, CancellationToken ct) =>
         await db.FoodOrders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id, ct) ?? throw new NotFoundException("Order");
