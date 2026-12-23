@@ -14,13 +14,19 @@
                 <div class="col-6"><label class="form-label" for="te-due">End</label><input id="te-due" type="datetime-local" class="form-control" @bind="Input.DueAt" /></div>
                 <div class="col-6">
                     <label class="form-label" for="te-cat">Type</label>
-                    <select id="te-cat" class="form-select" @bind="Input.Category">@foreach (var c in Enum.GetValues<TaskCategory>()) { <option value="@c">@c</option> }</select>
+                    <select id="te-cat" class="form-select" @bind="Input.Category">@foreach (var c in Enum.GetValues<TaskCategory>()) { <option value="@c">@Fmt.Words(c)</option> }</select>
                 </div>
                 <div class="col-6">
                     <label class="form-label" for="te-pri">Priority</label>
                     <select id="te-pri" class="form-select" @bind="Input.Priority">@foreach (var p in Enum.GetValues<TaskPriority>()) { <option value="@p">@p</option> }</select>
                 </div>
-                <div class="col-12">
+                <div class="col-6">
+                    <label class="form-label" for="te-rem">Remind before the end</label>
+                    <select id="te-rem" class="form-select" @bind="Input.RemindMinutesBefore">
+                        @foreach (var (minutes, label) in reminders) { <option value="@minutes">@label</option> }
+                    </select>
+                </div>
+                <div class="col-6">
                     <label class="form-label" for="te-asg">Assign to</label>
                     <select id="te-asg" class="form-select" @bind="Input.AssignedToStaffId">
                         <option value="">Nobody</option>
@@ -42,6 +48,9 @@
     [Parameter] public TaskInput? Input { get; set; }
     [Parameter] public EventCallback<TaskInput?> InputChanged { get; set; }
     [Parameter] public EventCallback OnSaved { get; set; }
+
+    private static readonly (int, string)[] reminders =
+        [(0, "No reminder"), (15, "15 minutes"), (30, "30 minutes"), (60, "1 hour"), (120, "2 hours"), (24 * 60, "1 day")];
 
     private List<StaffMember> staff = [];
     private string? error;

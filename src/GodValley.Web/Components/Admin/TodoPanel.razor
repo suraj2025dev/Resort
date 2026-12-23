@@ -1,0 +1,118 @@
+@using GodValley.Application.Features.Tasks
+@using GodValley.Domain.Tasks
+@inherits AppComponentBase
+@implements IDisposable
+@inject ILiveUpdates Live
+
+<section class="panel mb-3" aria-labelledby="todo-title">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <h2 id="todo-title" class="h5 fw-bold mb-0"><i class="bi bi-list-check"></i> To-do list</h2>
+        @if (list is not null)
+        {
+            <span class="small text-muted-2">@list.Total pending</span>
+            @if (list.Overdue > 0) { <span class="small text-danger fw-bold">@list.Overdue overdue</span> }
+        }
+        <div class="ms-auto d-flex flex-wrap gap-2 align-items-center">
+            @if (list is { CanTake: true })
+            {
+                <button class="cat-pill @(everyone ? "" : "active")" @onclick="() => Show(false)">Mine</button>
+                <button class="cat-pill @(everyone ? "active" : "")" @onclick="() => Show(true)">Everyone</button>
+            }
+            @if (Can(Permissions.TasksManage)) { <button class="btn btn-accent btn-sm" @onclick="New"><i class="bi bi-plus-lg"></i> Add task</button> }
+            <a class="small todo-all" href="admin/tasks">All tasks</a>
+        </div>
+    </div>
+    <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+    @if (list is { Items.Count: 0 }) { <div class="text-center text-muted-2 py-3">Nothing to do right now.</div> }
+    else if (list is not null)
+    {
+        <ul class="todo-list">
+            @foreach (var t in list.Items)
+            {
+                var task = t;
+                var overdue = task.IsOverdue(Clock.LocalNow);
+                <li @key="task.Id" class="todo-item @(task.Category == TaskCategory.CustomerService ? "customer" : "") @(overdue ? "overdue" : "")">
+                    <button class="todo-check" title="Mark complete" aria-label="@($"Mark complete: {task.Title}")" disabled="@Busy" @onclick="() => Act(s => s.CompleteAsync(task.Id))"><i class="bi bi-circle"></i></button>
+                    <div class="todo-text">
+                        <div class="todo-title"><span class="fw-bold">@task.Title</span>
+                            @if (task.Category == TaskCategory.CustomerService) { <span class="todo-tag">Customer service</span> }
+                            @if (task.Priority == TaskPriority.High) { <span class="todo-tag">High priority</span> }
+                        </div>
+                        <div class="todo-meta small text-muted-2">
+                            <span class="@(overdue ? "text-danger fw-bold" : "")">@Due(task)</span>
+                            @if (task.AssignedToStaffId is null) { <span>· Not assigned</span> }
+                            else if (task.AssignedToStaffId != list.StaffId) { <span>· @task.AssignedToName</span> }
+                            @if (task.Status == WorkTaskStatus.InProgress) { <span>· In progress</span> }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(task.Details)) { <div class="small todo-details">@task.Details</div> }
+                    </div>
+                    <div class="todo-actions">
+                        @if (task.BookingId is { } bookingId && Can(Permissions.BookingsView)) { <a class="btn btn-ghost btn-sm" href="admin/bookings/@bookingId">Booking</a> }
+                        @if (task.AssignedToStaffId is null && list.CanTake) { <button class="btn btn-ghost btn-sm" disabled="@Busy" @onclick="() => Act(s => s.TakeAsync(task.Id))">Take it</button> }
+                        @if (task.AssignedToStaffId is null && Can(Permissions.TasksManage)) { <button class="btn btn-ghost btn-sm" @onclick="() => editing = TaskService.ToInput(task)">Assign</button> }
+                        @if (task.Status == WorkTaskStatus.Pending && task.AssignedToStaffId is not null && task.AssignedToStaffId == list.StaffId) { <button class="btn btn-ghost btn-sm" disabled="@Busy" @onclick="() => Act(s => s.StartAsync(task.Id))">Start</button> }
+                    </div>
+                </li>
+            }
+        </ul>
+        @if (list.Total > list.Items.Count) { <a class="d-block text-center small pt-2 todo-all" href="admin/tasks">@(list.Total - list.Items.Count) more in All tasks</a> }
+    }
+</section>
+
+@if (Can(Permissions.TasksManage)) { <TaskEditor @bind-Input="editing" OnSaved="Load" /> }
+
+@code {
+    private TodoListDto? list;
+    private bool everyone;
+    private TaskInput? editing;
+    private Timer? timer;
+    private bool disposed;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // Subscribe only on the live screen, not while the page is pre-rendered.
+        if (!firstRender) return;
+        Live.Changed += OnChanged;
+        timer = new Timer(_ => Queue(), null, 60_000, 60_000); // moves tasks to overdue as time passes
+    }
+
+    private void OnChanged(string topic) { if (topic == ILiveUpdates.Tasks) Queue(); }
+
+    private void Queue() => _ = InvokeAsync(async () =>
+    {
+        if (disposed) return;
+        try { await Load(); StateHasChanged(); }
+        catch (Exception) when (disposed) { }
+    });
+
+    private async Task Load() => list = await Run.Do((TaskService s) => s.TodoAsync(everyone));
+
+    private Task Show(bool all) { everyone = all; return Load(); }
+
+    private async Task Act(Func<TaskService, Task> action)
+    {
+        if (await Attempt(() => Run.Do(action))) await Load();
+    }
+
+    private void New()
+    {
+        var start = Clock.LocalNow.Date.AddHours(Clock.LocalNow.Hour + 1);
+        editing = new TaskInput { StartAt = start, DueAt = start.AddHours(1), AssignedToStaffId = list?.StaffId };
+    }
+
+    private string Due(WorkTask t)
+    {
+        var today = Clock.LocalNow.Date;
+        var day = t.DueAt.Date == today ? "today" : t.DueAt.Date == today.AddDays(1) ? "tomorrow" : Fmt.Date(t.DueAt);
+        return $"{(t.IsOverdue(Clock.LocalNow) ? "Overdue, was due" : "Due")} {day}, {Fmt.Time(TimeOnly.FromDateTime(t.DueAt))}";
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        Live.Changed -= OnChanged;
+        timer?.Dispose();
+    }
+}

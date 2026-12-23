@@ -34,6 +34,7 @@ public static class DependencyInjection
         services.AddScoped<StaffRoleService>();
         services.AddScoped<NotificationService>();
         services.AddScoped<TaskService>();
+        services.AddScoped<TaskReminderService>();
         services.AddScoped<InventoryService>();
         services.AddScoped<CmsService>();
         services.AddScoped<DashboardService>();
