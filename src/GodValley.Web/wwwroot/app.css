@@ -139,6 +139,7 @@ h1:focus { outline: none; }
 .admin-shell .table thead th { color: #fff; font-weight: 700; white-space: nowrap; border-bottom-color: #59627a; }
 .admin-shell .table td { vertical-align: middle; }
 .admin-shell .form-control, .admin-shell .form-select { background-color: var(--ad-panel-2); border-color: var(--ad-border); color: var(--ad-text); }
+.admin-shell .input-group-text { background-color: var(--ad-panel); border-color: var(--ad-border); color: var(--ad-text); font-size: .85rem; }
 .admin-shell .form-control::placeholder { color: #7c8497; }
 .admin-shell .form-control:focus, .admin-shell .form-select:focus { background-color: var(--ad-panel-2); color: #fff; border-color: var(--ad-accent); box-shadow: 0 0 0 .2rem rgba(62,207,107,.2); }
 .admin-shell .form-select { --bs-form-select-bg-img: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23cfd5e1' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e"); }

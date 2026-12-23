@@ -35,14 +35,16 @@
         }
         else
         {
-            <div class="bw-field bw-small"><label for="@(id)-guests">Guests <em>*</em></label>
-                <input id="@(id)-guests" type="number" class="gv-field" min="1" max="20" @bind="adults" /></div>
+            <div class="bw-field bw-small"><label for="@(id)-adults">Adults <em>*</em></label>
+                <input id="@(id)-adults" type="number" class="gv-field" min="1" max="20" @bind="adults" /></div>
+            <div class="bw-field bw-small"><label for="@(id)-children">Children</label>
+                <input id="@(id)-children" type="number" class="gv-field" min="0" max="20" @bind="children" /></div>
             <div class="bw-field bw-room"><label for="@(id)-room">Room</label>
                 <select id="@(id)-room" class="gv-field" @bind="room">
                     <option value="">Any room</option>
                     @foreach (var r in rooms.Where(r => location is null || r.BranchId == location)) { <option value="@r.Id">@(r.Name)@(location is null && r.BranchName is not null ? $", {r.BranchName}" : "")</option> }
                 </select></div>
-            <div class="bw-field bw-small"><label for="@(id)-no">No.</label>
+            <div class="bw-field bw-small bw-no"><label for="@(id)-no">No.</label>
                 <input id="@(id)-no" type="number" class="gv-field" min="1" max="20" @bind="roomCount" /></div>
         }
     </div>
@@ -90,7 +92,7 @@
         if (locations.Count > 1 && location is null) { error = "Please choose a location."; return; }
         if (checkOut <= checkIn) { error = "Check-out must be after check-in."; return; }
         if (checkIn < Clock.Today) { error = "Check-in cannot be in the past."; return; }
-        if (adults < 1 || roomCount < 1) { error = "Choose at least one guest and one room."; return; }
+        if (adults < 1 || children < 0 || roomCount < 1) { error = "Choose at least one guest and one room."; return; }
         var url = $"booking?checkIn={checkIn:yyyy-MM-dd}&checkOut={checkOut:yyyy-MM-dd}&adults={adults}&children={children}";
         if ((RoomId ?? room) is { } chosen) url += $"&room={chosen}&rooms={roomCount}";
         if (location is not null) url += $"&location={location}";
