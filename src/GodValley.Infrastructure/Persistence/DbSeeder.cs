@@ -192,6 +192,7 @@ public class DbSeeder(AppDbContext db, UserManager<ApplicationUser> users, RoleM
             airport.Update("Airport Transport",
                 "Seamless and reliable transfers to and from the airport with well-maintained vehicles and professional drivers.", 800,
                 ServicePricingUnit.PerVehicle, true, false);
+            airport.SetCreatesTask(true);
             airport.SetImage("/images/site/valley.jpg");
             var spa = new AdditionalService("SPA", "SPA", 2000, ServicePricingUnit.PerGuest);
             spa.Update("SPA",

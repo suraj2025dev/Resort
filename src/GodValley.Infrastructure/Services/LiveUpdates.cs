@@ -1,6 +1,7 @@
 using GodValley.Application.Abstractions;
 using GodValley.Domain.Notifications;
 using GodValley.Domain.Restaurant;
+using GodValley.Domain.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
@@ -23,7 +24,7 @@ public class LiveUpdates(ILogger<LiveUpdates> logger) : ILiveUpdates
     }
 }
 
-/// <summary>After a save, signals the users who got a notification and the order boards if an order changed.</summary>
+/// <summary>After a save, signals the users who got a notification, the order boards and the to-do lists if their records changed.</summary>
 public sealed class LiveUpdateInterceptor(ILiveUpdates live) : SaveChangesInterceptor
 {
     private readonly HashSet<string> topics = [];
@@ -32,10 +33,11 @@ public sealed class LiveUpdateInterceptor(ILiveUpdates live) : SaveChangesInterc
         CancellationToken cancellationToken = default)
     {
         topics.Clear();
-        foreach (var e in eventData.Context?.ChangeTracker.Entries().Where(e => e.State is EntityState.Added or EntityState.Modified) ?? [])
+        foreach (var e in eventData.Context?.ChangeTracker.Entries().Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted) ?? [])
         {
             if (e.Entity is StaffNotification n) topics.Add(ILiveUpdates.User(n.UserId));
             else if (e.Entity is FoodOrder or FoodOrderItem) topics.Add(ILiveUpdates.Orders);
+            else if (e.Entity is WorkTask) topics.Add(ILiveUpdates.Tasks);
         }
         return base.SavingChangesAsync(eventData, result, cancellationToken);
     }

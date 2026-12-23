@@ -327,6 +327,9 @@ public class WorkTaskConfig : IEntityTypeConfiguration<WorkTask>
         b.IgnoreEvents();
         b.HasIndex(x => x.Code).IsUnique();
         b.Property(x => x.Details).HasMaxLength(4000);
+        b.Property(x => x.RemindMinutesBefore).HasDefaultValue(WorkTask.DefaultReminder).HasSentinel(-1);
+        b.HasIndex(x => x.BookingId);
+        b.HasIndex(x => new { x.Status, x.DueAt });
         // Task times are resort-local wall-clock times.
         b.Property(x => x.StartAt).HasColumnType("timestamp without time zone");
         b.Property(x => x.DueAt).HasColumnType("timestamp without time zone");

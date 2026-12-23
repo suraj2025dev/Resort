@@ -5,7 +5,13 @@
 
 <PageTitle>Dashboard | God Valley Admin</PageTitle>
 
-<StatCards @ref="cards" />
+@if (frontOffice) { <StatCards @ref="cards" /> }
+else if (board is { } b)
+{
+    <div class="mb-3"><a class="quick-btn" href="@b.Url"><i class="bi @b.Icon"></i> @b.Label</a></div>
+}
+
+<TodoPanel />
 
 <div class="panel" hidden="@(tabs.Length == 0)">
     <div class="d-flex flex-wrap align-items-center gap-3">
@@ -43,6 +49,8 @@
 @code {
     private (string Key, string Label)[] tabs = [];
     private string tab = "";
+    private bool frontOffice;
+    private (string Url, string Icon, string Label)? board;
     private string? search;
     private int page = 1;
     private StatCards? cards;
@@ -52,14 +60,12 @@
 
     protected override async Task OnInitializedAsync()
     {
-        // Kitchen and waiters work from the live order board, not the front-office dashboard.
-        if (!Can(Permissions.BookingsView) && !Can(Permissions.BillingTake) && !Can(Permissions.FinanceView))
-        {
-            Nav.NavigateTo(Can(Permissions.TicketsKitchen) || Can(Permissions.TicketsBar) ? "admin/restaurant/tickets"
-                : Can(Permissions.OrdersView) ? "admin/restaurant/current"
-                : Can(Permissions.RoomsView) ? "admin/rooms" : "admin/tasks", replace: true);
-            return;
-        }
+        // Everyone starts with their to-do list. Kitchen, waiters and housekeeping get a button to the screen they work from
+        // instead of the front-office figures.
+        frontOffice = Can(Permissions.BookingsView) || Can(Permissions.BillingTake) || Can(Permissions.FinanceView);
+        board = Can(Permissions.TicketsKitchen) || Can(Permissions.TicketsBar) ? ("admin/restaurant/tickets", "bi-receipt-cutoff", "Kitchen & Bar Tickets")
+            : Can(Permissions.OrdersView) ? ("admin/restaurant/current", "bi-cup-hot", "Current Orders")
+            : Can(Permissions.RoomsView) ? ("admin/rooms", "bi-door-closed", "Rooms") : null;
         tabs = new[]
         {
             (Permissions.BookingsView, "bookings", "Booking List"), (Permissions.OrdersView, "orders", "Restaurant Orders"),

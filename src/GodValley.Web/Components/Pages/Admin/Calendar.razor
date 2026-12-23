@@ -45,7 +45,7 @@
         {
             <dl class="kv">
                 <dt>ID</dt><dd>#@selected.Code</dd>
-                <dt>Type</dt><dd>@selected.Category</dd>
+                <dt>Type</dt><dd>@Fmt.Words(selected.Category)</dd>
                 <dt>When</dt><dd>@Fmt.DateTime(selected.StartAt) to @Fmt.DateTime(selected.DueAt)</dd>
                 <dt>Priority</dt><dd>@selected.Priority</dd>
                 <dt>Assigned to</dt><dd>@(selected.AssignedToName ?? "-")</dd>
