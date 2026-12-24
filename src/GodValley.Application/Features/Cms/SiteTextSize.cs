@@ -1,8 +1,7 @@
 namespace GodValley.Application.Features.Cms;
 
 /// <summary>
-/// The text size of the landing page and the menu, in percent of the size in the design. It is saved next to the content of the
-/// home page. Small print never gets smaller than what is easy to read, whatever is chosen.
+/// The text size of all public pages, in percent of the size in the design. It is saved next to the content of the home page. Small print never gets smaller than what is easy to read, whatever is chosen.
 /// </summary>
 public static class SiteTextSize
 {

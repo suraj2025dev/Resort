@@ -15,7 +15,9 @@ public class Branch : AggregateRoot
     public string? Phones { get; private set; }
     public string? InfoEmail { get; private set; }
     public string? ReservationEmail { get; private set; }
+    /// <summary>The map on the contact page. Without one, the page shows the address on Google Maps.</summary>
     public string? MapEmbedUrl { get; private set; }
+    public bool ShowMap { get; private set; } = true;
     /// <summary>Off for places guests don't visit, such as a head office.</summary>
     public bool ShowOnWebsite { get; private set; } = true;
     public int DisplayOrder { get; private set; }
@@ -32,7 +34,7 @@ public class Branch : AggregateRoot
         IsActive = isActive;
     }
 
-    public void UpdateContact(string? phones, string? infoEmail, string? reservationEmail, string? mapEmbedUrl)
+    public void UpdateContact(string? phones, string? infoEmail, string? reservationEmail, string? mapEmbedUrl, bool showMap = true)
     {
         Phones = Guard.Optional(phones, "Phone numbers", 300);
         InfoEmail = Guard.Optional(infoEmail, "Info email", 200);
@@ -41,6 +43,7 @@ public class Branch : AggregateRoot
         if (map is not null && !(Uri.TryCreate(map, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps))
             throw new DomainException("The map link must start with https://. In Google Maps choose Share > Embed a map and paste the link from there.");
         MapEmbedUrl = map;
+        ShowMap = showMap;
     }
 
     public void SetWebsite(bool showOnWebsite, int displayOrder)

@@ -17,7 +17,7 @@ public class CmsService(IAppDbContext db)
         return SitePage.Build(def, saved);
     }
 
-    /// <summary>Text size of the landing page and the menu, in percent of the size in the design.</summary>
+    /// <summary>Text size of all public pages, in percent of the size in the design.</summary>
     public async Task<int> GetTextSizeAsync(CancellationToken ct = default) =>
         SiteTextSize.Parse(await db.ContentBlocks.AsNoTracking().Where(b => b.Page == SiteTextSize.Page && b.Section == null && b.Key == SiteTextSize.Key)
             .Select(b => b.Title).FirstOrDefaultAsync(ct));

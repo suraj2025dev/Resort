@@ -26,7 +26,7 @@
                         <td>@(br.IsActive ? "Active" : "Inactive")</td>
                         <td>@(br.IsPublic ? "Shown" : "Hidden")</td>
                         <td class="text-end text-nowrap">
-                            <button class="action-btn" title="Edit" @onclick="() => { ClearMessages(); form = BranchInput.From(br); }"><i class="bi bi-pencil-square"></i></button>
+                            <button class="action-btn" title="Edit" @onclick="() => { ClearMessages(); form = BranchInput.From(br); ShowPreview(); }"><i class="bi bi-pencil-square"></i></button>
                             @if (canAdd) { <button class="action-btn danger" title="Delete" @onclick="() => deleting = br"><i class="bi bi-trash"></i></button> }
                         </td>
                     </tr>
@@ -44,12 +44,21 @@
             <div class="row g-2">
                 <div class="col-md-6"><label class="form-label" for="br-title">Branch title *</label><input id="br-title" class="form-control" @bind="form.Title" /></div>
                 <div class="col-md-6"><label class="form-label" for="br-ph">Phone numbers (separate with commas)</label><input id="br-ph" class="form-control" @bind="form.Phones" /></div>
-                <div class="col-12"><label class="form-label" for="br-ad">Address</label><textarea id="br-ad" class="form-control" rows="2" @bind="form.Address"></textarea></div>
+                <div class="col-12"><label class="form-label" for="br-ad">Address</label><textarea id="br-ad" class="form-control" rows="2" @bind="form.Address" @bind:after="ShowPreview"></textarea></div>
                 <div class="col-md-6"><label class="form-label" for="br-ie">Info email</label><input id="br-ie" type="email" class="form-control" @bind="form.InfoEmail" /></div>
                 <div class="col-md-6"><label class="form-label" for="br-re">Reservation email</label><input id="br-re" type="email" class="form-control" @bind="form.ReservationEmail" /></div>
                 <div class="col-12">
-                    <label class="form-label" for="br-map">Google Maps embed link</label><input id="br-map" class="form-control" @bind="form.MapEmbedUrl" />
-                    <div class="small text-muted-2 mt-1">In Google Maps choose Share, then Embed a map, and paste the code here.</div>
+                    <label class="form-label" for="br-map">Google map location</label>
+                    <input id="br-map" class="form-control" @bind="form.Map" @bind:after="ShowPreview" disabled="@(!form.ShowMap)" placeholder="Leave empty to use the address above" />
+                    <div class="small text-muted-2 mt-1">
+                        Type a place name, address or coordinates, or paste a Google Maps link. For an exact pin, choose Share, then Embed a map in Google Maps, and paste the code here.
+                    </div>
+                    <label class="form-check mt-2"><input type="checkbox" class="form-check-input" @bind="form.ShowMap" @bind:after="ShowPreview" /> Show a map on the contact page</label>
+                    @if (mapError is not null) { <div class="small text-danger mt-1" role="alert">@mapError</div> }
+                    else if (mapPreview is not null)
+                    {
+                        <iframe class="branch-map-preview" src="@mapPreview" title="Preview of the map" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+                    }
                 </div>
                 <div class="col-md-4"><label class="form-label" for="br-ord">Position on the website</label><input id="br-ord" type="number" class="form-control" @bind="form.DisplayOrder" /></div>
                 <div class="col-md-8 d-flex align-items-end flex-wrap gap-4">
@@ -70,6 +79,8 @@
     private bool canAdd;
     private List<Branch> branches = [];
     private BranchInput? form;
+    private string? mapPreview;
+    private string? mapError;
     private Branch? deleting;
 
     protected override async Task OnInitializedAsync()
@@ -88,9 +99,18 @@
         {
             // The first branch is the resort itself, so start from its details.
             var p = await Run.Do((SettingsService s) => s.GetProfileAsync());
-            (input.Address, input.Phones, input.InfoEmail, input.ReservationEmail, input.MapEmbedUrl) = (p.Address, p.Phones, p.InfoEmail, p.ReservationEmail, p.MapEmbedUrl);
+            (input.Address, input.Phones, input.InfoEmail, input.ReservationEmail, input.Map) = (p.Address, p.Phones, p.InfoEmail, p.ReservationEmail, p.MapEmbedUrl);
         }
         form = input;
+        ShowPreview();
+    }
+
+    /// <summary>Shows the map as guests will see it, or says why what was typed can't be used.</summary>
+    private void ShowPreview()
+    {
+        (mapPreview, mapError) = (null, null);
+        try { mapPreview = MapLink.For(form!.ShowMap, MapLink.Parse(form.Map), form.Address); }
+        catch (DomainException ex) { mapError = ex.Message; }
     }
 
     private async Task Save()
