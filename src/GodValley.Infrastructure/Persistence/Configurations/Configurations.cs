@@ -364,9 +364,8 @@ public class InventoryItemConfig : IEntityTypeConfiguration<InventoryItem>
         b.HasOne(x => x.Unit).WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Transactions).WithOne().HasForeignKey(t => t.InventoryItemId).OnDelete(DeleteBehavior.Cascade);
         b.Navigation(x => x.Transactions).UsePropertyAccessMode(PropertyAccessMode.Field);
-        b.Ignore(x => x.IsLowStock);
+        b.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.QuantityOnHand).HasPrecision(14, 3);
-        b.Property(x => x.ReorderLevel).HasPrecision(14, 3);
     }
 }
 
@@ -377,6 +376,62 @@ public class StockTransactionConfig : IEntityTypeConfiguration<StockTransaction>
         b.Property(x => x.Id).ValueGeneratedNever();
         b.Property(x => x.Quantity).HasPrecision(14, 3);
         b.Ignore(x => x.Total);
+        b.HasOne<PurchaseBill>().WithMany().HasForeignKey(x => x.PurchaseBillId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<StockHandover>().WithMany().HasForeignKey(x => x.HandoverId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class ItemCategoryConfig : IEntityTypeConfiguration<ItemCategory> { public void Configure(EntityTypeBuilder<ItemCategory> b) { b.IgnoreEvents(); b.HasIndex(x => x.Name).IsUnique(); } }
+
+public class PurchaseBillConfig : IEntityTypeConfiguration<PurchaseBill>
+{
+    public void Configure(EntityTypeBuilder<PurchaseBill> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => x.Code).IsUnique();
+        b.HasIndex(x => x.BillDate);
+        b.HasOne<Branch>().WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Vendor>().WithMany().HasForeignKey(x => x.VendorId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class StockRequestConfig : IEntityTypeConfiguration<StockRequest>
+{
+    public void Configure(EntityTypeBuilder<StockRequest> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => x.Code).IsUnique();
+        b.HasIndex(x => x.Status);
+        b.HasOne<Branch>().WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.SetNull);
+        b.HasOne<StaffMember>().WithMany().HasForeignKey(x => x.RequestedByStaffId).OnDelete(DeleteBehavior.SetNull);
+        b.HasMany(x => x.Lines).WithOne().HasForeignKey(l => l.StockRequestId).OnDelete(DeleteBehavior.Cascade);
+        b.Navigation(x => x.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
+        b.Ignore(x => x.IsOpen);
+    }
+}
+
+public class StockRequestLineConfig : IEntityTypeConfiguration<StockRequestLine>
+{
+    public void Configure(EntityTypeBuilder<StockRequestLine> b)
+    {
+        b.Property(x => x.Quantity).HasPrecision(14, 3);
+        b.Property(x => x.QuantityGiven).HasPrecision(14, 3);
+        b.Ignore(x => x.Remaining);
+        b.HasOne(x => x.Item).WithMany().HasForeignKey(x => x.InventoryItemId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class StockHandoverConfig : IEntityTypeConfiguration<StockHandover>
+{
+    public void Configure(EntityTypeBuilder<StockHandover> b)
+    {
+        b.IgnoreEvents();
+        b.HasIndex(x => x.Code).IsUnique();
+        b.HasOne<Branch>().WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<StockRequest>().WithMany().HasForeignKey(x => x.StockRequestId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.SetNull);
+        b.HasOne<StaffMember>().WithMany().HasForeignKey(x => x.ReceivedByStaffId).OnDelete(DeleteBehavior.SetNull);
     }
 }
 

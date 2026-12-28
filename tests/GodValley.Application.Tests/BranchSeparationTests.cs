@@ -61,7 +61,7 @@ public class BranchSeparationTests
     public async Task Staff_cannot_move_a_record_between_branches(bool toOwn)
     {
         await using var db = Context(new FakeUser(true, Dharan));
-        var item = new InventoryItem("RICE", "Rice", Guid.NewGuid(), 1, null);
+        var item = new InventoryItem("RICE", "Rice", Guid.NewGuid(), null);
         item.SetBranch(toOwn ? Pokhara : Dharan);
         db.Attach(item);
         item.SetBranch(toOwn ? Dharan : Pokhara);

@@ -42,67 +42,103 @@ public class Vendor : AggregateRoot
     }
 }
 
-/// <summary>A stock item (for example rice, towels or cleaning liquid). Quantity changes only through transactions.</summary>
+/// <summary>Groups stock items, for example Vegetables, Linen or Cleaning. Shared by all branches.</summary>
+public class ItemCategory : AggregateRoot
+{
+    public string Name { get; private set; } = "";
+
+    private ItemCategory() { }
+    public ItemCategory(string name) => Rename(name);
+
+    public void Rename(string name) => Name = Guard.NotEmpty(name, "Category name", 100);
+}
+
+/// <summary>
+/// Something the resort buys and staff ask for (for example rice, towels or cleaning liquid). The quantity changes only
+/// through purchase bills and handovers.
+/// </summary>
 public class InventoryItem : AggregateRoot, IBranchOwned
 {
     private readonly List<StockTransaction> _transactions = [];
 
     public string Code { get; private set; } = "";
     public string Name { get; private set; } = "";
-    public string? Category { get; private set; }
+    public Guid? CategoryId { get; private set; }
+    public ItemCategory? Category { get; private set; }
     public Guid UnitId { get; private set; }
     public UnitOfMeasure? Unit { get; private set; }
     /// <summary>Where the stock is kept.</summary>
     public Guid? BranchId { get; private set; }
     public decimal QuantityOnHand { get; private set; }
-    public decimal ReorderLevel { get; private set; }
     public decimal LastUnitPrice { get; private set; }
     public IReadOnlyCollection<StockTransaction> Transactions => _transactions;
 
-    public bool IsLowStock => QuantityOnHand <= ReorderLevel;
-
     private InventoryItem() { }
 
-    public InventoryItem(string code, string name, Guid unitId, decimal reorderLevel, string? category)
+    public InventoryItem(string code, string name, Guid unitId, Guid? categoryId)
     {
         Code = Guard.NotEmpty(code, "Code", 20).ToUpperInvariant();
-        Update(name, unitId, reorderLevel, category);
+        Update(name, unitId, categoryId);
     }
 
-    public void Update(string name, Guid unitId, decimal reorderLevel, string? category)
+    public void Update(string name, Guid unitId, Guid? categoryId)
     {
         Name = Guard.NotEmpty(name, "Item name", 150);
         if (unitId == Guid.Empty) throw new DomainException("Unit of measure is required.");
         UnitId = unitId;
-        ReorderLevel = Guard.NotNegative(reorderLevel, "Reorder level");
-        Category = Guard.Optional(category, "Category", 100);
+        CategoryId = categoryId;
     }
 
     public void SetBranch(Guid? branchId) => BranchId = branchId;
 
-    public StockTransaction Purchase(decimal quantity, decimal unitPrice, Guid? vendorId, string? lotNumber, DateOnly? expiryDate,
-        DateOnly date, string? note)
+    /// <summary>Takes in one line of a supplier bill.</summary>
+    public StockTransaction Receive(PurchaseBill bill, decimal quantity, decimal unitPrice, string lotNumber, DateOnly? expiryDate)
     {
-        if (quantity <= 0) throw new DomainException("Quantity must be greater than zero.");
+        CheckQuantity(quantity);
         Guard.NotNegative(unitPrice, "Unit price");
-        var tx = new StockTransaction(Id, StockTransactionType.Purchase, quantity, unitPrice, vendorId, lotNumber, expiryDate, date, note);
+        if (bill.BranchId != BranchId) throw new DomainException($"{Name} belongs to another branch than the bill.");
+        if (expiryDate < bill.BillDate) throw new DomainException($"{Name} expires before the bill date. Check the expiry date.");
+        var tx = StockTransaction.Purchase(Id, bill, quantity, unitPrice, lotNumber, expiryDate);
         _transactions.Add(tx);
         QuantityOnHand += quantity;
         LastUnitPrice = unitPrice;
         return tx;
     }
 
-    public StockTransaction Use(decimal quantity, DateOnly date, string? note)
+    /// <summary>Gives stock out to a department.</summary>
+    public StockTransaction HandOver(StockHandover handover, decimal quantity, DateOnly date)
     {
-        if (quantity <= 0) throw new DomainException("Quantity must be greater than zero.");
-        if (quantity > QuantityOnHand) throw new DomainException($"Only {QuantityOnHand:0.##} {Name} in stock.");
-        var tx = new StockTransaction(Id, StockTransactionType.Usage, quantity, LastUnitPrice, null, null, null, date, note);
+        CheckQuantity(quantity);
+        if (handover.BranchId != BranchId) throw new DomainException($"{Name} is kept at another branch.");
+        if (quantity > QuantityOnHand) throw new DomainException($"Only {QuantityOnHand:0.###} {Name} in stock.");
+        var tx = StockTransaction.Usage(Id, handover, quantity, LastUnitPrice, date);
         _transactions.Add(tx);
         QuantityOnHand -= quantity;
         return tx;
     }
+
+    /// <summary>Takes a voided bill's quantities out again. Needs the item's transactions loaded.</summary>
+    public void ReverseBill(Guid billId)
+    {
+        foreach (var tx in _transactions.Where(t => t.PurchaseBillId == billId && !t.IsVoided))
+        {
+            if (tx.Quantity > QuantityOnHand)
+                throw new DomainException($"{Name} from this bill has already been handed over (only {QuantityOnHand:0.###} left), so the bill can't be voided.");
+            tx.Void();
+            QuantityOnHand -= tx.Quantity;
+        }
+        LastUnitPrice = _transactions.Where(t => t.Type == StockTransactionType.Purchase && !t.IsVoided)
+            .OrderBy(t => t.Date).ThenBy(t => t.Id).LastOrDefault()?.UnitPrice ?? 0;
+    }
+
+    private void CheckQuantity(decimal quantity)
+    {
+        if (quantity <= 0) throw new DomainException($"Enter how much {Name}: the quantity must be greater than zero.");
+        if (decimal.Round(quantity, 3) != quantity) throw new DomainException($"The quantity of {Name} can have at most 3 decimals.");
+    }
 }
 
+/// <summary>Stock coming in (a line of a purchase bill) or going out (a line of a handover).</summary>
 public class StockTransaction : Entity
 {
     public Guid InventoryItemId { get; private set; }
@@ -114,23 +150,29 @@ public class StockTransaction : Entity
     public DateOnly? ExpiryDate { get; private set; }
     public DateOnly Date { get; private set; }
     public string? Note { get; private set; }
-    public decimal Total => Quantity * UnitPrice;
+    public Guid? PurchaseBillId { get; private set; }
+    /// <summary>Empty for usage recorded before handovers were introduced.</summary>
+    public Guid? HandoverId { get; private set; }
+    /// <summary>Its bill was voided: kept for the record, but no longer counted.</summary>
+    public bool IsVoided { get; private set; }
+    public decimal Total => LineTotal(Quantity, UnitPrice);
+
+    public static decimal LineTotal(decimal quantity, decimal unitPrice) => Math.Round(quantity * unitPrice, 2, MidpointRounding.AwayFromZero);
 
     private StockTransaction() { }
 
-    internal StockTransaction(Guid itemId, StockTransactionType type, decimal quantity, decimal unitPrice, Guid? vendorId,
-        string? lotNumber, DateOnly? expiryDate, DateOnly date, string? note)
+    internal static StockTransaction Purchase(Guid itemId, PurchaseBill bill, decimal quantity, decimal unitPrice, string lotNumber, DateOnly? expiryDate) => new()
     {
-        InventoryItemId = itemId;
-        Type = type;
-        Quantity = quantity;
-        UnitPrice = unitPrice;
-        VendorId = vendorId;
-        LotNumber = Guard.Optional(lotNumber, "Lot number", 50);
-        ExpiryDate = expiryDate;
-        Date = date;
-        Note = Guard.Optional(note, "Note", 500);
-    }
+        InventoryItemId = itemId, Type = StockTransactionType.Purchase, Quantity = quantity, UnitPrice = unitPrice, VendorId = bill.VendorId,
+        LotNumber = Guard.NotEmpty(lotNumber, "Lot number", 50), ExpiryDate = expiryDate, Date = bill.BillDate, PurchaseBillId = bill.Id,
+    };
+
+    internal static StockTransaction Usage(Guid itemId, StockHandover handover, decimal quantity, decimal unitPrice, DateOnly date) => new()
+    {
+        InventoryItemId = itemId, Type = StockTransactionType.Usage, Quantity = quantity, UnitPrice = unitPrice, Date = date, HandoverId = handover.Id,
+    };
+
+    internal void Void() => IsVoided = true;
 }
 
 public enum StockTransactionType { Purchase = 0, Usage = 1 }

@@ -54,6 +54,7 @@
             "Invoice" => (Permissions.InvoicesView, "admin/invoices/{0}", Own(e)),
             "Invoice line" or "Invoice charge" => (Permissions.InvoicesView, "admin/invoices/{0}", e.ParentId),
             "Staff member" => (Permissions.StaffView, "admin/staff/{0}/details", Own(e)),
+            "Purchase bill" => (Permissions.InventoryManage, "admin/inventory/purchases/{0}", Own(e)),
             _ => ("", "", null),
         };
         return id is not null && Can(permission) ? string.Format(path, id) : null;

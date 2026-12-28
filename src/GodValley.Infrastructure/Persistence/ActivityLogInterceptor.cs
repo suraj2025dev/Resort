@@ -25,15 +25,16 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
     private static readonly HashSet<string> Ignored = ["CreatedAtUtc", "UpdatedAtUtc", "Id",
         // Who served or added a dish is the user of the entry itself.
         "PlacedByUserId", "AddedByName", "ServedByUserId", "ServedByName", "ServedAtUtc", "TicketedAtUtc", "InvoiceId", "AssignedByUserId",
+        "RecordedByUserId", "HandedOverByUserId", "RequestedByUserId",
         "ReminderSentAtUtc", "OverdueNotifiedAtUtc",
         // Logged as the customer code, which people can read.
         "CustomerUserId"];
     // Properties that name a record, in order of preference.
     private static readonly string[] ReferenceProperties =
-        ["InvoiceNumber", "Code", "RoomNumber", "Title", "Particular", "Description", "Name", "FullName", "UserName", "Reason", "Key"];
+        ["InvoiceNumber", "Code", "RoomNumber", "Title", "Particular", "Description", "Name", "FullName", "UserName", "Reason", "Key", "LotNumber"];
     // Foreign keys that point at the owning record, so a child's history shows with its parent.
     private static readonly string[] ParentKeys =
-        ["InvoiceId", "BookingId", "FoodOrderId", "BookingRoomId", "RoomId", "PackageId", "ItemId"];
+        ["InvoiceId", "BookingId", "FoodOrderId", "BookingRoomId", "RoomId", "PackageId", "ItemId", "PurchaseBillId", "HandoverId", "StockRequestId"];
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
     {
@@ -128,7 +129,8 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
     /// <summary>A few headline values for a created or deleted record (status, amounts, quantities).</summary>
     private static string? Summary(EntityEntry<Entity> entry)
     {
-        string[] keys = ["Status", "TicketCode", "GrandTotal", "AmountDue", "Amount", "Quantity", "Rate", "Price", "Method", "Reason", "VoidReason"];
+        string[] keys = ["Status", "TicketCode", "GrandTotal", "AmountDue", "Amount", "Quantity", "Rate", "Price", "Method", "Reason", "VoidReason",
+            "SupplierBillNumber", "DepartmentName", "ReceivedByName"];
         var parts = entry.Properties.Where(p => keys.Contains(p.Metadata.Name) && p.CurrentValue is not null)
             .Select(p => $"{Friendly(p.Metadata.Name)}: {Show(p.CurrentValue)}").ToList();
         return parts.Count == 0 ? null : string.Join("; ", parts);
