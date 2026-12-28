@@ -198,6 +198,14 @@ public class FoodOrder : AggregateRoot, IBranchOwned
         CompleteItems();
     }
 
+    /// <summary>Puts a settled room-service order back on the room, because the final bill it was on is voided.</summary>
+    public void ReopenOnRoomBill()
+    {
+        if (Status != FoodOrderStatus.Paid || BookingId is null) throw new DomainException($"Order {Code} was not settled with a room bill.");
+        InvoiceId = null;
+        Status = FoodOrderStatus.ChargedToRoom;
+    }
+
     /// <summary>Items for a station that are not on any ticket yet.</summary>
     public IReadOnlyList<FoodOrderItem> UnticketedItems(PrepStation station) =>
         _items.Where(i => i.Station == station && i.TicketCode is null && i.Status == FoodItemStatus.Cooking).ToList();

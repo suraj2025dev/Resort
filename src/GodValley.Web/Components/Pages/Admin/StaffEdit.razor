@@ -43,7 +43,7 @@
                     <div class="col-md-4"><label class="form-label" for="st-des">Designation</label><InputSelect id="st-des" class="form-select" @bind-Value="input.DesignationId"><option value="">Select</option>@foreach (var d in designations) { <option value="@d.Id">@d.Title</option> }</InputSelect></div>
                     <div class="col-md-4"><label class="form-label" for="st-sup">Supervisor</label><InputSelect id="st-sup" class="form-select" @bind-Value="input.SupervisorId"><option value="">None</option>@foreach (var s in supervisors.Where(s => s.Id != Id)) { <option value="@s.Id">@s.FullName</option> }</InputSelect></div>
                     <div class="col-md-4"><label class="form-label" for="st-join">Join date</label><InputDate id="st-join" class="form-control" @bind-Value="input.JoinDate" /></div>
-                    <div class="col-md-4"><label class="form-label" for="st-es">Employment status</label><InputSelect id="st-es" class="form-select" @bind-Value="input.EmploymentStatus">@foreach (var e in Enum.GetValues<EmploymentStatus>()) { <option value="@e">@Fmt.Words(e)</option> }</InputSelect></div>
+                    <div class="col-md-4"><label class="form-label" for="st-es">Employment status</label><InputSelect id="st-es" class="form-select" @bind-Value="input.EmploymentStatus">@foreach (var e in Enum.GetValues<EmploymentStatus>()) { <option value="@e">@Fmt.Words(e)</option> }</InputSelect>@if (input.HasLogin) { <div class="form-text">Resigned staff can't sign in.</div> }</div>
                     <div class="col-md-4"><label class="form-label" for="st-sal">Monthly salary (NPR)</label><InputNumber id="st-sal" class="form-control" @bind-Value="input.MonthlySalary" /></div>
                 </div>
             </div>

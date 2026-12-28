@@ -98,7 +98,7 @@ else
 
     <Modal Show="voiding" ShowChanged="v => voiding = v" Title="Void invoice">
         <ChildContent>
-            <p class="small">Voiding keeps the invoice on record but removes it from revenue. The booking or order is not reopened.</p>
+            <p class="small">Voiding keeps the invoice on record but removes it from revenue. @(invoice.BookingId is not null ? "The stay and its room service can then be billed again; only the advance counts as paid." : "The order is not reopened.")</p>
             <label class="form-label" for="vd-reason">Reason</label>
             <input id="vd-reason" class="form-control" @bind="voidReason" />
         </ChildContent>

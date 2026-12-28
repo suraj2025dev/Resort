@@ -295,6 +295,13 @@ public class Booking : AggregateRoot, IBranchOwned
         PaymentStatus = PaymentStatus.Paid;
     }
 
+    /// <summary>Undoes <see cref="MarkSettled"/> when the final invoice is voided: only the advance counts as paid again.</summary>
+    public void ReopenBill(decimal advancePaid)
+    {
+        AmountPaid = Guard.NotNegative(advancePaid, "Advance");
+        RefreshPaymentStatus();
+    }
+
     private void RefreshPaymentStatus() =>
         PaymentStatus = AmountPaid <= 0 ? PaymentStatus.Unpaid : AmountPaid >= GrandTotal ? PaymentStatus.Paid : PaymentStatus.Partial;
 

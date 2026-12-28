@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GodValley.Application.Features.Bookings;
 
 /// <summary>Works out which physical rooms are free for a date range.</summary>
-public class AvailabilityService(IAppDbContext db)
+public class AvailabilityService(IAppDbContext db, IClock clock)
 {
     private static readonly BookingStatus[] Holding = [BookingStatus.Pending, BookingStatus.Confirmed, BookingStatus.CheckedIn];
 
@@ -28,10 +28,13 @@ public class AvailabilityService(IAppDbContext db)
 
     internal async Task<HashSet<Guid>> BusyUnitIdsAsync(DateOnly checkIn, DateOnly checkOut, Guid? ignoreBookingId, CancellationToken ct)
     {
+        var today = clock.Today;
         // Every branch: a room is taken no matter whose booking holds it.
         var ids = await db.Bookings.IgnoreQueryFilters().AsNoTracking()
             .Where(b => Holding.Contains(b.Status) && b.Id != ignoreBookingId)
-            .Where(b => b.Stay.CheckIn < checkOut && checkIn < b.Stay.CheckOut)
+            // Guests who are still here after their check-out date hold the room for today too, until they are checked out.
+            .Where(b => b.Stay.CheckIn < checkOut && (checkIn < b.Stay.CheckOut
+                || (b.Status == BookingStatus.CheckedIn && b.Stay.CheckOut < today && checkIn <= today)))
             .SelectMany(b => b.Rooms.SelectMany(r => r.Units.Select(u => u.RoomUnitId)))
             .ToListAsync(ct);
         return ids.ToHashSet();

@@ -121,6 +121,14 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
         else staff = await db.StaffMembers.FirstOrDefaultAsync(s => s.Id == input.Id, ct) ?? throw new NotFoundException("Staff member");
         var before = (staff.BranchId, staff.DepartmentId, staff.DesignationId, staff.SupervisorId, staff.EmploymentStatus);
 
+        // Resigning locks the login and coming back opens it, so it needs the same access as managing the login itself.
+        var resigned = input.EmploymentStatus == EmploymentStatus.Resigned;
+        if (staff.UserId is not null && resigned != (staff.EmploymentStatus == EmploymentStatus.Resigned))
+        {
+            if (staff.UserId == user.UserId) throw new DomainException("You can't mark yourself as resigned.");
+            EnsureCanManage(await identity.GetStaffRoleAsync(staff.UserId), staff);
+        }
+
         staff.UpdatePersonal(input.FullName, input.Email, input.Phone, input.AlternatePhone, input.Gender, input.MaritalStatus, input.BloodGroup,
             input.DateOfBirth, input.CitizenshipNumber, input.PassportNumber, input.DrivingLicenceNumber, input.CurrentAddress,
             input.PermanentAddress, input.Bio);
@@ -169,6 +177,11 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
             }
 
         await db.SaveChangesAsync(ct);
+        if (staff.UserId is not null && (resigned || before.EmploymentStatus == EmploymentStatus.Resigned))
+        {
+            var locked = await identity.SetLockedOutAsync(staff.UserId, resigned);
+            if (!locked.Succeeded) throw new DomainException(string.Join(" ", locked.Errors));
+        }
         await staffBranches.ReloadAsync(ct);
         await access.ReloadAsync(ct);
         return (staff.Id, staff.FullName);
