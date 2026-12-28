@@ -1,0 +1,48 @@
+@inherits AppComponentBase
+
+@* Tick boxes for every feature. What is in Included comes from somewhere else (the person's role) and is shown ticked but locked. *@
+<div class="row g-3">
+    @foreach (var g in Permissions.Groups)
+    {
+        var group = g;
+        <div class="col-md-6">
+            <div class="panel-2 h-100">
+                <label class="fw-bold d-flex gap-2 mb-2"><input type="checkbox" class="form-check-input" checked="@group.Items.All(p => Has(p.Key))" disabled="@group.Items.All(p => Locked(p.Key))" @onchange="e => ToggleGroup(group, (bool)e.Value!)" /> @group.Title</label>
+                @foreach (var p in group.Items)
+                {
+                    var item = p;
+                    <label class="d-flex gap-2 mb-2 ms-3">
+                        <input type="checkbox" class="form-check-input flex-shrink-0" checked="@Has(item.Key)" disabled="@Locked(item.Key)" @onchange="e => Toggle(item.Key, (bool)e.Value!)" />
+                        <span class="lh-sm">@item.Label @if (Included.Contains(item.Key)) { <span class="badge text-bg-secondary ms-1">From role</span> }<br /><small class="text-muted-2">@item.Help</small></span>
+                    </label>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>The ticked features. Changed in place.</summary>
+    [Parameter, EditorRequired] public HashSet<string> Selected { get; set; } = [];
+    [Parameter] public IReadOnlyCollection<string> Included { get; set; } = [];
+
+    private bool Has(string key) => Selected.Contains(key) || Included.Contains(key);
+    private bool Locked(string key) => Included.Contains(key) || !Can(key);
+
+    /// <summary>Ticking a feature ticks what it needs; clearing one also clears what depends on it.</summary>
+    private void Toggle(string key, bool on)
+    {
+        if (on)
+        {
+            Selected.UnionWith(Permissions.Normalize([key]).Except(Included));
+            return;
+        }
+        Selected.Remove(key);
+        foreach (var dependent in Permissions.All.Where(p => p.Requires == key && Selected.Contains(p.Key)).ToList()) Toggle(dependent.Key, false);
+    }
+
+    private void ToggleGroup(PermissionGroup group, bool on)
+    {
+        foreach (var p in group.Items.Where(p => !Locked(p.Key))) Toggle(p.Key, on);
+    }
+}

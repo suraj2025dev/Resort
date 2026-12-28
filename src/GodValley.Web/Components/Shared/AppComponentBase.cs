@@ -24,7 +24,7 @@ public abstract class AppComponentBase : ComponentBase
     protected string? SuccessMessage { get; set; }
     protected bool Busy { get; set; }
 
-    /// <summary>True when the signed-in user's role has the permission. Used to hide buttons; the services check again.</summary>
+    /// <summary>True when the signed-in user has the permission, from their role or personally. Used to hide buttons; the services check again.</summary>
     protected bool Can(string permission) =>
         AuthState is { IsCompletedSuccessfully: true } && Access.Allows(AuthState.Result.User, permission);
 

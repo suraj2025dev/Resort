@@ -63,6 +63,14 @@
                         <InputSelect id="st-role" class="form-select" @bind-Value="input.Role">@foreach (var r in RoleNames) { <option value="@r">@r</option> }</InputSelect>
                         <div class="form-text">@RoleHelp Saved with the form.</div>
                     </div>
+                    @if (input.Role != Roles.Admin)
+                    {
+                        <div class="mb-3">
+                            <div class="form-label mb-1">Extra access</div>
+                            <div class="small">@(input.ExtraPermissions.Count == 0 ? "None. Only what the role includes." : string.Join(", ", Permissions.All.Where(p => input.ExtraPermissions.Contains(p.Key)).Select(p => p.Label)))</div>
+                            @if (Can(Permissions.RolesManage)) { <a class="small" href="admin/settings/roles?staff=@Id">Change extra access</a> }
+                        </div>
+                    }
                     <label class="form-label" for="st-np">Reset password</label>
                     <div class="d-flex gap-2"><input id="st-np" type="password" class="form-control" @bind="newPassword" autocomplete="new-password" /><button type="button" class="btn btn-ghost" @onclick="ResetPassword">Reset</button></div>
                 }

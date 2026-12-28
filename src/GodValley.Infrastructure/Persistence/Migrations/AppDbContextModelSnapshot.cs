@@ -1970,6 +1970,10 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<int>("EmploymentStatus")
                         .HasColumnType("integer");
 
+                    b.PrimitiveCollection<List<string>>("ExtraPermissions")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
                     b.Property<string>("FullName")
                         .IsRequired()
                         .HasMaxLength(500)

@@ -32,6 +32,8 @@ public class StaffMember : AggregateRoot, IBranchOwned
 
     public string? UserId { get; private set; }
     public string? UserName { get; private set; }
+    /// <summary>Keys of features this person may use on top of their role.</summary>
+    public List<string> ExtraPermissions { get; private set; } = [];
 
     public Branch? Branch { get; private set; }
     public Department? Department { get; private set; }
@@ -81,6 +83,13 @@ public class StaffMember : AggregateRoot, IBranchOwned
     }
 
     public void SetPhoto(string? photo) => Photo = photo;
+
+    public void SetExtraPermissions(IEnumerable<string> permissions)
+    {
+        var next = permissions.Distinct().Order(StringComparer.Ordinal).ToList();
+        if (next.Count > 0 && UserId is null) throw new DomainException($"{FullName} has no login. Create one first.");
+        if (!next.SequenceEqual(ExtraPermissions)) ExtraPermissions = next;
+    }
 
     public void LinkUser(string userId, string userName)
     {
