@@ -111,6 +111,9 @@ public class BranchService(IAppDbContext db, ICurrentUser user, IStaffBranches s
         await db.StaffMembers.Where(x => x.BranchId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.BranchId, id), ct);
         await db.WorkTasks.Where(x => x.BranchId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.BranchId, id), ct);
         await db.InventoryItems.Where(x => x.BranchId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.BranchId, id), ct);
+        await db.PurchaseBills.Where(x => x.BranchId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.BranchId, id), ct);
+        await db.StockRequests.Where(x => x.BranchId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.BranchId, id), ct);
+        await db.StockHandovers.Where(x => x.BranchId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.BranchId, id), ct);
         await db.ActivityLog.Where(x => x.BranchId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.BranchId, id), ct);
     }
 

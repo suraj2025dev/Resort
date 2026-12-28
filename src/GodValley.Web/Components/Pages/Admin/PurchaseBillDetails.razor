@@ -1,0 +1,84 @@
+@page "/admin/inventory/purchases/{Id:guid}"
+@attribute [Authorize(Policy = Permissions.InventoryManage)]
+@using GodValley.Application.Features.Inventory
+@using GodValley.Domain.Inventory
+
+<PageTitle>Purchase @data?.Bill.Code | God Valley Admin</PageTitle>
+
+@if (data is null)
+{
+    <div class="panel text-center py-5">@(loaded ? "Purchase bill not found." : "Loading...")</div>
+}
+else
+{
+    var bill = data.Bill;
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <h1 class="admin-title">Purchase @bill.Code</h1>
+        <div class="d-flex gap-2">
+            <a class="btn btn-ghost" href="admin/inventory?tab=purchase"><i class="bi bi-arrow-left"></i> Purchases</a>
+            @if (bill.Status != PurchaseBillStatus.Void) { <button class="btn btn-outline-danger" @onclick="() => { ClearMessages(); reason = null; voiding = true; }">Void</button> }
+            <a class="btn btn-accent" href="admin/inventory/purchases/new"><i class="bi bi-plus-lg"></i> New purchase bill</a>
+        </div>
+    </div>
+    <Alerts Success="@(SuccessMessage ?? (Saved && bill.Status != PurchaseBillStatus.Void ? "Bill saved and items added to stock." : null))" OnDismiss="ClearMessages" />
+    <div class="panel">
+        @if (bill.Status == PurchaseBillStatus.Void) { <div class="alert alert-danger">Voided: @bill.VoidReason</div> }
+        <div class="row g-3 mb-3">
+            <div class="col-md-4"><div class="small text-muted-2">Vendor</div><strong>@(data.Vendor?.Name ?? "-")</strong>@if (data.Vendor?.PanVatNumber is { } pan) { <div class="small">PAN/VAT: @pan</div> }</div>
+            <div class="col-md-2"><div class="small text-muted-2">Vendor's bill no.</div>@(bill.SupplierBillNumber ?? "-")</div>
+            <div class="col-md-2"><div class="small text-muted-2">Bill date</div>@Fmt.Date(bill.BillDate)</div>
+            <div class="col-md-4"><div class="small text-muted-2">Recorded by</div>@(bill.RecordedByName ?? "-")<div class="small">@Fmt.DateTime(Clock.ToLocal(bill.CreatedAtUtc))@(data.BranchName is null ? "" : $" · {data.BranchName}")</div></div>
+        </div>
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead><tr><th>Item</th><th>Lot no.</th><th>Expiry</th><th class="text-end">Quantity</th><th class="text-end">Unit price</th><th class="text-end">Amount</th></tr></thead>
+                <tbody>
+                    @foreach (var l in data.Lines)
+                    {
+                        <tr><td>@l.ItemCode · @l.ItemName</td><td>@(l.LotNumber ?? "-")</td><td>@(l.ExpiryDate is { } e ? Fmt.Date(e) : "-")</td>
+                            <td class="text-end">@l.Quantity.ToString("0.###") @l.Unit</td><td class="text-end">@Fmt.Npr(l.UnitPrice)</td><td class="text-end">@Fmt.Npr(l.Total)</td></tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr><td colspan="5" class="text-end">Subtotal</td><td class="text-end">@Fmt.Npr(bill.SubTotal)</td></tr>
+                    @if (bill.Discount > 0) { <tr><td colspan="5" class="text-end">Discount</td><td class="text-end">- @Fmt.Npr(bill.Discount)</td></tr> }
+                    @if (bill.Vat > 0) { <tr><td colspan="5" class="text-end">VAT</td><td class="text-end">@Fmt.Npr(bill.Vat)</td></tr> }
+                    <tr class="fw-bold"><td colspan="5" class="text-end">Total</td><td class="text-end">@Fmt.Npr(bill.GrandTotal)</td></tr>
+                </tfoot>
+            </table>
+        </div>
+        @if (bill.Note is not null) { <p class="mb-0"><span class="text-muted-2">Note:</span> @bill.Note</p> }
+    </div>
+}
+
+<Modal Show="voiding" ShowChanged="v => voiding = v" Size="sm" Title="@($"Void {data?.Bill.Code}")">
+    <ChildContent>
+        <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+        <p>The items are taken out of stock again. The bill stays in the list as voided, and you can enter it again correctly.</p>
+        <label class="form-label" for="vb-reason">Reason</label><input id="vb-reason" class="form-control" @bind="reason" placeholder="Wrong quantity entered" />
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => voiding = false">Back</button><button class="btn btn-danger" disabled="@Busy" @onclick="VoidBill">Void bill</button></Footer>
+</Modal>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery] public bool Saved { get; set; }
+
+    private PurchaseBillDto? data;
+    private bool loaded;
+    private bool voiding;
+    private string? reason;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        data = await Run.Do((PurchaseService s) => s.GetAsync(Id));
+        loaded = true;
+    }
+
+    private async Task VoidBill()
+    {
+        if (!await Attempt(() => Run.Do((PurchaseService s) => s.VoidAsync(Id, reason ?? "")), "Bill voided.")) return;
+        voiding = false;
+        data = await Run.Do((PurchaseService s) => s.GetAsync(Id));
+    }
+}

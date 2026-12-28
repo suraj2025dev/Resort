@@ -91,8 +91,8 @@ Access is set per role under **Settings > Roles & Access**: tick the features a 
 | Admin | Everything. Can't be edited or deleted. |
 | Manager | Everything except creating roles. |
 | Staff | Front office: reservations, rooms, taking orders, billing, inventory, calendar and tasks. |
-| Waiter | Restaurant and room-service orders, marking dishes served, table reservations. |
-| Cashier | Billing, payments and invoices, plus taking restaurant orders. |
+| Waiter | Restaurant and room-service orders, marking dishes served, table reservations, requesting stock items. |
+| Cashier | Billing, payments and invoices, plus taking restaurant orders and requesting stock items. |
 | Kitchen | Kitchen and bar tickets (KOT/BOT), marking dishes served, inventory. |
 | Customer | Website account: own bookings, table reservations and profile. Not a staff role. |
 
@@ -100,7 +100,7 @@ Staff logins are created from **Staffs > Create Staff** (or later from the staff
 
 ### Branch separation
 
-The role decides *what* someone can do, their branch decides *where*. Every staff member belongs to one branch and only sees and handles its bookings, table reservations, rooms, tables, orders, tickets, bills, revenue, stock, tasks, staff, activity log and notifications. Only the **Admin** role works across all branches; Admin pages have a branch filter. A changed branch applies right away, and the person's unfinished tasks move along, except tasks for a booking, which stay at the booking's branch and become unassigned.
+The role decides *what* someone can do, their branch decides *where*. Every staff member belongs to one branch and only sees and handles its bookings, table reservations, rooms, tables, orders, tickets, bills, revenue, stock, item requests, tasks, staff, activity log and notifications. Only the **Admin** role works across all branches; Admin pages have a branch filter. A changed branch applies right away, and the person's unfinished tasks move along, except tasks for a booking, which stay at the booking's branch and become unassigned.
 
 - Enforced in `AppDbContext`: a query filter on every `IBranchOwned` record, and a check on every save. New records that belong to a branch should implement `IBranchOwned`. Guests on the website and background work are not limited.
 - Room types, menu, packages, extra services, taxes, website content, vendors, customer accounts and roles are shared by the whole resort, so anyone whose role allows it can change them.
@@ -130,8 +130,12 @@ Features are defined in `src/GodValley.Application/Abstractions/Permissions.cs`.
 - Check-in records how many adults and children actually arrived. After the final bill is paid, the invoice page offers to check the guest out.
 - Restaurant items go *Cooking* → *Served* → *Completed* (when the order is paid or charged to the room). Placing an order, or adding dishes to it, sends a KOT to the kitchen and a BOT to the bar automatically (by food category). They show on **Restaurant > Kitchen & Bar Tickets**, which can also print each new ticket.
 - Only roles with *Mark dishes served* (kitchen and waiters) can mark dishes served, and each dish keeps who served it. Putting a dish back to cooking and cancelling dishes or orders needs *Override cooking and served status* (Admin, Manager). An order can't be paid or charged to the room while a dish is still cooking.
-- Staff get **notifications** (the bell in the admin panel) for tasks assigned to them, new tickets, served or cancelled orders, new bookings and table reservations, rooms to clean and changes to their login, depending on their role.
+- Staff get **notifications** (the bell in the admin panel) for tasks assigned to them, item requests, new tickets, served or cancelled orders, new bookings and table reservations, rooms to clean and changes to their login, depending on their role.
 - Every create, change and delete is written to the **activity log** (Finance > Activity Log) with the user who did it. It can be searched and filtered by branch, staff member, department, record, action and date; the department is the one the person is in now. Invoice, order and booking pages show the whole history from the first dish or booking to the payment.
+- **Inventory**: items have a category (Inventory > Categories) and a unit, and are only the list of things that can be bought or asked for.
+  - *Purchases* are entered one supplier bill at a time, with all its items, discount and VAT. Every line gets a lot number (LOT000001). A bill can't be edited; a wrong one is voided with a reason, which takes its items out of stock again, unless they were already handed over. The same bill number of a vendor is refused within six months.
+  - *Usage* is what the inventory manager hands over to a department, with the staff member who received it, the date and the time. Staff with *Request items* ask for items under **Inventory > Item Requests**; people with *Inventory* are notified and hand over all or part of it, or decline with a reason. Items can also be handed over without a request.
+  - Purchases from before bills became bills with one line. Older usage has no department or receiver.
 - Dates are shown in AD (Gregorian). Times use Nepal time (Asia/Kathmandu).
 
 ## Not in this release

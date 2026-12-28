@@ -7,7 +7,7 @@
 
 <h1 class="admin-title">Inventory</h1>
 <div class="d-flex flex-wrap gap-2 mb-3">
-    @foreach (var t in new[] { "stock", "purchase", "usage", "vendors", "units" })
+    @foreach (var t in new[] { "stock", "purchase", "usage", "categories", "vendors", "units" })
     {
         var tab = t;
         <button class="cat-pill @(view == tab ? "active" : "")" @onclick="() => SetView(tab)">@Labels[tab]</button>
@@ -21,16 +21,19 @@
             <div class="d-flex flex-wrap gap-2 mb-3">
                 <input class="form-control" style="max-width:260px" placeholder="Search item" @bind="search" @bind:event="oninput" @bind:after="Load" aria-label="Search" />
                 <BranchFilter Class="flex-shrink-0" @bind-Value="branchId" @bind-Value:after="Load" />
-                <label class="form-check align-self-center ms-2"><input type="checkbox" class="form-check-input" @bind="lowOnly" @bind:after="Load" /> Low stock only</label>
+                <select class="form-select" style="max-width:220px" @bind="categoryId" @bind:after="Load" aria-label="Category">
+                    <option value="">All categories</option>
+                    @foreach (var c in categories) { <option value="@c.Id">@c.Name</option> }
+                </select>
                 <div class="ms-auto d-flex gap-2">
-                    <button class="btn btn-ghost" @onclick="() => OpenMovement(StockTransactionType.Usage)"><i class="bi bi-box-arrow-up"></i> Record usage</button>
-                    <button class="btn btn-ghost" @onclick="() => OpenMovement(StockTransactionType.Purchase)"><i class="bi bi-cart-plus"></i> Record purchase</button>
+                    <button class="btn btn-ghost" @onclick="() => handingOver = true"><i class="bi bi-box-arrow-up"></i> Hand over items</button>
+                    <a class="btn btn-ghost" href="admin/inventory/purchases/new"><i class="bi bi-cart-plus"></i> New purchase bill</a>
                     <button class="btn btn-accent" @onclick="() => item = new ItemForm()"><i class="bi bi-plus-lg"></i> New item</button>
                 </div>
             </div>
             <div class="table-responsive">
                 <table class="table table-hover align-middle">
-                    <thead><tr><th>Code</th><th>Item</th><th>Category</th><th class="text-end">On hand</th><th class="text-end">Reorder at</th><th class="text-end">Last price</th><th>Nearest expiry</th><th>Status</th><th></th></tr></thead>
+                    <thead><tr><th>Code</th><th>Item</th><th>Category</th><th class="text-end">On hand</th><th class="text-end">Last price</th><th>Nearest expiry</th><th>Status</th><th></th></tr></thead>
                     <tbody>
                         @foreach (var s in stock)
                         {
@@ -38,42 +41,105 @@
                             <tr>
                                 <td>@row.Code</td><td>@row.Name@if (row.BranchName is not null) { <div class="small text-muted-2">@row.BranchName</div> }</td><td>@row.Category</td>
                                 <td class="text-end">@row.QuantityOnHand.ToString("0.###") @row.Unit</td>
-                                <td class="text-end">@row.ReorderLevel.ToString("0.###")</td>
                                 <td class="text-end">@Fmt.Npr(row.LastUnitPrice)</td>
                                 <td>@(row.NearestExpiry is { } e ? Fmt.Date(e) : "-")</td>
-                                <td><StatusBadge Text="@(row.IsLowStock ? "Low stock" : "In stock")" /></td>
+                                <td><StatusBadge Text="@(row.QuantityOnHand > 0 ? "In stock" : "Out of stock")" /></td>
                                 <td class="text-end"><button class="action-btn" title="Edit" @onclick="() => EditItem(row)"><i class="bi bi-pencil-square"></i></button></td>
                             </tr>
                         }
-                        @if (stock.Count == 0) { <tr><td colspan="9" class="text-center text-muted-2 py-4">No items yet. Add units of measure first, then create items.</td></tr> }
+                        @if (stock.Count == 0) { <tr><td colspan="8" class="text-center text-muted-2 py-4">No items here yet. Add categories and units of measure first, then create items.</td></tr> }
                     </tbody>
                 </table>
             </div>
             break;
         case "purchase":
-        case "usage":
-            <div class="d-flex gap-2 mb-3">
-                <input class="form-control" style="max-width:260px" placeholder="Search item" @bind="search" @bind:event="oninput" @bind:after="Load" aria-label="Search" />
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <input class="form-control" style="max-width:260px" placeholder="Bill no., vendor, item or lot" @bind="search" @bind:event="oninput" @bind:after="Reload" aria-label="Search" />
+                <select class="form-select" style="max-width:200px" @bind="vendorId" @bind:after="Reload" aria-label="Vendor">
+                    <option value="">All vendors</option>
+                    @foreach (var v in vendors) { <option value="@v.Id">@v.Name</option> }
+                </select>
+                <input type="date" class="form-control" style="max-width:160px" @bind="from" @bind:after="Reload" aria-label="From date" title="From" />
+                <input type="date" class="form-control" style="max-width:160px" @bind="to" @bind:after="Reload" aria-label="To date" title="To" />
                 <BranchFilter Class="flex-shrink-0" @bind-Value="branchId" @bind-Value:after="Reload" />
-                <button class="btn btn-accent ms-auto" @onclick="OpenMovementForView"><i class="bi bi-plus-lg"></i> Record @view</button>
+                <a class="btn btn-accent ms-auto" href="admin/inventory/purchases/new"><i class="bi bi-plus-lg"></i> New purchase bill</a>
             </div>
             <div class="table-responsive">
                 <table class="table table-hover align-middle">
-                    <thead><tr><th>Date</th><th>Item</th><th class="text-end">Qty</th>@if (view == "purchase") { <th class="text-end">Unit price</th><th class="text-end">Total</th><th>Vendor</th><th>Lot</th><th>Expiry</th> }<th>Note</th></tr></thead>
+                    <thead><tr><th>Bill date</th><th>Record</th><th>Vendor</th><th>Bill no.</th><th class="text-end">Items</th><th class="text-end">Total</th><th>Recorded by</th><th>Status</th></tr></thead>
                     <tbody>
-                        @foreach (var t in transactions.Items)
+                        @foreach (var b in bills.Bills.Items)
                         {
                             <tr>
-                                <td>@Fmt.Date(t.Date)</td><td>@t.ItemCode · @t.ItemName@if (t.BranchName is not null) { <div class="small text-muted-2">@t.BranchName</div> }</td><td class="text-end">@t.Quantity.ToString("0.###") @t.Unit</td>
-                                @if (view == "purchase") { <td class="text-end">@Fmt.Npr(t.UnitPrice)</td><td class="text-end">@Fmt.Npr(t.Total)</td><td>@t.Vendor</td><td>@t.LotNumber</td><td>@(t.ExpiryDate is { } e ? Fmt.Date(e) : "")</td> }
-                                <td>@t.Note</td>
+                                <td>@Fmt.Date(b.BillDate)</td>
+                                <td><a class="text-accent" href="admin/inventory/purchases/@b.Id">@b.Code</a>@if (b.BranchName is not null) { <div class="small text-muted-2">@b.BranchName</div> }</td>
+                                <td>@(b.Vendor ?? "-")</td><td>@(b.SupplierBillNumber ?? "-")</td><td class="text-end">@b.Items</td>
+                                <td class="text-end">@Fmt.Npr(b.GrandTotal)</td><td>@b.RecordedBy</td>
+                                <td><StatusBadge Text="@b.Status.ToString()" /></td>
                             </tr>
                         }
-                        @if (transactions.Items.Count == 0) { <tr><td colspan="9" class="text-center text-muted-2 py-4">Nothing recorded yet.</td></tr> }
+                        @if (bills.Bills.Items.Count == 0) { <tr><td colspan="8" class="text-center text-muted-2 py-4">No purchase bills found.</td></tr> }
+                    </tbody>
+                    @if (bills.Bills.TotalCount > 0)
+                    {
+                        <tfoot><tr class="fw-bold"><td colspan="5">Total of the @bills.Bills.TotalCount bills found, not counting voided ones</td><td class="text-end">@Fmt.Npr(bills.Total)</td><td colspan="2"></td></tr></tfoot>
+                    }
+                </table>
+            </div>
+            <Pager Page="bills.Bills.Page" TotalPages="bills.Bills.TotalPages" TotalCount="bills.Bills.TotalCount" PageChanged="Go" />
+            break;
+        case "usage":
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <input class="form-control" style="max-width:260px" placeholder="Item, handover or receiver" @bind="search" @bind:event="oninput" @bind:after="Reload" aria-label="Search" />
+                <select class="form-select" style="max-width:200px" @bind="departmentId" @bind:after="Reload" aria-label="Department">
+                    <option value="">All departments</option>
+                    @foreach (var d in departments) { <option value="@d.Id">@d.Title</option> }
+                </select>
+                <input type="date" class="form-control" style="max-width:160px" @bind="from" @bind:after="Reload" aria-label="From date" title="From" />
+                <input type="date" class="form-control" style="max-width:160px" @bind="to" @bind:after="Reload" aria-label="To date" title="To" />
+                <BranchFilter Class="flex-shrink-0" @bind-Value="branchId" @bind-Value:after="Reload" />
+                <div class="ms-auto d-flex gap-2">
+                    <a class="btn btn-ghost" href="admin/inventory/requests"><i class="bi bi-inbox"></i> Item requests</a>
+                    <button class="btn btn-accent" @onclick="() => handingOver = true"><i class="bi bi-box-arrow-up"></i> Hand over items</button>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead><tr><th>Date and time</th><th>Handover</th><th>Item</th><th class="text-end">Quantity</th><th>Department</th><th>Received by</th><th>Handed over by</th><th>Note</th></tr></thead>
+                    <tbody>
+                        @foreach (var u in usage.Items)
+                        {
+                            <tr>
+                                <td>@(u.AtUtc is { } at ? Fmt.DateTime(Clock.ToLocal(at)) : Fmt.Date(u.Date))</td>
+                                <td>@(u.HandoverCode ?? "-")@if (u.RequestCode is not null) { <div class="small text-muted-2">for @u.RequestCode</div> }</td>
+                                <td>@u.ItemCode · @u.ItemName@if (u.BranchName is not null) { <div class="small text-muted-2">@u.BranchName</div> }</td>
+                                <td class="text-end">@u.Quantity.ToString("0.###") @u.Unit</td>
+                                <td>@(u.Department ?? "-")</td><td>@(u.ReceivedBy ?? "-")</td><td>@(u.HandedOverBy ?? "-")</td><td>@u.Note</td>
+                            </tr>
+                        }
+                        @if (usage.Items.Count == 0) { <tr><td colspan="8" class="text-center text-muted-2 py-4">Nothing handed over yet.</td></tr> }
                     </tbody>
                 </table>
             </div>
-            <Pager Page="transactions.Page" TotalPages="transactions.TotalPages" TotalCount="transactions.TotalCount" PageChanged="Go" />
+            <Pager Page="usage.Page" TotalPages="usage.TotalPages" TotalCount="usage.TotalCount" PageChanged="Go" />
+            break;
+        case "categories":
+            <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => category = new CategoryForm()"><i class="bi bi-plus-lg"></i> New category</button></div>
+            <table class="table table-hover align-middle">
+                <thead><tr><th>Category</th><th class="text-end">Items</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var c in categories)
+                    {
+                        var cat = c;
+                        <tr><td>@cat.Name</td><td class="text-end">@cat.Items</td>
+                            <td class="text-end">
+                                <button class="action-btn" title="Edit" @onclick="() => category = new CategoryForm { Id = cat.Id, Name = cat.Name }"><i class="bi bi-pencil-square"></i></button>
+                                @if (cat.Items == 0) { <button class="action-btn danger" title="Delete" @onclick="() => DeleteCategory(cat)"><i class="bi bi-trash"></i></button> }
+                            </td></tr>
+                    }
+                    @if (categories.Count == 0) { <tr><td colspan="3" class="text-center text-muted-2 py-4">No categories yet, for example Vegetables, Linen or Cleaning.</td></tr> }
+                </tbody>
+            </table>
             break;
         case "vendors":
             <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => vendor = new VendorForm()"><i class="bi bi-plus-lg"></i> New vendor</button></div>
@@ -109,12 +175,12 @@
     <ChildContent>
         @if (item is not null)
         {
+            <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
             <div class="row g-2">
                 <div class="col-4"><label class="form-label" for="it-code">Code</label><input id="it-code" class="form-control" @bind="item.Code" disabled="@(item.Id is not null)" /></div>
                 <div class="col-8"><label class="form-label" for="it-name">Name</label><input id="it-name" class="form-control" @bind="item.Name" /></div>
-                <div class="col-6"><label class="form-label" for="it-cat">Category</label><input id="it-cat" class="form-control" @bind="item.Category" placeholder="Kitchen, Housekeeping..." /></div>
-                <div class="col-3"><label class="form-label" for="it-unit">Unit</label><select id="it-unit" class="form-select" @bind="item.UnitId"><option value="@Guid.Empty">Select</option>@foreach (var u in units) { <option value="@u.Id">@u.Symbol</option> }</select></div>
-                <div class="col-3"><label class="form-label" for="it-re">Reorder at</label><input id="it-re" type="number" class="form-control" @bind="item.ReorderLevel" /></div>
+                <div class="col-6"><label class="form-label" for="it-cat">Category</label><select id="it-cat" class="form-select" @bind="item.CategoryId"><option value="">None</option>@foreach (var c in categories) { <option value="@c.Id">@c.Name</option> }</select></div>
+                <div class="col-6"><label class="form-label" for="it-unit">Unit</label><select id="it-unit" class="form-select" @bind="item.UnitId"><option value="@Guid.Empty">Select</option>@foreach (var u in units) { <option value="@u.Id">@u.Symbol</option> }</select></div>
                 @if (branches.Count > 1)
                 {
                     <div class="col-12"><label class="form-label" for="it-br">Branch</label><select id="it-br" class="form-select" @bind="item.BranchId"><option value="">Select</option>@foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }</select></div>
@@ -125,27 +191,18 @@
     <Footer><button class="btn btn-ghost" @onclick="() => item = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SaveItem">Save</button></Footer>
 </Modal>
 
-<Modal Show="movement is not null" ShowChanged='v => { if (!v) movement = null; }' Title="@(movementType == StockTransactionType.Purchase ? "Record purchase" : "Record usage")">
+<Modal Show="category is not null" ShowChanged='v => { if (!v) category = null; }' Title="@(category?.Id is null ? "New category" : "Edit category")" Size="sm">
     <ChildContent>
-        @if (movement is not null)
+        @if (category is not null)
         {
-            <div class="row g-2">
-                <div class="col-12"><label class="form-label" for="mv-item">Item</label><select id="mv-item" class="form-select" @bind="movement.ItemId"><option value="@Guid.Empty">Select</option>@foreach (var s in allItems) { <option value="@s.Id">@s.Code · @s.Name@(branches.Count > 1 && s.BranchName is not null ? $" · {s.BranchName}" : "") (@s.QuantityOnHand.ToString("0.###") @s.Unit)</option> }</select></div>
-                <div class="col-6"><label class="form-label" for="mv-qty">Quantity</label><input id="mv-qty" type="number" class="form-control" @bind="movement.Quantity" /></div>
-                <div class="col-6"><label class="form-label" for="mv-date">Date</label><input id="mv-date" type="date" class="form-control" @bind="movement.Date" /></div>
-                @if (movementType == StockTransactionType.Purchase)
-                {
-                    <div class="col-6"><label class="form-label" for="mv-price">Unit price (NPR)</label><input id="mv-price" type="number" class="form-control" @bind="movement.UnitPrice" /></div>
-                    <div class="col-6"><label class="form-label" for="mv-ven">Vendor</label><select id="mv-ven" class="form-select" @bind="movement.VendorId"><option value="">None</option>@foreach (var v in vendors.Where(v => v.IsActive)) { <option value="@v.Id">@v.Name</option> }</select></div>
-                    <div class="col-6"><label class="form-label" for="mv-lot">Lot no.</label><input id="mv-lot" class="form-control" @bind="movement.LotNumber" /></div>
-                    <div class="col-6"><label class="form-label" for="mv-exp">Expiry date</label><input id="mv-exp" type="date" class="form-control" @bind="movement.ExpiryDate" /></div>
-                }
-                <div class="col-12"><label class="form-label" for="mv-note">Note</label><input id="mv-note" class="form-control" @bind="movement.Note" /></div>
-            </div>
+            <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+            <label class="form-label" for="ct-name">Name</label><input id="ct-name" class="form-control" @bind="category.Name" placeholder="Vegetables" />
         }
     </ChildContent>
-    <Footer><button class="btn btn-ghost" @onclick="() => movement = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SaveMovement">Save</button></Footer>
+    <Footer><button class="btn btn-ghost" @onclick="() => category = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SaveCategory">Save</button></Footer>
 </Modal>
+
+@if (handingOver) { <HandoverDialog OnClose="() => handingOver = false" OnDone="HandedOver" /> }
 
 <Modal Show="vendor is not null" ShowChanged='v => { if (!v) vendor = null; }' Title="@(vendor?.Id is null ? "New vendor" : "Edit vendor")">
     <ChildContent>
@@ -181,28 +238,38 @@
 @code {
     private static readonly Dictionary<string, string> Labels = new()
     {
-        ["stock"] = "STOCK", ["purchase"] = "PURCHASES", ["usage"] = "USAGE", ["vendors"] = "VENDORS", ["units"] = "UNITS",
+        ["stock"] = "STOCK", ["purchase"] = "PURCHASES", ["usage"] = "USAGE", ["categories"] = "CATEGORIES", ["vendors"] = "VENDORS", ["units"] = "UNITS",
     };
+
+    /// <summary>Tab to open, so other pages can link to it.</summary>
+    [SupplyParameterFromQuery] public string? Tab { get; set; }
 
     private string view = "stock";
     private string? search;
-    private bool lowOnly;
+    private Guid? categoryId;
+    private Guid? vendorId;
+    private Guid? departmentId;
+    private DateOnly? from;
+    private DateOnly? to;
     private Guid? branchId;
     private List<GodValley.Domain.Staff.Branch> branches = [];
     private int page = 1;
     private IReadOnlyList<StockRowDto> stock = [];
-    private IReadOnlyList<StockRowDto> allItems = [];
-    private PagedResult<StockTransactionRowDto> transactions = new([], 0, 1, 20);
+    private PurchaseBillListDto bills = new(new([], 0, 1, 20), 0);
+    private PagedResult<UsageRowDto> usage = new([], 0, 1, 20);
+    private IReadOnlyList<ItemCategoryDto> categories = [];
+    private List<GodValley.Domain.Staff.Department> departments = [];
     private List<Vendor> vendors = [];
     private List<UnitOfMeasure> units = [];
 
     private ItemForm? item;
-    private StockMovementInput? movement;
-    private StockTransactionType movementType;
+    private CategoryForm? category;
+    private bool handingOver;
     private VendorForm? vendor;
     private UnitForm? unit;
 
-    private sealed class ItemForm { public Guid? Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public string? Category { get; set; } public Guid UnitId { get; set; } public Guid? BranchId { get; set; } public decimal ReorderLevel { get; set; } }
+    private sealed class ItemForm { public Guid? Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public Guid? CategoryId { get; set; } public Guid UnitId { get; set; } public Guid? BranchId { get; set; } }
+    private sealed class CategoryForm { public Guid? Id; public string Name { get; set; } = ""; }
     private sealed class UnitForm { public Guid? Id; public string Title { get; set; } = ""; public string Symbol { get; set; } = ""; }
     private sealed class VendorForm
     {
@@ -213,13 +280,16 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (Tab is not null && Labels.ContainsKey(Tab)) view = Tab;
+        categories = await Run.Do((InventoryService s) => s.ListCategoriesAsync());
+        departments = await Run.Do((GodValley.Application.Features.Staff.StaffService s) => s.ListDepartmentsAsync());
         units = await Run.Do((InventoryService s) => s.ListUnitsAsync());
         vendors = await Run.Do((InventoryService s) => s.ListVendorsAsync());
         branches = await Run.Do((GodValley.Application.Features.Branches.BranchService s) => s.ListMineAsync());
         await Load();
     }
 
-    private Task SetView(string v) { view = v; page = 1; search = null; ClearMessages(); return Load(); }
+    private Task SetView(string v) { view = v; page = 1; search = null; from = to = null; ClearMessages(); return Load(); }
     private Task Reload() { page = 1; return Load(); }
     private Task Go(int p) { page = p; return Load(); }
 
@@ -227,9 +297,10 @@
     {
         switch (view)
         {
-            case "stock": stock = await Run.Do((InventoryService s) => s.ListStockAsync(search, lowOnly, branchId)); break;
-            case "purchase": transactions = await Run.Do((InventoryService s) => s.ListTransactionsAsync(StockTransactionType.Purchase, search, page, 20, branchId)); break;
-            case "usage": transactions = await Run.Do((InventoryService s) => s.ListTransactionsAsync(StockTransactionType.Usage, search, page, 20, branchId)); break;
+            case "stock": stock = await Run.Do((InventoryService s) => s.ListStockAsync(search, categoryId, branchId)); break;
+            case "purchase": bills = await Run.Do((PurchaseService s) => s.ListAsync(new(search, vendorId, from, to, branchId), page, 20)); break;
+            case "usage": usage = await Run.Do((StockRequestService s) => s.ListUsageAsync(search, departmentId, from, to, branchId, page, 20)); break;
+            case "categories": categories = await Run.Do((InventoryService s) => s.ListCategoriesAsync()); break;
             case "vendors": vendors = await Run.Do((InventoryService s) => s.ListVendorsAsync()); break;
             case "units": units = await Run.Do((InventoryService s) => s.ListUnitsAsync()); break;
         }
@@ -238,35 +309,36 @@
     private async Task EditItem(StockRowDto row)
     {
         var i = await Run.Do((InventoryService s) => s.GetItemAsync(row.Id));
-        if (i is not null) item = new ItemForm { Id = i.Id, Code = i.Code, Name = i.Name, Category = i.Category, UnitId = i.UnitId, BranchId = i.BranchId, ReorderLevel = i.ReorderLevel };
+        if (i is not null) item = new ItemForm { Id = i.Id, Code = i.Code, Name = i.Name, CategoryId = i.CategoryId, UnitId = i.UnitId, BranchId = i.BranchId };
     }
 
     private async Task SaveItem()
     {
         var f = item!;
-        if (f.UnitId == Guid.Empty) { ErrorMessage = "Choose a unit."; item = null; return; }
+        if (f.UnitId == Guid.Empty) { ErrorMessage = "Choose a unit."; return; }
+        if (!await Attempt(() => Run.Do((InventoryService s) => s.SaveItemAsync(f.Id, f.Code, f.Name, f.UnitId, f.CategoryId, f.BranchId)), "Item saved.")) return;
         item = null;
-        if (await Attempt(() => Run.Do((InventoryService s) => s.SaveItemAsync(f.Id, f.Code, f.Name, f.UnitId, f.ReorderLevel, f.Category, f.BranchId)), "Item saved.")) await Load();
+        await Load();
     }
 
-    private async Task OpenMovement(StockTransactionType type)
+    private async Task SaveCategory()
     {
-        allItems = await Run.Do((InventoryService s) => s.ListStockAsync(null, false, branchId));
-        movementType = type;
-        movement = new StockMovementInput { Date = Clock.Today };
+        var c = category!;
+        if (!await Attempt(() => Run.Do((InventoryService s) => s.SaveCategoryAsync(c.Id, c.Name)), "Category saved.")) return;
+        category = null;
+        await Load();
     }
 
-    private Task OpenMovementForView() => OpenMovement(view == "purchase" ? StockTransactionType.Purchase : StockTransactionType.Usage);
-
-    private async Task SaveMovement()
+    private async Task DeleteCategory(ItemCategoryDto c)
     {
-        var m = movement!;
-        if (m.ItemId == Guid.Empty) { ErrorMessage = "Choose an item."; movement = null; return; }
-        movement = null;
-        var ok = movementType == StockTransactionType.Purchase
-            ? await Attempt(() => Run.Do((InventoryService s) => s.PurchaseAsync(m)), "Purchase recorded.")
-            : await Attempt(() => Run.Do((InventoryService s) => s.UseAsync(m)), "Usage recorded.");
-        if (ok) await Load();
+        if (await Attempt(() => Run.Do((InventoryService s) => s.DeleteCategoryAsync(c.Id)), $"{c.Name} deleted.")) await Load();
+    }
+
+    private async Task HandedOver(string code)
+    {
+        handingOver = false;
+        SuccessMessage = $"Handover {code} recorded.";
+        await Load();
     }
 
     private async Task SaveVendor()

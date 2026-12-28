@@ -161,6 +161,7 @@ h1:focus { outline: none; }
 .admin-shell .stepper-btn { color: var(--ad-text); }
 .action-btn { background: none; border: 0; color: var(--ad-text); padding: .15rem .35rem; font-size: 1rem; }
 .action-btn:hover { color: var(--ad-accent); }
+.text-accent { color: var(--ad-accent) !important; }
 .action-btn.danger:hover { color: var(--ad-bad); }
 .link-btn { background: none; border: 0; padding: 0; color: var(--ad-text); text-decoration: underline; font-size: inherit; }
 .link-btn:hover { color: var(--ad-accent); }

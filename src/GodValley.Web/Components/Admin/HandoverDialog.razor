@@ -1,0 +1,112 @@
+@inherits AppComponentBase
+@using GodValley.Application.Features.Inventory
+@using GodValley.Application.Features.Staff
+@using GodValley.Domain.Staff
+
+@* Hands items over to a department: for a request, or directly when no request is given. *@
+<Modal Show="true" ShowChanged="_ => OnClose.InvokeAsync()" Size="lg" Title="@(Request is null ? "Hand over items" : $"Hand over {Request.Code}")">
+    <ChildContent>
+        <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+        <div class="row g-2 mb-3">
+            @if (Request is null && branches.Count > 1)
+            {
+                <div class="col-12"><label class="form-label" for="ho-br">Branch</label><select id="ho-br" class="form-select" @bind="input.BranchId" @bind:after="BranchChanged">@foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }</select></div>
+            }
+            <div class="col-md-4">
+                <label class="form-label" for="ho-dep">Department</label>
+                <select id="ho-dep" class="form-select" @bind="input.DepartmentId" disabled="@(Request?.DepartmentId is not null)">
+                    <option value="">Select</option>
+                    @foreach (var d in departments) { <option value="@d.Id">@d.Title</option> }
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="ho-rec">Received by</label>
+                <select id="ho-rec" class="form-select" @bind="input.ReceivedByStaffId">
+                    <option value="">Select</option>
+                    @foreach (var g in receivers.GroupBy(r => r.DepartmentId == input.DepartmentId && r.DepartmentId is not null).OrderByDescending(g => g.Key))
+                    {
+                        <optgroup label="@(g.Key ? "This department" : "Other staff")">@foreach (var r in g) { <option value="@r.Id">@r.Name</option> }</optgroup>
+                    }
+                </select>
+            </div>
+            <div class="col-md-4"><label class="form-label" for="ho-at">Date and time</label><input id="ho-at" type="datetime-local" class="form-control" @bind="input.At" /></div>
+        </div>
+        @if (Request is null)
+        {
+            <StockLinesEditor Lines="lines" Items="items" ShowStock="true" />
+        }
+        else
+        {
+            <table class="table align-middle">
+                <thead><tr><th>Item</th><th class="text-end">Requested</th><th class="text-end">Already given</th><th class="text-end">In stock</th><th style="width:190px">Hand over now</th></tr></thead>
+                <tbody>
+                    @foreach (var l in Request.Lines)
+                    {
+                        var line = lines.First(x => x.ItemId == l.ItemId);
+                        <tr>
+                            <td>@l.ItemName</td><td class="text-end">@l.Quantity.ToString("0.###") @l.Unit</td><td class="text-end">@l.QuantityGiven.ToString("0.###")</td>
+                            <td class="text-end">@l.OnHand.ToString("0.###")</td>
+                            <td><div class="input-group"><input type="number" min="0" step="any" class="form-control" @bind="line.Quantity" aria-label="@($"Hand over {l.ItemName}")" /><span class="input-group-text">@l.Unit</span></div></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <p class="small text-muted-2">Whatever you don't hand over now stays open on the request.</p>
+        }
+        <label class="form-label d-block mt-3 mb-1" for="ho-note">Note</label><input id="ho-note" class="form-control" @bind="input.Note" />
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => OnClose.InvokeAsync()">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="Save">Hand over</button></Footer>
+</Modal>
+
+@code {
+    /// <summary>The request to fulfil.</summary>
+    [Parameter] public StockRequestDto? Request { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>Called with the code of the handover.</summary>
+    [Parameter] public EventCallback<string> OnDone { get; set; }
+
+    private readonly HandoverInput input = new();
+    private List<StockLinesEditor.Line> lines = [new()];
+    private IReadOnlyList<Branch> branches = [];
+    private List<Department> departments = [];
+    private IReadOnlyList<ReceiverDto> receivers = [];
+    private IReadOnlyList<ItemOptionDto> items = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var now = Clock.LocalNow;
+        input.At = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0);
+        if (Request is not null)
+        {
+            (input.RequestId, input.BranchId, input.DepartmentId) = (Request.Id, Request.BranchId, Request.DepartmentId);
+            lines = Request.Lines.Select(l => new StockLinesEditor.Line { ItemId = l.ItemId, Quantity = Trim(Math.Min(l.Remaining, l.OnHand)) }).ToList();
+        }
+        departments = await Run.Do((StaffService s) => s.ListDepartmentsAsync());
+        if (Request is null) (branches, input.BranchId) = await LoadBranchesAsync();
+        await LoadBranchDataAsync();
+        if (receivers.Any(r => r.Id == Request?.RequestedByStaffId)) input.ReceivedByStaffId = Request!.RequestedByStaffId;
+    }
+
+    /// <summary>1.000 from the database becomes 1.</summary>
+    private static decimal Trim(decimal d) => d / 1.0000000000000000000000000000m;
+
+    private Task BranchChanged()
+    {
+        lines = [new()];
+        input.ReceivedByStaffId = null;
+        return LoadBranchDataAsync();
+    }
+
+    private async Task LoadBranchDataAsync()
+    {
+        receivers = await Run.Do((StockRequestService s) => s.ListReceiversAsync(input.BranchId));
+        if (Request is null) items = await Run.Do((InventoryService s) => s.ListOptionsAsync(input.BranchId));
+    }
+
+    private async Task Save()
+    {
+        input.Lines = lines.Select(l => l.ToInput()).ToList();
+        var code = "";
+        if (await Attempt(async () => code = await Run.Do((StockRequestService s) => s.HandOverAsync(input)))) await OnDone.InvokeAsync(code);
+    }
+}

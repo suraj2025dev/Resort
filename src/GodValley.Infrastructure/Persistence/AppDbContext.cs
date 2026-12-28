@@ -38,7 +38,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser? 
     public DbSet<WorkTask> WorkTasks => Set<WorkTask>();
     public DbSet<UnitOfMeasure> Units => Set<UnitOfMeasure>();
     public DbSet<Vendor> Vendors => Set<Vendor>();
+    public DbSet<ItemCategory> ItemCategories => Set<ItemCategory>();
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
+    public DbSet<PurchaseBill> PurchaseBills => Set<PurchaseBill>();
+    public DbSet<StockRequest> StockRequests => Set<StockRequest>();
+    public DbSet<StockHandover> StockHandovers => Set<StockHandover>();
     public DbSet<ContentBlock> ContentBlocks => Set<ContentBlock>();
     public DbSet<GalleryImage> GalleryImages => Set<GalleryImage>();
     public DbSet<Testimonial> Testimonials => Set<Testimonial>();
@@ -65,6 +69,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser? 
         LimitToBranch<StaffMember>(builder);
         LimitToBranch<WorkTask>(builder);
         LimitToBranch<InventoryItem>(builder);
+        LimitToBranch<PurchaseBill>(builder);
+        LimitToBranch<StockRequest>(builder);
+        LimitToBranch<StockHandover>(builder);
         builder.Entity<ActivityLogEntry>().HasQueryFilter(e => !BranchLimited || e.BranchId == OwnBranchId);
 
         // Ids are assigned by the domain (Guid v7), so EF must never treat a new child entity as existing.

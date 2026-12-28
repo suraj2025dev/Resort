@@ -37,6 +37,7 @@ public static class Permissions
     public const string RolesManage = "roles.manage";
     public const string TasksManage = "tasks.manage";
     public const string CalendarView = "calendar.view";
+    public const string InventoryRequest = "inventory.request";
     public const string InventoryManage = "inventory.manage";
     public const string SettingsManage = "settings.manage";
     public const string CmsManage = "cms.manage";
@@ -83,7 +84,8 @@ public static class Permissions
         ]),
         new("Stock and setup",
         [
-            new(InventoryManage, "Inventory", "Stock items, purchases, usage and vendors"),
+            new(InventoryRequest, "Request items", "Ask the inventory manager for stock items for the own department"),
+            new(InventoryManage, "Inventory", "Stock items, purchase bills, handing items over to departments, and vendors", InventoryRequest),
             new(SettingsManage, "Settings", "Room types, packages, services, menu, tables, employees setup and resort details"),
             new(CmsManage, "Website content", "Website pages, gallery, reviews, newsletter and inquiries"),
         ]),
@@ -125,14 +127,16 @@ public static class Roles
         [
             Permissions.BookingsView, Permissions.BookingsManage, Permissions.TablesManage, Permissions.RoomsView, Permissions.RoomsStatus,
             Permissions.RoomsManage, Permissions.OrdersView, Permissions.OrdersCreate, Permissions.BillingTake, Permissions.InvoicesView,
-            Permissions.StaffView, Permissions.TasksManage, Permissions.CalendarView, Permissions.InventoryManage,
+            Permissions.StaffView, Permissions.TasksManage, Permissions.CalendarView,
+            Permissions.InventoryRequest, Permissions.InventoryManage,
         ]),
         (Waiter, "Restaurant and room-service orders, serving, table reservations",
-            [Permissions.OrdersView, Permissions.OrdersCreate, Permissions.OrdersServe, Permissions.TablesManage]),
+            [Permissions.OrdersView, Permissions.OrdersCreate, Permissions.OrdersServe, Permissions.TablesManage, Permissions.InventoryRequest]),
         (Cashier, "Billing, payments and invoices",
-            [Permissions.BillingTake, Permissions.InvoicesView, Permissions.OrdersView, Permissions.OrdersCreate]),
+            [Permissions.BillingTake, Permissions.InvoicesView, Permissions.OrdersView, Permissions.OrdersCreate, Permissions.InventoryRequest]),
         (Kitchen, "Kitchen and bar: tickets (KOT/BOT), marking dishes served, stock",
-            [Permissions.OrdersView, Permissions.OrdersServe, Permissions.TicketsKitchen, Permissions.TicketsBar, Permissions.InventoryManage]),
+            [Permissions.OrdersView, Permissions.OrdersServe, Permissions.TicketsKitchen, Permissions.TicketsBar,
+                Permissions.InventoryRequest, Permissions.InventoryManage]),
     ];
 }
 

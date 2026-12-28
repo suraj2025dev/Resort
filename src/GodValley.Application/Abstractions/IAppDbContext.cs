@@ -35,7 +35,11 @@ public interface IAppDbContext
     DbSet<WorkTask> WorkTasks { get; }
     DbSet<UnitOfMeasure> Units { get; }
     DbSet<Vendor> Vendors { get; }
+    DbSet<ItemCategory> ItemCategories { get; }
     DbSet<InventoryItem> InventoryItems { get; }
+    DbSet<PurchaseBill> PurchaseBills { get; }
+    DbSet<StockRequest> StockRequests { get; }
+    DbSet<StockHandover> StockHandovers { get; }
     DbSet<ContentBlock> ContentBlocks { get; }
     DbSet<GalleryImage> GalleryImages { get; }
     DbSet<Testimonial> Testimonials { get; }

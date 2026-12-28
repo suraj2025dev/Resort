@@ -45,7 +45,13 @@
                 </SideGroup>
             }
 
-            @if (Can(Permissions.InventoryManage)) { <NavLink class="side-link" href="admin/inventory"><i class="bi bi-box-seam"></i><span>Inventory</span></NavLink> }
+            @if (Can(Permissions.InventoryRequest) || Can(Permissions.InventoryManage))
+            {
+                <SideGroup Title="Inventory" Icon="bi-box-seam" Prefixes="@(["admin/inventory"])">
+                    @if (Can(Permissions.InventoryManage)) { <NavLink class="side-sub" href="admin/inventory" Match="NavLinkMatch.All">Stock &amp; Purchases</NavLink> }
+                    <NavLink class="side-sub" href="admin/inventory/requests">Item Requests</NavLink>
+                </SideGroup>
+            }
             @if (Can(Permissions.CalendarView)) { <NavLink class="side-link" href="admin/calendar"><i class="bi bi-calendar3"></i><span>Calendar</span></NavLink> }
             <NavLink class="side-link" href="admin/tasks"><i class="bi bi-clipboard-check"></i><span>Task</span></NavLink>
 

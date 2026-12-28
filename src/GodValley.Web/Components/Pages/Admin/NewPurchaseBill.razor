@@ -1,0 +1,121 @@
+@page "/admin/inventory/purchases/new"
+@attribute [Authorize(Policy = Permissions.InventoryManage)]
+@using GodValley.Application.Features.Inventory
+@using GodValley.Domain.Inventory
+@using GodValley.Domain.Staff
+
+<PageTitle>New Purchase Bill | God Valley Admin</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h1 class="admin-title">New Purchase Bill</h1>
+    <a class="btn btn-ghost" href="admin/inventory?tab=purchase"><i class="bi bi-arrow-left"></i> Purchases</a>
+</div>
+<div class="panel">
+    <div class="row g-2 mb-3">
+        @if (branches.Count > 1)
+        {
+            <div class="col-md-3"><label class="form-label" for="pb-br">Branch</label><select id="pb-br" class="form-select" @bind="branchId" @bind:after="BranchChanged">@foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }</select></div>
+        }
+        <div class="col-md-3"><label class="form-label" for="pb-ven">Vendor</label><select id="pb-ven" class="form-select" @bind="vendorId"><option value="">Select</option>@foreach (var v in vendors.Where(v => v.IsActive)) { <option value="@v.Id">@v.Name</option> }</select></div>
+        <div class="col-md-3"><label class="form-label" for="pb-no">Vendor's bill no.</label><input id="pb-no" class="form-control" @bind="number" placeholder="Leave empty if there is none" /></div>
+        <div class="col-md-3"><label class="form-label" for="pb-date">Bill date</label><input id="pb-date" type="date" class="form-control" max="@Clock.Today.ToString("yyyy-MM-dd")" @bind="date" /></div>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead><tr><th style="width:36px">#</th><th style="min-width:240px">Item</th><th style="width:180px">Quantity</th><th style="width:150px">Unit price (NPR)</th><th class="text-end" style="width:140px">Amount</th><th style="width:170px">Expiry date</th><th style="width:40px"></th></tr></thead>
+            <tbody>
+                @for (var n = 0; n < rows.Count; n++)
+                {
+                    var row = rows[n];
+                    <tr @key="row">
+                        <td>@(n + 1)</td>
+                        <td><select class="form-select" @bind="row.ItemId" aria-label="Item"><option value="@Guid.Empty">Select</option>@foreach (var i in items) { <option value="@i.Id">@i.Name (@i.Code)</option> }</select></td>
+                        <td><div class="input-group"><input type="number" min="0" step="any" class="form-control" @bind="row.Quantity" aria-label="Quantity" /><span class="input-group-text">@(items.FirstOrDefault(i => i.Id == row.ItemId)?.Unit ?? "-")</span></div></td>
+                        <td><input type="number" min="0" step="any" class="form-control" @bind="row.UnitPrice" aria-label="Unit price" /></td>
+                        <td class="text-end">@Fmt.Npr(row.ToInput().Total)</td>
+                        <td><input type="date" class="form-control" @bind="row.ExpiryDate" aria-label="Expiry date" /></td>
+                        <td><button type="button" class="action-btn danger" title="Remove line" disabled="@(rows.Count == 1)" @onclick="() => rows.Remove(row)"><i class="bi bi-trash"></i></button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <div class="d-flex flex-wrap justify-content-between gap-3">
+        <div>
+            <button type="button" class="btn btn-ghost" @onclick="() => rows.Add(new Row())"><i class="bi bi-plus-lg"></i> Add item</button>
+            <p class="small text-muted-2 mt-2 mb-0">
+                Lot numbers are given automatically when the bill is saved.<br />
+                Item or vendor missing? <a class="text-accent" href="admin/inventory" target="_blank">Add it in a new tab</a>, then
+                <button type="button" class="btn btn-link btn-sm p-0 text-accent align-baseline" @onclick="LoadLists">refresh the lists</button>.
+            </p>
+        </div>
+        <div style="width:300px">
+            <div class="d-flex justify-content-between mb-2"><span>Subtotal</span><span>@Fmt.Npr(Input.SubTotal)</span></div>
+            <div class="d-flex justify-content-between align-items-center mb-2"><label for="pb-disc">Discount</label><input id="pb-disc" type="number" min="0" step="any" class="form-control text-end" style="width:140px" @bind="discount" /></div>
+            <div class="d-flex justify-content-between align-items-center mb-2"><label for="pb-vat">VAT on the bill</label><input id="pb-vat" type="number" min="0" step="any" class="form-control text-end" style="width:140px" @bind="vat" /></div>
+            <div class="d-flex justify-content-between fw-bold fs-5"><span>Total</span><span>@Fmt.Npr(Input.GrandTotal)</span></div>
+        </div>
+    </div>
+    <label class="form-label mt-3" for="pb-note">Note</label><input id="pb-note" class="form-control mb-3" @bind="note" />
+    <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+    <div class="text-end"><button class="btn btn-accent" disabled="@Busy" @onclick="Save">Save bill</button></div>
+</div>
+
+@code {
+    private Guid? branchId;
+    private Guid? vendorId;
+    private string? number;
+    private DateOnly date;
+    private decimal? discount;
+    private decimal? vat;
+    private string? note;
+    private readonly List<Row> rows = [new()];
+
+    private IReadOnlyList<Branch> branches = [];
+    private IReadOnlyList<ItemOptionDto> items = [];
+    private List<Vendor> vendors = [];
+
+    // Numbers stay empty until typed, so nobody has to clear zeros first.
+    private sealed class Row
+    {
+        public Guid ItemId { get; set; }
+        public decimal? Quantity { get; set; }
+        public decimal? UnitPrice { get; set; }
+        public DateOnly? ExpiryDate { get; set; }
+        public PurchaseLineInput ToInput() => new() { ItemId = ItemId, Quantity = Quantity ?? 0, UnitPrice = UnitPrice ?? 0, ExpiryDate = ExpiryDate };
+    }
+
+    private PurchaseBillInput Input => new()
+    {
+        BranchId = branchId, VendorId = vendorId, SupplierBillNumber = number, BillDate = date, Discount = discount ?? 0, Vat = vat ?? 0, Note = note,
+        Lines = rows.Select(r => r.ToInput()).ToList(),
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        date = Clock.Today;
+        (branches, branchId) = await LoadBranchesAsync();
+        await LoadLists();
+    }
+
+    private async Task LoadLists()
+    {
+        vendors = await Run.Do((InventoryService s) => s.ListVendorsAsync());
+        items = await Run.Do((InventoryService s) => s.ListOptionsAsync(branchId));
+    }
+
+    // Each branch has its own items.
+    private Task BranchChanged()
+    {
+        foreach (var r in rows) r.ItemId = Guid.Empty;
+        return LoadLists();
+    }
+
+    private async Task Save()
+    {
+        var id = Guid.Empty;
+        if (rows.FindIndex(r => r.ItemId != Guid.Empty && r.UnitPrice is null) is >= 0 and var n) { ErrorMessage = $"Enter the unit price on line {n + 1} (0 if it was free)."; return; }
+        if (await Attempt(async () => id = await Run.Do((PurchaseService s) => s.RecordAsync(Input)))) Nav.NavigateTo($"admin/inventory/purchases/{id}?saved=true");
+    }
+}

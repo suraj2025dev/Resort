@@ -1,0 +1,180 @@
+@page "/admin/inventory/requests"
+@attribute [Authorize(Policy = Permissions.InventoryRequest)]
+@using GodValley.Application.Features.Inventory
+@using GodValley.Application.Features.Staff
+@using GodValley.Domain.Inventory
+@using GodValley.Domain.Staff
+
+<PageTitle>Item Requests | God Valley Admin</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h1 class="admin-title">Item Requests</h1>
+    <button class="btn btn-accent" @onclick="OpenNew"><i class="bi bi-plus-lg"></i> New request</button>
+</div>
+<Alerts Error="@(form is null && handOver is null && declining is null ? ErrorMessage : null)" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<div class="panel">
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <button class="cat-pill @(openOnly ? "active" : "")" @onclick="() => Show(true)">OPEN</button>
+        <button class="cat-pill @(openOnly ? "" : "active")" @onclick="() => Show(false)">ALL</button>
+        @if (Can(Permissions.InventoryManage))
+        {
+            <select class="form-select ms-auto" style="max-width:220px" @bind="departmentId" @bind:after="Reload" aria-label="Department">
+                <option value="">All departments</option>
+                @foreach (var d in departments) { <option value="@d.Id">@d.Title</option> }
+            </select>
+            <BranchFilter Class="flex-shrink-0" @bind-Value="branchId" @bind-Value:after="Reload" />
+        }
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Request</th><th>Department</th><th>Items</th><th>Note</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var r in requests.Items)
+                {
+                    var req = r;
+                    <tr>
+                        <td><strong>@req.Code</strong><div class="small text-muted-2">@Fmt.DateTime(Clock.ToLocal(req.RequestedAtUtc))</div></td>
+                        <td>@req.DepartmentName<div class="small text-muted-2">@req.RequestedByName@(req.BranchName is null ? "" : $" · {req.BranchName}")</div></td>
+                        <td>
+                            @foreach (var l in req.Lines)
+                            {
+                                <div>@l.Quantity.ToString("0.###") @l.Unit @l.ItemName@if (l.QuantityGiven > 0) { <span class="small text-muted-2"> · @l.QuantityGiven.ToString("0.###") given</span> }</div>
+                            }
+                        </td>
+                        <td>@req.Note</td>
+                        <td>
+                            <StatusBadge Text="@Label(req.Status)" />
+                            @if (req.ClosedReason is not null) { <div class="small text-muted-2">@req.ClosedReason (@req.ClosedByName)</div> }
+                        </td>
+                        <td class="text-end text-nowrap">
+                            @if (req.IsOpen && Can(Permissions.InventoryManage))
+                            {
+                                <button class="btn btn-accent btn-sm" @onclick="() => { ClearMessages(); handOver = req; }">Hand over</button>
+                                <button class="btn btn-ghost btn-sm" @onclick="() => { ClearMessages(); declining = req; reason = null; }">@(req.Status == StockRequestStatus.PartlyHandedOver ? "Close" : "Decline")</button>
+                            }
+                            @if (req.IsMine && req.Status == StockRequestStatus.Pending) { <button class="btn btn-ghost btn-sm" disabled="@Busy" @onclick="() => Cancel(req)">Cancel</button> }
+                        </td>
+                    </tr>
+                }
+                @if (requests.Items.Count == 0) { <tr><td colspan="6" class="text-center text-muted-2 py-4">@(openOnly ? "No open requests." : "No requests yet.")</td></tr> }
+            </tbody>
+        </table>
+    </div>
+    <Pager Page="requests.Page" TotalPages="requests.TotalPages" TotalCount="requests.TotalCount" PageChanged="Go" />
+</div>
+
+<Modal Show="form is not null" ShowChanged="v => { if (!v) form = null; }" Size="lg" Title="Request items">
+    <ChildContent>
+        @if (form is not null)
+        {
+            <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+            <div class="row g-2 mb-3">
+                <div class="col-md-6">
+                    <label class="form-label" for="rq-dep">Department</label>
+                    <select id="rq-dep" class="form-select" @bind="form.DepartmentId" disabled="@(!requester.CanChooseDepartment)">
+                        <option value="">Select</option>
+                        @foreach (var d in departments) { <option value="@d.Id">@d.Title</option> }
+                    </select>
+                </div>
+                @if (branches.Count > 1)
+                {
+                    <div class="col-md-6"><label class="form-label" for="rq-br">Branch</label><select id="rq-br" class="form-select" @bind="form.BranchId" @bind:after="BranchChanged">@foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }</select></div>
+                }
+            </div>
+            <StockLinesEditor Lines="lines" Items="items" />
+            <label class="form-label d-block mt-3 mb-1" for="rq-note">Note</label><input id="rq-note" class="form-control" @bind="form.Note" placeholder="What it is for, or when it is needed" />
+        }
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => form = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="Send">Send request</button></Footer>
+</Modal>
+
+@if (handOver is not null) { <HandoverDialog @key="handOver.Id" Request="handOver" OnClose="() => handOver = null" OnDone="HandedOver" /> }
+
+<Modal Show="declining is not null" ShowChanged="v => { if (!v) declining = null; }" Size="sm" Title="@(declining?.Status == StockRequestStatus.PartlyHandedOver ? $"Close {declining.Code}" : $"Decline {declining?.Code}")">
+    <ChildContent>
+        <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+        <label class="form-label" for="dc-reason">Reason</label><input id="dc-reason" class="form-control" @bind="reason" placeholder="Out of season, use the stock you have..." />
+    </ChildContent>
+    <Footer><button class="btn btn-ghost" @onclick="() => declining = null">Back</button><button class="btn btn-danger" disabled="@Busy" @onclick="Decline">@(declining?.Status == StockRequestStatus.PartlyHandedOver ? "Close request" : "Decline request")</button></Footer>
+</Modal>
+
+@code {
+    private bool openOnly = true;
+    private int page = 1;
+    private Guid? departmentId;
+    private Guid? branchId;
+    private PagedResult<StockRequestDto> requests = new([], 0, 1, 20);
+    private List<Department> departments = [];
+    private IReadOnlyList<Branch> branches = [];
+    private IReadOnlyList<ItemOptionDto> items = [];
+    private RequesterDto requester = new(null, true);
+
+    private StockRequestInput? form;
+    private List<StockLinesEditor.Line> lines = [];
+    private StockRequestDto? handOver;
+    private StockRequestDto? declining;
+    private string? reason;
+
+    protected override async Task OnInitializedAsync()
+    {
+        departments = await Run.Do((StaffService s) => s.ListDepartmentsAsync());
+        await Load();
+    }
+
+    private static string Label(StockRequestStatus status) => status switch
+    {
+        StockRequestStatus.PartlyHandedOver => "Partly handed over",
+        StockRequestStatus.HandedOver => "Handed over",
+        _ => status.ToString(),
+    };
+
+    private async Task Load() => requests = await Run.Do((StockRequestService s) => s.ListAsync(openOnly, departmentId, branchId, page, 20));
+    private Task Reload() { page = 1; return Load(); }
+    private Task Go(int p) { page = p; return Load(); }
+    private Task Show(bool open) { openOnly = open; return Reload(); }
+
+    private async Task OpenNew()
+    {
+        ClearMessages();
+        requester = await Run.Do((StockRequestService s) => s.GetRequesterAsync());
+        (branches, var branch) = await LoadBranchesAsync();
+        items = await Run.Do((InventoryService s) => s.ListOptionsAsync(branch));
+        lines = [new()];
+        form = new StockRequestInput { DepartmentId = requester.DepartmentId, BranchId = branch };
+    }
+
+    private async Task BranchChanged()
+    {
+        lines = [new()];
+        items = await Run.Do((InventoryService s) => s.ListOptionsAsync(form!.BranchId));
+    }
+
+    private async Task Send()
+    {
+        form!.Lines = lines.Select(l => l.ToInput()).ToList();
+        var code = "";
+        if (!await Attempt(async () => code = await Run.Do((StockRequestService s) => s.RequestAsync(form)))) return;
+        form = null;
+        SuccessMessage = $"Request {code} sent to the inventory manager.";
+        await Load();
+    }
+
+    private async Task HandedOver(string code)
+    {
+        SuccessMessage = $"Handover {code} recorded for {handOver!.Code}.";
+        handOver = null;
+        await Load();
+    }
+
+    private async Task Decline()
+    {
+        if (!await Attempt(() => Run.Do((StockRequestService s) => s.DeclineAsync(declining!.Id, reason ?? "")), $"{declining!.Code} closed.")) return;
+        declining = null;
+        await Load();
+    }
+
+    private async Task Cancel(StockRequestDto r)
+    {
+        if (await Attempt(() => Run.Do((StockRequestService s) => s.CancelAsync(r.Id)), $"{r.Code} cancelled.")) await Load();
+    }
+}
