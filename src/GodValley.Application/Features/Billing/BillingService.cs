@@ -48,6 +48,18 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
     private const string Denied = "You don't have access to take payments.";
 
     /// <summary>
+    /// Held while a booking or order is billed, and while anything changes what is on its bill, so two people can't settle the
+    /// same bill and nothing is added to it halfway.
+    /// </summary>
+    internal static string BillLock(Guid sourceId) => "bill-" + sourceId;
+
+    /// <summary>Whether the final bill of a booking is paid. A voided bill doesn't count.</summary>
+    public Task<bool> IsBilledAsync(Guid bookingId, CancellationToken ct = default) => IsBilledAsync(db, bookingId, ct);
+
+    internal static Task<bool> IsBilledAsync(IAppDbContext db, Guid bookingId, CancellationToken ct) =>
+        db.Invoices.AnyAsync(i => i.BookingId == bookingId && i.Status == InvoiceStatus.Paid, ct);
+
+    /// <summary>
     /// Stops a bill from being settled while its open orders still have dishes cooking. Checked before an invoice
     /// number is used up; the order itself enforces the same rule.
     /// </summary>
@@ -67,23 +79,26 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
     public async Task<Guid> PayResortAsync(PaymentCommand cmd, CancellationToken ct = default)
     {
         user.Demand(Denied, Permissions.BillingTake);
-        await EnsureServedAsync(o => o.BookingId == cmd.SourceId, ct);
-        var number = await codes.NextAsync("INV", 6, ct);
-        var (invoice, booking, orders) = await BuildResortAsync(number, cmd, tracked: true, ct);
-        invoice.Pay(cmd.Method, cmd.Tendered, user.DisplayName ?? user.UserName, clock.UtcNow);
-        db.Invoices.Add(invoice);
-        booking.MarkSettled(cmd.Method);
-        foreach (var o in orders)
+        return await db.RunExclusiveAsync(BillLock(cmd.SourceId), async () =>
         {
-            if (o.Status == FoodOrderStatus.Open)
+            await EnsureServedAsync(o => o.BookingId == cmd.SourceId, ct);
+            var number = await codes.NextAsync("INV", 6, ct);
+            var (invoice, booking, orders) = await BuildResortAsync(number, cmd, tracked: true, ct);
+            invoice.Pay(cmd.Method, cmd.Tendered, user.DisplayName ?? user.UserName, clock.UtcNow);
+            db.Invoices.Add(invoice);
+            booking.MarkSettled(cmd.Method);
+            foreach (var o in orders)
             {
-                if (o.Items.All(i => i.Status == FoodItemStatus.Cancelled)) { o.Cancel("Empty order closed at check-out", null); continue; }
-                o.ChargeToRoom();
+                if (o.Status == FoodOrderStatus.Open)
+                {
+                    if (o.Items.All(i => i.Status == FoodItemStatus.Cancelled)) { o.Cancel("Empty order closed at check-out", null); continue; }
+                    o.ChargeToRoom();
+                }
+                o.MarkSettledWithRoomBill(invoice.Id);
             }
-            o.MarkSettledWithRoomBill(invoice.Id);
-        }
-        await db.SaveChangesAsync(ct);
-        return invoice.Id;
+            await db.SaveChangesAsync(ct);
+            return invoice.Id;
+        }, ct);
     }
 
     private async Task<(Invoice, Booking, List<FoodOrder>)> BuildResortAsync(string number, PaymentCommand cmd, bool tracked, CancellationToken ct)
@@ -92,7 +107,7 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
         var booking = await (tracked ? bookingQuery : bookingQuery.AsNoTracking()).FirstOrDefaultAsync(b => b.Id == cmd.SourceId, ct)
                       ?? throw new NotFoundException("Booking");
         if (booking.Status == BookingStatus.Cancelled) throw new DomainException("This booking was cancelled.");
-        if (booking.PaymentStatus == PaymentStatus.Paid && await db.Invoices.AnyAsync(i => i.BookingId == booking.Id && i.Status == InvoiceStatus.Paid, ct))
+        if (await IsBilledAsync(booking.Id, ct))
             throw new DomainException("This booking has already been billed.");
 
         var ordersQuery = db.FoodOrders.Include(o => o.Items)
@@ -102,7 +117,9 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
         var billTo = ContactDetails.Create(Pick(cmd.BillToName, booking.Guest.FullName)!, booking.Guest.Email,
             Pick(cmd.BillToPhone, booking.Guest.Phone), Pick(cmd.BillToAddress, booking.Guest.Address), booking.Guest.Country,
             booking.Guest.City, booking.Guest.ZipCode, null, cmd.BillToPan);
-        var invoice = Invoice.Draft(number, InvoiceKind.Resort, booking.Code, billTo, await settings.GetTaxPolicyAsync(ct), bookingId: booking.Id);
+        var invoice = Invoice.Draft(number, InvoiceKind.Resort, booking.Code, billTo,
+            // The rates the guest was quoted, even if the settings changed since.
+            new TaxPolicy(booking.ServiceChargeRate, booking.VatRate), bookingId: booking.Id);
         invoice.SetBranch(booking.BranchId, booking.BranchName);
         invoice.SetCustomer(booking.CustomerUserId, booking.CustomerCode);
 
@@ -142,16 +159,19 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
     public async Task<Guid> PayRestaurantAsync(PaymentCommand cmd, CancellationToken ct = default)
     {
         user.Demand(Denied, Permissions.BillingTake);
-        await EnsureServedAsync(o => o.Id == cmd.SourceId, ct);
-        var number = await codes.NextAsync("INV", 6, ct);
-        var (invoice, order) = await BuildRestaurantAsync(number, cmd, tracked: true, ct);
-        invoice.Pay(cmd.Method, cmd.Tendered, user.DisplayName ?? user.UserName, clock.UtcNow);
-        db.Invoices.Add(invoice);
-        order.MarkPaid(invoice.Id);
-        notifications.AddForUser(order.PlacedByUserId, NotificationKind.Order, $"Bill paid: {order.TableTitle ?? "Room " + order.RoomNumber}",
-            $"#{order.Code}, NPR {invoice.GrandTotal:N2}. Settled by {user.ToActor().Name}", $"admin/restaurant/orders/{order.Id}");
-        await db.SaveChangesAsync(ct);
-        return invoice.Id;
+        return await db.RunExclusiveAsync(BillLock(cmd.SourceId), async () =>
+        {
+            await EnsureServedAsync(o => o.Id == cmd.SourceId, ct);
+            var number = await codes.NextAsync("INV", 6, ct);
+            var (invoice, order) = await BuildRestaurantAsync(number, cmd, tracked: true, ct);
+            invoice.Pay(cmd.Method, cmd.Tendered, user.DisplayName ?? user.UserName, clock.UtcNow);
+            db.Invoices.Add(invoice);
+            order.MarkPaid(invoice.Id);
+            notifications.AddForUser(order.PlacedByUserId, NotificationKind.Order, $"Bill paid: {order.TableTitle ?? "Room " + order.RoomNumber}",
+                $"#{order.Code}, NPR {invoice.GrandTotal:N2}. Settled by {user.ToActor().Name}", $"admin/restaurant/orders/{order.Id}");
+            await db.SaveChangesAsync(ct);
+            return invoice.Id;
+        }, ct);
     }
 
     private async Task<(Invoice, FoodOrder)> BuildRestaurantAsync(string number, PaymentCommand cmd, bool tracked, CancellationToken ct)
@@ -205,9 +225,27 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
     public async Task VoidAsync(Guid id, string reason, CancellationToken ct = default)
     {
         user.Demand("You don't have access to void invoices.", Permissions.InvoicesVoid);
-        var invoice = await db.Invoices.FirstOrDefaultAsync(i => i.Id == id, ct) ?? throw new NotFoundException("Invoice");
-        invoice.Void(reason);
-        await db.SaveChangesAsync(ct);
+        var source = await db.Invoices.AsNoTracking().Where(i => i.Id == id).Select(i => i.BookingId ?? i.FoodOrderId).FirstOrDefaultAsync(ct);
+        await db.RunExclusiveAsync(BillLock(source ?? id), async () =>
+        {
+            var invoice = await db.Invoices.FirstOrDefaultAsync(i => i.Id == id, ct) ?? throw new NotFoundException("Invoice");
+            invoice.Void(reason);
+            if (invoice.BookingId is { } bookingId) await ReopenResortBillAsync(invoice, bookingId, ct);
+            await db.SaveChangesAsync(ct);
+            return true;
+        }, ct);
+    }
+
+    /// <summary>Lets the stay be billed again: only the advance counts as paid, and the room-service orders are back on the room.</summary>
+    private async Task ReopenResortBillAsync(Invoice invoice, Guid bookingId, CancellationToken ct)
+    {
+        // Older data can hold two paid invoices for one booking. Voiding the extra one leaves the booking settled by the other.
+        if (await db.Invoices.AnyAsync(i => i.BookingId == bookingId && i.Id != invoice.Id && i.Status == InvoiceStatus.Paid, ct)) return;
+        var booking = await db.Bookings.Include(b => b.Rooms).Include(b => b.Services).FirstOrDefaultAsync(b => b.Id == bookingId, ct);
+        booking?.ReopenBill(invoice.AdvancePaid);
+        // By booking and not by invoice, because an order settled twice only remembers the last invoice.
+        foreach (var o in await db.FoodOrders.Where(o => o.BookingId == bookingId && o.Status == FoodOrderStatus.Paid && o.InvoiceId != null).ToListAsync(ct))
+            if (!await db.Invoices.AnyAsync(i => i.FoodOrderId == o.Id && i.Status == InvoiceStatus.Paid, ct)) o.ReopenOnRoomBill();
     }
 
     /// <summary>Revenue from paid invoices between two resort-local dates (inclusive).</summary>

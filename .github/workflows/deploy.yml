@@ -29,6 +29,16 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     environment: production
+    services:
+      # For the tests only; the site's own database is on the VPS.
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
 

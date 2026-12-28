@@ -1,5 +1,6 @@
 @page "/admin/bookings/{Id:guid}"
 @attribute [Authorize(Policy = Permissions.BookingsView)]
+@using GodValley.Application.Features.Billing
 @using GodValley.Application.Features.Bookings
 @using GodValley.Application.Features.Customers
 @using GodValley.Application.Features.Restaurant
@@ -124,22 +125,26 @@ else
         @if (canManage && booking.Status is (BookingStatus.Pending or BookingStatus.Confirmed))
         {
             <button class="btn btn-accent" @onclick="OpenCheckIn">Check in</button>
-            <button class="btn btn-ghost" @onclick="() => showPayment = true">Record advance payment</button>
+            @if (!billed) { <button class="btn btn-ghost" @onclick="() => showPayment = true">Record advance payment</button> }
             <button class="btn btn-danger" @onclick="() => showCancel = true">Cancel booking</button>
         }
         @if (canManage && booking.IsActive)
         {
             <button class="btn btn-ghost" @onclick="() => showPackage = true">@(booking.HasPackage ? "Change package" : "Add a package")</button>
         }
-        @if (booking.Status == BookingStatus.CheckedIn && Can(Permissions.OrdersCreate))
+        @if (booking.Status == BookingStatus.CheckedIn && !billed && Can(Permissions.OrdersCreate))
         {
             <a class="btn btn-ghost" href="admin/room-service/new?booking=@Id">Room service order</a>
         }
-        @if (booking.Status == BookingStatus.CheckedIn && booking.PaymentStatus != PaymentStatus.Paid && Can(Permissions.BillingTake))
+        @if (booking.Status == BookingStatus.CheckedIn && !billed && Can(Permissions.BillingTake))
         {
             <a class="btn btn-accent" href="admin/billing?booking=@Id"><i class="bi bi-receipt"></i> Bill &amp; check out</a>
         }
-        @if (canManage && booking.Status == BookingStatus.CheckedIn && booking.PaymentStatus == PaymentStatus.Paid)
+        @if (booking.Status == BookingStatus.CheckedOut && !billed && Can(Permissions.BillingTake))
+        {
+            <a class="btn btn-accent" href="admin/billing?booking=@Id"><i class="bi bi-receipt"></i> Prepare final bill</a>
+        }
+        @if (canManage && booking.Status == BookingStatus.CheckedIn && billed)
         {
             <button class="btn btn-accent" @onclick="CheckOut">Check out</button>
         }
@@ -183,6 +188,8 @@ else
     [Parameter] public Guid Id { get; set; }
     [SupplyParameterFromQuery(Name = "checkin")] public int? CheckInFlag { get; set; }
     private bool canManage;
+    /// <summary>The final bill is paid.</summary>
+    private bool billed;
     private bool showCheckIn;
     private int arrivedAdults;
     private int arrivedChildren;
@@ -224,6 +231,7 @@ else
     {
         booking = await Run.Do((BookingService s) => s.GetAsync(Id));
         customer = await Run.Do((ICustomerDirectory d) => d.GetAsync(booking?.CustomerUserId));
+        billed = await Run.Do((BillingService s) => s.IsBilledAsync(Id));
         roomOrders = await Run.Do((FoodOrderService s) => s.ListForBookingAsync(Id));
         note = booking?.InternalNote;
         if (Can(Permissions.ActivityView)) history = await Run.Do((GodValley.Application.Features.Audit.ActivityLogService s) => s.ForBookingAsync(Id));

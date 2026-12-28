@@ -1,6 +1,7 @@
 using System.Net;
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
+using GodValley.Application.Features.Billing;
 using GodValley.Application.Features.Branches;
 using GodValley.Application.Features.Customers;
 using GodValley.Application.Features.Notifications;
@@ -263,29 +264,59 @@ public class BookingService(
         b.Rooms.Select(r => new BookingRoomLineDto(r.RoomName, r.Quantity, r.RoomNumbers, r.RatePerNight, r.LineTotal(b.Nights))).ToList()) { BranchName = b.BranchName, CustomerCode = b.CustomerCode };
 
     public Task ConfirmAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, b => b.Confirm(), ct);
-    public Task CheckInAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, b => b.CheckIn(clock.UtcNow), ct);
+    public Task CheckInAsync(Guid id, CancellationToken ct = default) => CheckInAsync(id, b => b.CheckIn(clock.UtcNow), ct);
 
     /// <summary>Checks the guests in with the number of adults and children who actually arrived.</summary>
     public Task CheckInAsync(Guid id, int adults, int children, CancellationToken ct = default) =>
-        MutateAsync(id, b => b.CheckIn(clock.UtcNow, adults, children), ct);
+        CheckInAsync(id, b => b.CheckIn(clock.UtcNow, adults, children), ct);
+
+    // Locked, so two bookings can't be checked in to the same room at the same moment.
+    private Task CheckInAsync(Guid id, Action<Booking> checkIn, CancellationToken ct)
+    {
+        user.Demand(Denied, Permissions.BookingsManage);
+        return db.RunExclusiveAsync("room-allocation", async () =>
+        {
+            await EnsureRoomsEmptyAsync(id, ct);
+            await MutateAsync(id, checkIn, ct);
+            return true;
+        }, ct);
+    }
+
+    private async Task EnsureRoomsEmptyAsync(Guid id, CancellationToken ct)
+    {
+        var rooms = db.Bookings.Where(b => b.Id == id).SelectMany(b => b.Rooms.SelectMany(r => r.Units.Select(u => u.RoomUnitId)));
+        // Every branch: a room is occupied no matter whose booking it is.
+        var occupied = await db.Bookings.IgnoreQueryFilters().Where(b => b.Id != id && b.Status == BookingStatus.CheckedIn)
+            .SelectMany(b => b.Rooms.SelectMany(r => r.Units.Select(u => new { u.RoomUnitId, u.RoomNumber, b.Code })))
+            .FirstOrDefaultAsync(x => rooms.Contains(x.RoomUnitId), ct);
+        if (occupied is not null)
+            throw new DomainException($"Room {occupied.RoomNumber} is still occupied by booking {occupied.Code}. Check that guest out first.");
+    }
 
     /// <summary>Checks the guests out and sends their rooms to housekeeping (status Cleaning).</summary>
     public async Task CheckOutAsync(Guid id, CancellationToken ct = default)
     {
         // The cashier may check the guest out right after settling the final bill.
         user.Demand(Denied, Permissions.BookingsManage, Permissions.BillingTake);
-        var booking = await db.Bookings.Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services)
-            .FirstOrDefaultAsync(b => b.Id == id, ct) ?? throw new NotFoundException("Booking");
-        booking.CheckOut(clock.UtcNow);
-        var unitIds = booking.RoomUnitIds;
-        var rooms = await db.Rooms.Include(r => r.Units).Where(r => r.Units.Any(u => unitIds.Contains(u.Id))).ToListAsync(ct);
-        foreach (var room in rooms)
-            foreach (var unit in room.Units.Where(u => unitIds.Contains(u.Id) && u.Status == RoomUnitStatus.InService).ToList())
-                room.SetUnitStatus(unit.Id, RoomUnitStatus.Cleaning);
-        var numbers = string.Join(", ", booking.Rooms.SelectMany(r => r.Units).Select(u => u.RoomNumber));
-        await notifications.AddForPermissionAsync(Permissions.RoomsStatus, booking.BranchId, NotificationKind.Room, $"Room {numbers} needs cleaning{(booking.BranchName is null ? "" : $" at {booking.BranchName}")}",
-            $"{booking.Guest.FullName} checked out.", "admin/rooms?tab=housekeeping", ct: ct);
-        await db.SaveChangesAsync(ct);
+        await db.RunExclusiveAsync(BillingService.BillLock(id), async () =>
+        {
+            var booking = await db.Bookings.Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services)
+                .FirstOrDefaultAsync(b => b.Id == id, ct) ?? throw new NotFoundException("Booking");
+            // An advance that covers the stay is not enough: without the final bill there is no invoice, and room service stays unpaid.
+            if (booking.Status == BookingStatus.CheckedIn && !await BillingService.IsBilledAsync(db, id, ct))
+                throw new DomainException("Prepare the final bill before check-out, also when nothing is left to pay.");
+            booking.CheckOut(clock.UtcNow);
+            var unitIds = booking.RoomUnitIds;
+            var rooms = await db.Rooms.Include(r => r.Units).Where(r => r.Units.Any(u => unitIds.Contains(u.Id))).ToListAsync(ct);
+            foreach (var room in rooms)
+                foreach (var unit in room.Units.Where(u => unitIds.Contains(u.Id) && u.Status == RoomUnitStatus.InService).ToList())
+                    room.SetUnitStatus(unit.Id, RoomUnitStatus.Cleaning);
+            var numbers = string.Join(", ", booking.Rooms.SelectMany(r => r.Units).Select(u => u.RoomNumber));
+            await notifications.AddForPermissionAsync(Permissions.RoomsStatus, booking.BranchId, NotificationKind.Room, $"Room {numbers} needs cleaning{(booking.BranchName is null ? "" : $" at {booking.BranchName}")}",
+                $"{booking.Guest.FullName} checked out.", "admin/rooms?tab=housekeeping", ct: ct);
+            await db.SaveChangesAsync(ct);
+            return true;
+        }, ct);
     }
 
     /// <summary>What a booking would cost with the package changed this way. Nothing is saved.</summary>
@@ -325,10 +356,10 @@ public class BookingService(
         await MutateAsync(id, b => b.SetPackage(null, 0), ct, syncTasks: true);
     }
 
-    private async Task EnsureNotBilledAsync(Guid bookingId, CancellationToken ct)
+    private async Task EnsureNotBilledAsync(Guid bookingId, CancellationToken ct, string cannot = "its package can no longer be changed")
     {
-        if (await db.Invoices.AnyAsync(i => i.BookingId == bookingId && i.Status == InvoiceStatus.Paid, ct))
-            throw new DomainException("The final bill of this booking is paid, so its package can no longer be changed.");
+        if (await BillingService.IsBilledAsync(db, bookingId, ct))
+            throw new DomainException($"The final bill of this booking is paid, so {cannot}.");
     }
 
     private async Task ApplyPackageAsync(Booking booking, ChangePackageCommand cmd, CancellationToken ct)
@@ -391,8 +422,16 @@ public class BookingService(
 
     public Task CancelAsync(Guid id, string reason, string? remarks, CancellationToken ct = default) =>
         MutateAsync(id, b => b.Cancel(reason, remarks, clock.UtcNow), ct, syncTasks: true);
-    public Task RecordPaymentAsync(Guid id, decimal amount, PaymentMethod method, CancellationToken ct = default) =>
-        MutateAsync(id, b => b.RecordPayment(amount, method), ct);
+    public Task RecordPaymentAsync(Guid id, decimal amount, PaymentMethod method, CancellationToken ct = default)
+    {
+        user.Demand(Denied, Permissions.BookingsManage);
+        return db.RunExclusiveAsync(BillingService.BillLock(id), async () =>
+        {
+            await EnsureNotBilledAsync(id, ct, "no advance can be added");
+            await MutateAsync(id, b => b.RecordPayment(amount, method), ct);
+            return true;
+        }, ct);
+    }
     public Task SetNoteAsync(Guid id, string? note, CancellationToken ct = default) => MutateAsync(id, b => b.SetInternalNote(note), ct);
 
     /// <summary>Lets a signed-in customer cancel their own booking before check-in.</summary>

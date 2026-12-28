@@ -1,5 +1,6 @@
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
+using GodValley.Application.Features.Billing;
 using GodValley.Application.Features.Customers;
 using GodValley.Application.Features.Notifications;
 using GodValley.Domain.Bookings;
@@ -82,27 +83,37 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
     {
         user.Demand(DeniedOrder, Permissions.OrdersCreate);
         if (items.Count == 0) throw new DomainException("Add at least one dish to the order.");
-        var booking = await db.Bookings.AsNoTracking().FirstOrDefaultAsync(b => b.Id == bookingId, ct) ?? throw new NotFoundException("Booking");
-        if (booking.Status != BookingStatus.CheckedIn)
-            throw new DomainException("Room service can only be ordered after the guest has checked in.");
-        var assigned = await db.Bookings.AsNoTracking().Where(b => b.Id == bookingId)
-            .SelectMany(b => b.Rooms.SelectMany(r => r.Units.Select(u => u.RoomNumber))).ToListAsync(ct);
-        if (!assigned.Contains(roomNumber)) throw new DomainException($"Room {roomNumber} is not part of booking {booking.Code}.");
-        var order = FoodOrder.ForRoom(await codes.NextAsync("GVO", 6, ct), booking.Id, booking.Code, roomNumber, booking.Guest.FullName,
-            booking.Guest.Phone, note, user.ToActor());
-        order.SetBranch(booking.BranchId, booking.BranchName);
-        db.FoodOrders.Add(order);
-        await AddItemsAsync(order, items, ct);
-        await db.SaveChangesAsync(ct);
-        return order.Id;
+        return await db.RunExclusiveAsync(BillingService.BillLock(bookingId), async () =>
+        {
+            var booking = await db.Bookings.AsNoTracking().FirstOrDefaultAsync(b => b.Id == bookingId, ct) ?? throw new NotFoundException("Booking");
+            if (booking.Status != BookingStatus.CheckedIn)
+                throw new DomainException("Room service can only be ordered after the guest has checked in.");
+            if (await BillingService.IsBilledAsync(db, bookingId, ct))
+                throw new DomainException($"The final bill of booking {booking.Code} is paid, so nothing more can be charged to the room. Void that invoice first to add to it.");
+            var assigned = await db.Bookings.AsNoTracking().Where(b => b.Id == bookingId)
+                .SelectMany(b => b.Rooms.SelectMany(r => r.Units.Select(u => u.RoomNumber))).ToListAsync(ct);
+            if (!assigned.Contains(roomNumber)) throw new DomainException($"Room {roomNumber} is not part of booking {booking.Code}.");
+            var order = FoodOrder.ForRoom(await codes.NextAsync("GVO", 6, ct), booking.Id, booking.Code, roomNumber, booking.Guest.FullName,
+                booking.Guest.Phone, note, user.ToActor());
+            order.SetBranch(booking.BranchId, booking.BranchName);
+            db.FoodOrders.Add(order);
+            await AddItemsAsync(order, items, ct);
+            await db.SaveChangesAsync(ct);
+            return order.Id;
+        }, ct);
     }
 
     public async Task AddItemsAsync(Guid orderId, IReadOnlyList<OrderItemRequest> items, CancellationToken ct = default)
     {
         user.Demand(DeniedOrder, Permissions.OrdersCreate);
-        var order = await LoadAsync(orderId, ct);
-        await AddItemsAsync(order, items, ct);
-        await db.SaveChangesAsync(ct);
+        var bookingId = await db.FoodOrders.AsNoTracking().Where(o => o.Id == orderId).Select(o => o.BookingId).FirstOrDefaultAsync(ct);
+        await db.RunExclusiveAsync(BillingService.BillLock(bookingId ?? orderId), async () =>
+        {
+            var order = await LoadAsync(orderId, ct);
+            await AddItemsAsync(order, items, ct);
+            await db.SaveChangesAsync(ct);
+            return true;
+        }, ct);
     }
 
     private async Task AddItemsAsync(FoodOrder order, IReadOnlyList<OrderItemRequest> items, CancellationToken ct)

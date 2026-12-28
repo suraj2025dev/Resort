@@ -43,6 +43,8 @@ public class IdentityService(UserManager<ApplicationUser> users, RoleManager<Ide
         if (user is null) return IdentityResultDto.Fail("User not found.");
         await users.SetLockoutEnabledAsync(user, true);
         await users.SetLockoutEndDateAsync(user, lockedOut ? DateTimeOffset.MaxValue : null);
+        // A lock only stops new sign-ins; a new stamp also ends the sessions that are open, at their next check.
+        if (lockedOut) await users.UpdateSecurityStampAsync(user);
         return IdentityResultDto.Ok(userId);
     }
 
