@@ -43,7 +43,7 @@ public interface ICurrentUser
     string? UserName { get; }
     string? DisplayName { get; }
     bool IsInRole(string role);
-    /// <summary>True when one of the user's roles has the permission (see <see cref="Permissions"/>).</summary>
+    /// <summary>True when one of the user's roles has the permission or it was given to them personally (see <see cref="Permissions"/>).</summary>
     bool Can(string permission);
     /// <summary>
     /// True for staff who work for one branch only: everyone in the back office except the administrator, once the resort has

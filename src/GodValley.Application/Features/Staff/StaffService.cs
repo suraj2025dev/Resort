@@ -49,9 +49,11 @@ public class StaffInput
     public string? ConfirmPassword { get; set; }
     /// <summary>Back-office role of the login (one of the roles under Settings &gt; Roles).</summary>
     public string Role { get; set; } = Roles.Staff;
+    /// <summary>Features on top of the role (set when loading; changed under Settings &gt; Roles, not saved here).</summary>
+    public IReadOnlyList<string> ExtraPermissions { get; set; } = [];
 }
 
-public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityService identity, StaffRoleService roles,
+public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityService identity, StaffRoleService roles, IRoleAccess access,
     NotificationService notifications, BranchService branches, IStaffBranches staffBranches, ICurrentUser user)
 {
     public async Task<PagedResult<StaffRowDto>> ListAsync(string? search, EmploymentStatus? status, Guid? departmentId, int page, int pageSize,
@@ -97,6 +99,7 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
             PermanentAddress = s.PermanentAddress, Bio = s.Bio, Photo = s.Photo, BranchId = s.BranchId, DepartmentId = s.DepartmentId,
             DesignationId = s.DesignationId, SupervisorId = s.SupervisorId, JoinDate = s.JoinDate, EmploymentStatus = s.EmploymentStatus,
             MonthlySalary = s.MonthlySalary, UserName = s.UserName, HasLogin = s.UserId is not null, Role = role ?? Roles.Staff,
+            ExtraPermissions = s.ExtraPermissions,
         };
     }
 
@@ -143,10 +146,12 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
             if (current != input.Role)
             {
                 if (staff.UserId == user.UserId) throw new DomainException("You can't change your own role.");
-                if (current is not null) EnsureCanAssign(current);
+                EnsureCanManage(current, staff);
                 EnsureCanAssign(input.Role);
                 var changed = await identity.SetStaffRoleAsync(staff.UserId, input.Role);
                 if (!changed.Succeeded) throw new DomainException(string.Join(" ", changed.Errors));
+                // Admin includes everything; without this, old extras would come back if the person is no longer Admin one day.
+                if (input.Role == Roles.Admin) staff.SetExtraPermissions([]);
                 notifications.AddForUser(staff.UserId, NotificationKind.Account, $"Your role is now {input.Role}",
                     $"Changed by {user.ToActor().Name}. You may be asked to sign in again.", "admin/profile");
             }
@@ -165,6 +170,7 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
 
         await db.SaveChangesAsync(ct);
         await staffBranches.ReloadAsync(ct);
+        await access.ReloadAsync(ct);
         return (staff.Id, staff.FullName);
     }
 
@@ -173,12 +179,17 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
         if (!roles.CanAssign(role)) throw new DomainException($"You can't manage logins with the role {role}, because it has more access than yours.");
     }
 
+    private void EnsureCanManage(string? role, StaffMember staff)
+    {
+        if (!roles.CanManage(role, staff.ExtraPermissions)) throw new DomainException($"You can't manage the login of {staff.FullName}, because it has more access than yours.");
+    }
+
     public async Task ResetPasswordAsync(Guid staffId, string newPassword, CancellationToken ct = default)
     {
         user.Demand(Denied, Permissions.StaffManage);
         var staff = await db.StaffMembers.AsNoTracking().FirstOrDefaultAsync(s => s.Id == staffId, ct) ?? throw new NotFoundException("Staff member");
         if (staff.UserId is null) throw new DomainException("This staff member has no login.");
-        if (await identity.GetStaffRoleAsync(staff.UserId) is { } role) EnsureCanAssign(role);
+        EnsureCanManage(await identity.GetStaffRoleAsync(staff.UserId), staff);
         var result = await identity.ResetPasswordAsync(staff.UserId, newPassword);
         if (!result.Succeeded) throw new DomainException(string.Join(" ", result.Errors));
     }

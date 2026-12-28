@@ -136,7 +136,10 @@ public static class Roles
     ];
 }
 
-/// <summary>What each staff role may do. Held in memory and refreshed when a role is saved, so changes apply immediately.</summary>
+/// <summary>
+/// What each staff role may do, and what single staff members may do on top of their role. Held in memory and refreshed when
+/// either is saved, so changes apply immediately.
+/// </summary>
 public interface IRoleAccess
 {
     /// <summary>Names of all staff roles, Admin included.</summary>
@@ -144,6 +147,10 @@ public interface IRoleAccess
     IReadOnlyCollection<string> PermissionsOf(string role);
     /// <summary>True when any of the roles has the permission. <see cref="Permissions.Backoffice"/> means any staff role.</summary>
     bool Allows(IEnumerable<string> roles, string permission);
+    /// <summary>The same for one login, counting its extra permissions. Those only work together with a staff role.</summary>
+    bool Allows(string? userId, IEnumerable<string> roles, string permission);
+    /// <summary>Logins that were given the permission personally.</summary>
+    IReadOnlyCollection<string> UsersWithExtra(string permission);
     Task ReloadAsync(CancellationToken ct = default);
 }
 

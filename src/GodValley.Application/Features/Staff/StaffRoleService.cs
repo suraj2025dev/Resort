@@ -1,6 +1,8 @@
 using GodValley.Application.Abstractions;
 using GodValley.Application.Common;
+using GodValley.Application.Features.Notifications;
 using GodValley.Domain.Common;
+using GodValley.Domain.Notifications;
 using GodValley.Domain.Staff;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,8 +21,16 @@ public class StaffRoleInput
     public HashSet<string> Permissions { get; set; } = [];
 }
 
-/// <summary>Creates staff roles and decides which features each one can use.</summary>
-public class StaffRoleService(IAppDbContext db, IIdentityService identity, IRoleAccess access, ICurrentUser user)
+/// <summary>A login that can be given features on top of its role.</summary>
+public sealed record StaffAccessDto(Guid StaffId, string FullName, string Code, string? Branch, string Role, IReadOnlyList<string> RolePermissions,
+    IReadOnlyList<string> Extra)
+{
+    /// <summary>Extras the role doesn't already include.</summary>
+    public IReadOnlyList<string> ExtraBeyondRole => Extra.Except(RolePermissions).ToList();
+}
+
+/// <summary>Creates staff roles, decides which features each one can use, and gives single staff members extra features.</summary>
+public class StaffRoleService(IAppDbContext db, IIdentityService identity, IRoleAccess access, NotificationService notifications, ICurrentUser user)
 {
     private const string Denied = "You don't have access to manage roles.";
 
@@ -39,6 +49,57 @@ public class StaffRoleService(IAppDbContext db, IIdentityService identity, IRole
     public bool CanAssign(string role) =>
         user.IsInRole(Roles.Admin) || (role != Roles.Admin && access.StaffRoles.Contains(role) && access.PermissionsOf(role).All(user.Can));
 
+    /// <summary>
+    /// Whether the signed-in user may manage this login (its role, extra features or password): never one with more access than
+    /// they have themselves.
+    /// </summary>
+    public bool CanManage(string? role, IEnumerable<string> extra) =>
+        user.IsInRole(Roles.Admin) || ((role is null || CanAssign(role)) && extra.All(user.Can));
+
+    /// <summary>Staff whose access the signed-in user may extend. Administrators are left out: they already have everything.</summary>
+    public async Task<IReadOnlyList<StaffAccessDto>> ListStaffAccessAsync(CancellationToken ct = default)
+    {
+        user.Demand(Denied, Permissions.RolesManage);
+        var staff = await db.StaffMembers.AsNoTracking().Include(s => s.Branch)
+            .Where(s => s.UserId != null && s.UserId != user.UserId && s.EmploymentStatus != EmploymentStatus.Resigned)
+            .OrderBy(s => s.FullName).ToListAsync(ct);
+        var result = new List<StaffAccessDto>();
+        foreach (var s in staff)
+            if (await identity.GetStaffRoleAsync(s.UserId!) is { } role && role != Roles.Admin && CanManage(role, s.ExtraPermissions))
+                result.Add(new StaffAccessDto(s.Id, s.FullName, s.Code, s.Branch?.Title, role, access.PermissionsOf(role).ToList(), s.ExtraPermissions));
+        return result;
+    }
+
+    /// <summary>Replaces what a staff member may do on top of their role. Their role, and everyone else with it, stays as it is.</summary>
+    public async Task SaveExtraAccessAsync(Guid staffId, IEnumerable<string> permissions, CancellationToken ct = default)
+    {
+        user.Demand(Denied, Permissions.RolesManage);
+        var staff = await db.StaffMembers.FirstOrDefaultAsync(s => s.Id == staffId, ct) ?? throw new NotFoundException("Staff member");
+        if (staff.UserId is null) throw new DomainException($"{staff.FullName} has no login. Create one on their staff page first.");
+        if (staff.UserId == user.UserId) throw new DomainException("You can't change your own access.");
+        var role = await identity.GetStaffRoleAsync(staff.UserId) ?? throw new DomainException($"{staff.FullName} has no staff role. Give them one first.");
+        if (role == Roles.Admin) throw new DomainException("Admin already has full access.");
+        if (!CanManage(role, staff.ExtraPermissions)) throw new DomainException($"{staff.FullName} has more access than you do, so you can't change it.");
+        var extra = Permissions.Normalize(permissions).Except(access.PermissionsOf(role)).ToList();
+        EnsureHas(extra);
+
+        var before = staff.ExtraPermissions;
+        staff.SetExtraPermissions(extra);
+        if (staff.ExtraPermissions == before) return;
+        var labels = Permissions.All.Where(p => extra.Contains(p.Key)).Select(p => p.Label).ToList();
+        var list = labels.Count > 5 ? $"{string.Join(", ", labels.Take(5))} and {labels.Count - 5} more" : string.Join(", ", labels);
+        notifications.AddForUser(staff.UserId, NotificationKind.Account, "Your access was changed",
+            $"{user.ToActor().Name} {(labels.Count == 0 ? "removed your extra access" : $"set your extra access to: {list}")}.", "admin/profile");
+        await db.SaveChangesAsync(ct);
+        await access.ReloadAsync(ct);
+    }
+
+    private void EnsureHas(IEnumerable<string> permissions)
+    {
+        if (permissions.FirstOrDefault(p => !user.Can(p)) is { } missing)
+            throw new DomainException($"You can't give access you don't have yourself ({Permissions.All.First(p => p.Key == missing).Label}).");
+    }
+
     public async Task SaveAsync(StaffRoleInput input, CancellationToken ct = default)
     {
         user.Demand(Denied, Permissions.RolesManage);
@@ -50,8 +111,7 @@ public class StaffRoleService(IAppDbContext db, IIdentityService identity, IRole
             throw new DomainException($"There is already a role called {name}.");
         var permissions = Permissions.Normalize(input.Permissions);
         if (permissions.Count == 0) throw new DomainException("Tick at least one feature for this role.");
-        if (permissions.FirstOrDefault(p => !user.Can(p)) is { } extra)
-            throw new DomainException($"You can't give access you don't have yourself ({Permissions.All.First(p => p.Key == extra).Label}).");
+        EnsureHas(permissions);
 
         if (input.Id is null)
         {

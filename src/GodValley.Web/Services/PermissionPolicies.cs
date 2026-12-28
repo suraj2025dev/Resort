@@ -19,7 +19,7 @@ public static class PermissionPolicies
     }
 
     public static bool Allows(this IRoleAccess access, ClaimsPrincipal? user, string permission) =>
-        user is not null && access.Allows(user.FindAll(ClaimTypes.Role).Select(c => c.Value), permission);
+        user is not null && access.Allows(user.FindFirstValue(ClaimTypes.NameIdentifier), user.FindAll(ClaimTypes.Role).Select(c => c.Value), permission);
 
     private sealed record PermissionRequirement(string Permission) : IAuthorizationRequirement;
 
