@@ -5,6 +5,7 @@
 @inject IRoleAccess Access
 @inject IStaffBranches StaffBranches
 @inject ServiceRunner Run
+@inject PageNotice Notice
 
 <div class="admin-shell @(collapsed ? "collapsed" : "")">
     <aside class="admin-sidebar" aria-label="Admin menu">
@@ -119,6 +120,7 @@
         </header>
         <div class="admin-content">
             @if (noBranch) { <div class="alert alert-warning">@GodValley.Application.Features.Branches.BranchService.NoBranch</div> }
+            <Alerts Success="@notice" OnDismiss="() => notice = null" />
             @Body
         </div>
         <div class="admin-skyline" aria-hidden="true"></div>
@@ -137,6 +139,8 @@
     private bool collapsed;
     private bool userMenu;
     private bool noBranch;
+    /// <summary>What was just saved on the page before this one.</summary>
+    private string? notice;
     private string? branchName;
     private System.Security.Claims.ClaimsPrincipal? user;
 
@@ -159,6 +163,7 @@
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {
         userMenu = false;
+        notice = Notice.Take();
         InvokeAsync(StateHasChanged);
     }
 

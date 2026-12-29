@@ -340,13 +340,26 @@ public class InventoryItemConfig : IEntityTypeConfiguration<InventoryItem>
 {
     public void Configure(EntityTypeBuilder<InventoryItem> b)
     {
-        b.HasOne<Branch>().WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
-        // Two branches may stock the same item.
-        b.HasIndex(x => new { x.BranchId, x.Code }).IsUnique();
+        b.HasIndex(x => x.Code).IsUnique();
         b.HasOne(x => x.Unit).WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
-        b.HasMany(x => x.Transactions).WithOne().HasForeignKey(t => t.InventoryItemId).OnDelete(DeleteBehavior.Cascade);
-        b.Navigation(x => x.Transactions).UsePropertyAccessMode(PropertyAccessMode.Field);
         b.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public class VendorConfig : IEntityTypeConfiguration<Vendor>
+{
+    public void Configure(EntityTypeBuilder<Vendor> b) => b.HasOne<Branch>().WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
+}
+
+public class ItemStockConfig : IEntityTypeConfiguration<ItemStock>
+{
+    public void Configure(EntityTypeBuilder<ItemStock> b)
+    {
+        b.HasOne<Branch>().WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Item).WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => new { x.BranchId, x.ItemId }).IsUnique();
+        b.HasMany(x => x.Transactions).WithOne().HasForeignKey(t => t.ItemStockId).OnDelete(DeleteBehavior.Cascade);
+        b.Navigation(x => x.Transactions).UsePropertyAccessMode(PropertyAccessMode.Field);
         b.Property(x => x.QuantityOnHand).HasPrecision(14, 3);
     }
 }
@@ -371,6 +384,8 @@ public class PurchaseBillConfig : IEntityTypeConfiguration<PurchaseBill>
     {
         b.HasIndex(x => x.Code).IsUnique();
         b.HasIndex(x => x.BillDate);
+        b.Property(x => x.DiscountPercent).HasPrecision(6, 3);
+        b.Property(x => x.VatRate).HasPrecision(6, 4);
         b.HasOne<Branch>().WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Vendor>().WithMany().HasForeignKey(x => x.VendorId).OnDelete(DeleteBehavior.Restrict);
     }

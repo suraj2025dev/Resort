@@ -7,13 +7,13 @@
 
 <h1 class="admin-title">Inventory</h1>
 <div class="d-flex flex-wrap gap-2 mb-3">
-    @foreach (var t in new[] { "stock", "purchase", "usage", "categories", "vendors", "units" })
+    @foreach (var t in new[] { "stock", "items", "purchase", "usage", "categories", "vendors", "units" })
     {
         var tab = t;
         <button class="cat-pill @(view == tab ? "active" : "")" @onclick="() => SetView(tab)">@Labels[tab]</button>
     }
 </div>
-<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<Alerts Error="@(item is null && category is null && vendor is null && unit is null ? ErrorMessage : null)" Success="@SuccessMessage" OnDismiss="ClearMessages" />
 <div class="panel">
     @switch (view)
     {
@@ -27,13 +27,12 @@
                 </select>
                 <div class="ms-auto d-flex gap-2">
                     <button class="btn btn-ghost" @onclick="() => handingOver = true"><i class="bi bi-box-arrow-up"></i> Hand over items</button>
-                    <a class="btn btn-ghost" href="admin/inventory/purchases/new"><i class="bi bi-cart-plus"></i> New purchase bill</a>
-                    <button class="btn btn-accent" @onclick="() => item = new ItemForm()"><i class="bi bi-plus-lg"></i> New item</button>
+                    <a class="btn btn-accent" href="admin/inventory/purchases/new"><i class="bi bi-cart-plus"></i> New purchase bill</a>
                 </div>
             </div>
             <div class="table-responsive">
                 <table class="table table-hover align-middle">
-                    <thead><tr><th>Code</th><th>Item</th><th>Category</th><th class="text-end">On hand</th><th class="text-end">Last price</th><th>Nearest expiry</th><th>Status</th><th></th></tr></thead>
+                    <thead><tr><th>Code</th><th>Item</th><th>Category</th><th class="text-end">On hand</th><th class="text-end">Last price</th><th>Nearest expiry</th><th>Status</th></tr></thead>
                     <tbody>
                         @foreach (var s in stock)
                         {
@@ -44,10 +43,37 @@
                                 <td class="text-end">@Fmt.Npr(row.LastUnitPrice)</td>
                                 <td>@(row.NearestExpiry is { } e ? Fmt.Date(e) : "-")</td>
                                 <td><StatusBadge Text="@(row.QuantityOnHand > 0 ? "In stock" : "Out of stock")" /></td>
-                                <td class="text-end"><button class="action-btn" title="Edit" @onclick="() => EditItem(row)"><i class="bi bi-pencil-square"></i></button></td>
                             </tr>
                         }
-                        @if (stock.Count == 0) { <tr><td colspan="8" class="text-center text-muted-2 py-4">No items here yet. Add categories and units of measure first, then create items.</td></tr> }
+                        @if (stock.Count == 0) { <tr><td colspan="7" class="text-center text-muted-2 py-4">Nothing here. Items show up with their first purchase.</td></tr> }
+                    </tbody>
+                </table>
+            </div>
+            break;
+        case "items":
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <input class="form-control" style="max-width:260px" placeholder="Search item" @bind="search" @bind:event="oninput" @bind:after="Load" aria-label="Search" />
+                <select class="form-select" style="max-width:220px" @bind="categoryId" @bind:after="Load" aria-label="Category">
+                    <option value="">All categories</option>
+                    @foreach (var c in categories) { <option value="@c.Id">@c.Name</option> }
+                </select>
+                <button class="btn btn-accent ms-auto" @onclick="() => item = new ItemForm()"><i class="bi bi-plus-lg"></i> New item</button>
+            </div>
+            @if (branches.Count > 0) { <p class="small text-muted-2">Every branch uses the same items. What each branch has of them is under Stock.</p> }
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead><tr><th>Code</th><th>Item</th><th>Category</th><th>Unit</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var i in items)
+                        {
+                            var row = i;
+                            <tr><td>@row.Code</td><td>@row.Name</td><td>@row.Category</td><td>@row.Unit</td>
+                                <td class="text-end text-nowrap">
+                                    <button class="action-btn" title="Edit" @onclick="() => item = ItemForm.From(row)"><i class="bi bi-pencil-square"></i></button>
+                                    @if (!row.InUse) { <button class="action-btn danger" title="Delete" @onclick="() => DeleteItem(row)"><i class="bi bi-trash"></i></button> }
+                                </td></tr>
+                        }
+                        @if (items.Count == 0) { <tr><td colspan="5" class="text-center text-muted-2 py-4">No items yet. Add categories and units of measure first, then create items.</td></tr> }
                     </tbody>
                 </table>
             </div>
@@ -59,6 +85,10 @@
                     <option value="">All vendors</option>
                     @foreach (var v in vendors) { <option value="@v.Id">@v.Name</option> }
                 </select>
+                <select class="form-select" style="max-width:170px" @bind="billType" @bind:after="Reload" aria-label="Bill type">
+                    <option value="">All bill types</option>
+                    @foreach (var t in PurchaseLabels.BillTypes) { <option value="@t">@PurchaseLabels.Of(t)</option> }
+                </select>
                 <input type="date" class="form-control" style="max-width:160px" @bind="from" @bind:after="Reload" aria-label="From date" title="From" />
                 <input type="date" class="form-control" style="max-width:160px" @bind="to" @bind:after="Reload" aria-label="To date" title="To" />
                 <BranchFilter Class="flex-shrink-0" @bind-Value="branchId" @bind-Value:after="Reload" />
@@ -66,23 +96,23 @@
             </div>
             <div class="table-responsive">
                 <table class="table table-hover align-middle">
-                    <thead><tr><th>Bill date</th><th>Record</th><th>Vendor</th><th>Bill no.</th><th class="text-end">Items</th><th class="text-end">Total</th><th>Recorded by</th><th>Status</th></tr></thead>
+                    <thead><tr><th>Bill date</th><th>Record</th><th>Vendor</th><th>Bill</th><th class="text-end">Items</th><th class="text-end">VAT</th><th class="text-end">Total</th><th>Recorded by</th><th>Status</th></tr></thead>
                     <tbody>
                         @foreach (var b in bills.Bills.Items)
                         {
                             <tr>
                                 <td>@Fmt.Date(b.BillDate)</td>
                                 <td><a class="text-accent" href="admin/inventory/purchases/@b.Id">@b.Code</a>@if (b.BranchName is not null) { <div class="small text-muted-2">@b.BranchName</div> }</td>
-                                <td>@(b.Vendor ?? "-")</td><td>@(b.SupplierBillNumber ?? "-")</td><td class="text-end">@b.Items</td>
-                                <td class="text-end">@Fmt.Npr(b.GrandTotal)</td><td>@b.RecordedBy</td>
+                                <td>@(b.Vendor ?? "-")</td><td>@(b.SupplierBillNumber ?? "-")@if (b.Type != PurchaseBillType.Unspecified) { <div class="small text-muted-2">@PurchaseLabels.Of(b.Type)</div> }</td><td class="text-end">@b.Items</td>
+                                <td class="text-end">@(b.Vat > 0 ? Fmt.Npr(b.Vat) : "-")</td><td class="text-end">@Fmt.Npr(b.GrandTotal)</td><td>@b.RecordedBy</td>
                                 <td><StatusBadge Text="@b.Status.ToString()" /></td>
                             </tr>
                         }
-                        @if (bills.Bills.Items.Count == 0) { <tr><td colspan="8" class="text-center text-muted-2 py-4">No purchase bills found.</td></tr> }
+                        @if (bills.Bills.Items.Count == 0) { <tr><td colspan="9" class="text-center text-muted-2 py-4">No purchase bills found.</td></tr> }
                     </tbody>
                     @if (bills.Bills.TotalCount > 0)
                     {
-                        <tfoot><tr class="fw-bold"><td colspan="5">Total of the @bills.Bills.TotalCount bills found, not counting voided ones</td><td class="text-end">@Fmt.Npr(bills.Total)</td><td colspan="2"></td></tr></tfoot>
+                        <tfoot><tr class="fw-bold"><td colspan="5">Total of the @bills.Bills.TotalCount bills found, not counting voided ones</td><td class="text-end">@Fmt.Npr(bills.Vat)</td><td class="text-end">@Fmt.Npr(bills.Total)</td><td colspan="2"></td></tr></tfoot>
                     }
                 </table>
             </div>
@@ -142,15 +172,15 @@
             </table>
             break;
         case "vendors":
-            <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => vendor = new VendorForm()"><i class="bi bi-plus-lg"></i> New vendor</button></div>
+            <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => vendor = new VendorInput()"><i class="bi bi-plus-lg"></i> New vendor</button></div>
             <table class="table table-hover align-middle">
-                <thead><tr><th>Name</th><th>Contact person</th><th>Phone</th><th>Email</th><th>PAN/VAT</th><th>Status</th><th></th></tr></thead>
+                <thead><tr><th>Name</th><th>Contact person</th><th>Phone</th><th>Email</th><th>Registration</th>@if (branches.Count > 1) { <th>Branch</th> }<th>Status</th><th></th></tr></thead>
                 <tbody>
                     @foreach (var v in vendors)
                     {
                         var ven = v;
-                        <tr><td>@ven.Name</td><td>@ven.ContactPerson</td><td>@ven.Phone</td><td>@ven.Email</td><td>@ven.PanVatNumber</td><td>@(ven.IsActive ? "Active" : "Inactive")</td>
-                            <td class="text-end"><button class="action-btn" title="Edit" @onclick="() => vendor = VendorForm.From(ven)"><i class="bi bi-pencil-square"></i></button></td></tr>
+                        <tr><td>@ven.Name</td><td>@ven.ContactPerson</td><td>@ven.Phone</td><td>@ven.Email</td><td>@PurchaseLabels.Of(ven.Registration)@if (ven.PanVatNumber is not null) { <div class="small text-muted-2">@ven.PanVatNumber</div> }</td>@if (branches.Count > 1) { <td>@(branches.FirstOrDefault(b => b.Id == ven.BranchId)?.Title ?? "All branches")</td> }<td>@(ven.IsActive ? "Active" : "Inactive")</td>
+                            <td class="text-end"><button class="action-btn" title="Edit" @onclick="() => vendor = VendorInput.From(ven)"><i class="bi bi-pencil-square"></i></button></td></tr>
                     }
                 </tbody>
             </table>
@@ -181,10 +211,6 @@
                 <div class="col-8"><label class="form-label" for="it-name">Name</label><input id="it-name" class="form-control" @bind="item.Name" /></div>
                 <div class="col-6"><label class="form-label" for="it-cat">Category</label><select id="it-cat" class="form-select" @bind="item.CategoryId"><option value="">None</option>@foreach (var c in categories) { <option value="@c.Id">@c.Name</option> }</select></div>
                 <div class="col-6"><label class="form-label" for="it-unit">Unit</label><select id="it-unit" class="form-select" @bind="item.UnitId"><option value="@Guid.Empty">Select</option>@foreach (var u in units) { <option value="@u.Id">@u.Symbol</option> }</select></div>
-                @if (branches.Count > 1)
-                {
-                    <div class="col-12"><label class="form-label" for="it-br">Branch</label><select id="it-br" class="form-select" @bind="item.BranchId"><option value="">Select</option>@foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }</select></div>
-                }
             </div>
         }
     </ChildContent>
@@ -208,12 +234,18 @@
     <ChildContent>
         @if (vendor is not null)
         {
+            <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
             <div class="row g-2">
                 <div class="col-12"><label class="form-label" for="vd-name">Name</label><input id="vd-name" class="form-control" @bind="vendor.Name" /></div>
                 <div class="col-6"><label class="form-label" for="vd-cp">Contact person</label><input id="vd-cp" class="form-control" @bind="vendor.ContactPerson" /></div>
                 <div class="col-6"><label class="form-label" for="vd-ph">Phone</label><input id="vd-ph" class="form-control" @bind="vendor.Phone" /></div>
                 <div class="col-6"><label class="form-label" for="vd-em">Email</label><input id="vd-em" class="form-control" @bind="vendor.Email" /></div>
-                <div class="col-6"><label class="form-label" for="vd-pan">PAN/VAT</label><input id="vd-pan" class="form-control" @bind="vendor.Pan" /></div>
+                @if (branches.Count > 1)
+                {
+                    <div class="col-6"><label class="form-label" for="vd-br">Branch</label><select id="vd-br" class="form-select" @bind="vendor.BranchId"><option value="">All branches</option>@foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }</select></div>
+                }
+                <div class="col-6"><label class="form-label" for="vd-reg">Registration</label><select id="vd-reg" class="form-select" @bind="vendor.Registration">@foreach (var r in PurchaseLabels.Registrations) { <option value="@r">@PurchaseLabels.Of(r)</option> }</select></div>
+                <div class="col-6"><label class="form-label" for="vd-pan">PAN/VAT number</label><input id="vd-pan" class="form-control" @bind="vendor.PanVatNumber" /></div>
                 <div class="col-12"><label class="form-label" for="vd-ad">Address</label><input id="vd-ad" class="form-control" @bind="vendor.Address" /></div>
                 <div class="col-12"><label class="form-check"><input type="checkbox" class="form-check-input" @bind="vendor.IsActive" /> Active</label></div>
             </div>
@@ -226,6 +258,7 @@
     <ChildContent>
         @if (unit is not null)
         {
+            <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
             <div class="row g-2">
                 <div class="col-8"><label class="form-label" for="un-t">Title</label><input id="un-t" class="form-control" @bind="unit.Title" placeholder="Kilogram" /></div>
                 <div class="col-4"><label class="form-label" for="un-s">Symbol</label><input id="un-s" class="form-control" @bind="unit.Symbol" placeholder="kg" /></div>
@@ -238,7 +271,7 @@
 @code {
     private static readonly Dictionary<string, string> Labels = new()
     {
-        ["stock"] = "STOCK", ["purchase"] = "PURCHASES", ["usage"] = "USAGE", ["categories"] = "CATEGORIES", ["vendors"] = "VENDORS", ["units"] = "UNITS",
+        ["stock"] = "STOCK", ["items"] = "ITEMS", ["purchase"] = "PURCHASES", ["usage"] = "USAGE", ["categories"] = "CATEGORIES", ["vendors"] = "VENDORS", ["units"] = "UNITS",
     };
 
     /// <summary>Tab to open, so other pages can link to it.</summary>
@@ -248,6 +281,7 @@
     private string? search;
     private Guid? categoryId;
     private Guid? vendorId;
+    private PurchaseBillType? billType;
     private Guid? departmentId;
     private DateOnly? from;
     private DateOnly? to;
@@ -255,8 +289,9 @@
     private List<GodValley.Domain.Staff.Branch> branches = [];
     private int page = 1;
     private IReadOnlyList<StockRowDto> stock = [];
-    private PurchaseBillListDto bills = new(new([], 0, 1, 20), 0);
+    private PurchaseBillListDto bills = new(new([], 0, 1, 20), 0, 0);
     private PagedResult<UsageRowDto> usage = new([], 0, 1, 20);
+    private IReadOnlyList<ItemRowDto> items = [];
     private IReadOnlyList<ItemCategoryDto> categories = [];
     private List<GodValley.Domain.Staff.Department> departments = [];
     private List<Vendor> vendors = [];
@@ -265,19 +300,13 @@
     private ItemForm? item;
     private CategoryForm? category;
     private bool handingOver;
-    private VendorForm? vendor;
+    private VendorInput? vendor;
     private UnitForm? unit;
 
-    private sealed class ItemForm { public Guid? Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public Guid? CategoryId { get; set; } public Guid UnitId { get; set; } public Guid? BranchId { get; set; } }
+    private sealed class ItemForm { public Guid? Id; public string Code { get; set; } = ""; public string Name { get; set; } = ""; public Guid? CategoryId { get; set; } public Guid UnitId { get; set; }
+        public static ItemForm From(ItemRowDto i) => new() { Id = i.Id, Code = i.Code, Name = i.Name, CategoryId = i.CategoryId, UnitId = i.UnitId }; }
     private sealed class CategoryForm { public Guid? Id; public string Name { get; set; } = ""; }
     private sealed class UnitForm { public Guid? Id; public string Title { get; set; } = ""; public string Symbol { get; set; } = ""; }
-    private sealed class VendorForm
-    {
-        public Guid? Id; public string Name { get; set; } = ""; public string? ContactPerson { get; set; } public string? Phone { get; set; }
-        public string? Email { get; set; } public string? Address { get; set; } public string? Pan { get; set; } public bool IsActive { get; set; } = true;
-        public static VendorForm From(Vendor v) => new() { Id = v.Id, Name = v.Name, ContactPerson = v.ContactPerson, Phone = v.Phone, Email = v.Email, Address = v.Address, Pan = v.PanVatNumber, IsActive = v.IsActive };
-    }
-
     protected override async Task OnInitializedAsync()
     {
         if (Tab is not null && Labels.ContainsKey(Tab)) view = Tab;
@@ -298,7 +327,8 @@
         switch (view)
         {
             case "stock": stock = await Run.Do((InventoryService s) => s.ListStockAsync(search, categoryId, branchId)); break;
-            case "purchase": bills = await Run.Do((PurchaseService s) => s.ListAsync(new(search, vendorId, from, to, branchId), page, 20)); break;
+            case "items": items = await Run.Do((InventoryService s) => s.ListItemsAsync(search, categoryId)); break;
+            case "purchase": bills = await Run.Do((PurchaseService s) => s.ListAsync(new(search, vendorId, from, to, branchId, billType), page, 20)); break;
             case "usage": usage = await Run.Do((StockRequestService s) => s.ListUsageAsync(search, departmentId, from, to, branchId, page, 20)); break;
             case "categories": categories = await Run.Do((InventoryService s) => s.ListCategoriesAsync()); break;
             case "vendors": vendors = await Run.Do((InventoryService s) => s.ListVendorsAsync()); break;
@@ -306,19 +336,18 @@
         }
     }
 
-    private async Task EditItem(StockRowDto row)
-    {
-        var i = await Run.Do((InventoryService s) => s.GetItemAsync(row.Id));
-        if (i is not null) item = new ItemForm { Id = i.Id, Code = i.Code, Name = i.Name, CategoryId = i.CategoryId, UnitId = i.UnitId, BranchId = i.BranchId };
-    }
-
     private async Task SaveItem()
     {
         var f = item!;
         if (f.UnitId == Guid.Empty) { ErrorMessage = "Choose a unit."; return; }
-        if (!await Attempt(() => Run.Do((InventoryService s) => s.SaveItemAsync(f.Id, f.Code, f.Name, f.UnitId, f.CategoryId, f.BranchId)), "Item saved.")) return;
+        if (!await Attempt(() => Run.Do((InventoryService s) => s.SaveItemAsync(f.Id, f.Code, f.Name, f.UnitId, f.CategoryId)), "Item saved.")) return;
         item = null;
         await Load();
+    }
+
+    private async Task DeleteItem(ItemRowDto i)
+    {
+        if (await Attempt(() => Run.Do((InventoryService s) => s.DeleteItemAsync(i.Id)), $"{i.Name} deleted.")) await Load();
     }
 
     private async Task SaveCategory()
@@ -343,17 +372,16 @@
 
     private async Task SaveVendor()
     {
-        var v = vendor!;
+        if (!await Attempt(() => Run.Do((InventoryService s) => s.SaveVendorAsync(vendor!)), "Vendor saved.")) return;
         vendor = null;
-        if (await Attempt(() => Run.Do((InventoryService s) => s.SaveVendorAsync(v.Id, v.Name, v.ContactPerson, v.Phone, v.Email, v.Address, v.Pan, v.IsActive)), "Vendor saved."))
-            vendors = await Run.Do((InventoryService s) => s.ListVendorsAsync());
+        await Load();
     }
 
     private async Task SaveUnit()
     {
         var u = unit!;
+        if (!await Attempt(() => Run.Do((InventoryService s) => s.SaveUnitAsync(u.Id, u.Title, u.Symbol)), "Unit saved.")) return;
         unit = null;
-        if (await Attempt(() => Run.Do((InventoryService s) => s.SaveUnitAsync(u.Id, u.Title, u.Symbol)), "Unit saved."))
-            units = await Run.Do((InventoryService s) => s.ListUnitsAsync());
+        await Load();
     }
 }

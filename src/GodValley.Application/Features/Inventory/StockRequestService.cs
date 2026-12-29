@@ -82,11 +82,14 @@ public class StockRequestService(IAppDbContext db, ICodeGenerator codes, BranchS
         var ordered = openOnly ? q.OrderBy(r => r.CreatedAtUtc).ThenBy(r => r.Id) : q.OrderByDescending(r => r.CreatedAtUtc).ThenByDescending(r => r.Id);
         var rows = await ordered.Page(page, pageSize).Include(r => r.Lines).ThenInclude(l => l.Item!.Unit).ToListAsync(ct);
         var names = await branches.NamesAsync(ct);
+        var itemIds = rows.SelectMany(r => r.Lines).Select(l => l.InventoryItemId).Distinct().ToList();
+        var onHand = (await db.ItemStocks.AsNoTracking().Where(x => itemIds.Contains(x.ItemId)).Select(x => new { x.BranchId, x.ItemId, x.QuantityOnHand }).ToListAsync(ct))
+            .ToDictionary(x => (x.BranchId, x.ItemId), x => x.QuantityOnHand);
         return new PagedResult<StockRequestDto>(rows.Select(r => new StockRequestDto(r.Id, r.Code, r.CreatedAtUtc, r.BranchId,
             r.BranchId is { } b ? names.GetValueOrDefault(b) : null, r.DepartmentId, r.DepartmentName, r.RequestedByName, r.RequestedByStaffId,
             r.RequestedByUserId == user.UserId, r.Note, r.Status, r.ClosedByName, r.ClosedReason,
             r.Lines.OrderBy(l => l.Id).Select(l => new StockRequestLineDto(l.InventoryItemId, l.Item!.Name, l.Item.Unit!.Symbol, l.Quantity, l.QuantityGiven,
-                l.Remaining, l.Item.QuantityOnHand)).ToList())).ToList(), total, page, pageSize);
+                l.Remaining, onHand.GetValueOrDefault((r.BranchId, l.InventoryItemId)))).ToList())).ToList(), total, page, pageSize);
     }
 
     public async Task<RequesterDto> GetRequesterAsync(CancellationToken ct = default)
@@ -137,6 +140,8 @@ public class StockRequestService(IAppDbContext db, ICodeGenerator codes, BranchS
             var receiver = await db.StaffMembers.AsNoTracking().FirstOrDefaultAsync(s => s.Id == receiverId, ct) ?? throw new NotFoundException("Staff member");
             if (receiver.BranchId != branchId) throw new DomainException($"{receiver.FullName} works at another branch.");
             var items = await ItemsAsync(lines, ct);
+            var stocks = await db.ItemStocks.Include(x => x.Item).Where(x => x.BranchId == branchId && items.Keys.Contains(x.ItemId)).ToDictionaryAsync(x => x.ItemId, ct);
+            if (lines.FirstOrDefault(l => !stocks.ContainsKey(l.ItemId)) is { } missing) throw new DomainException($"There is no {items[missing.ItemId].Name} in stock.");
 
             var atUtc = DateTime.SpecifyKind(input.At - (clock.LocalNow - clock.UtcNow), DateTimeKind.Utc);
             if (request is not null && atUtc < request.CreatedAtUtc.AddMinutes(-1)) throw new DomainException("The handover can't be before the request was made.");
@@ -145,7 +150,7 @@ public class StockRequestService(IAppDbContext db, ICodeGenerator codes, BranchS
             db.StockHandovers.Add(handover);
             foreach (var line in lines)
             {
-                items[line.ItemId].HandOver(handover, line.Quantity, DateOnly.FromDateTime(input.At));
+                stocks[line.ItemId].HandOver(handover, line.Quantity, DateOnly.FromDateTime(input.At));
                 request?.RecordHandover(line.ItemId, line.Quantity);
             }
             if (request is not null)
@@ -186,12 +191,12 @@ public class StockRequestService(IAppDbContext db, ICodeGenerator codes, BranchS
         CancellationToken ct = default)
     {
         user.Demand(InventoryService.Denied, Permissions.InventoryManage);
-        var q = from i in db.InventoryItems.AsNoTracking()
+        var q = from i in db.ItemStocks.AsNoTracking()
                 from t in i.Transactions
                 where t.Type == StockTransactionType.Usage
                 join h in db.StockHandovers on t.HandoverId equals (Guid?)h.Id into hs
                 from h in hs.DefaultIfEmpty()
-                select new { t, i.Code, i.Name, i.BranchId, Unit = i.Unit!.Symbol, h };
+                select new { t, i.Item!.Code, i.Item.Name, i.BranchId, Unit = i.Item.Unit!.Symbol, h };
         if (branchId is not null) q = q.Where(x => x.BranchId == branchId);
         if (departmentId is not null) q = q.Where(x => x.h!.DepartmentId == departmentId);
         if (from is not null) q = q.Where(x => x.t.Date >= from);

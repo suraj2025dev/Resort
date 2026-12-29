@@ -835,9 +835,6 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("BranchId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid?>("CategoryId")
                         .HasColumnType("uuid");
 
@@ -849,18 +846,10 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<decimal>("LastUnitPrice")
-                        .HasPrecision(14, 2)
-                        .HasColumnType("numeric(14,2)");
-
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
-
-                    b.Property<decimal>("QuantityOnHand")
-                        .HasPrecision(14, 3)
-                        .HasColumnType("numeric(14,3)");
 
                     b.Property<Guid>("UnitId")
                         .HasColumnType("uuid");
@@ -872,10 +861,10 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CategoryId");
 
-                    b.HasIndex("UnitId");
-
-                    b.HasIndex("BranchId", "Code")
+                    b.HasIndex("Code")
                         .IsUnique();
+
+                    b.HasIndex("UnitId");
 
                     b.ToTable("InventoryItems");
                 });
@@ -904,6 +893,41 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.ToTable("ItemCategories");
                 });
 
+            modelBuilder.Entity("GodValley.Domain.Inventory.ItemStock", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("LastUnitPrice")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<decimal>("QuantityOnHand")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("numeric(14,3)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ItemId");
+
+                    b.HasIndex("BranchId", "ItemId")
+                        .IsUnique();
+
+                    b.ToTable("ItemStocks");
+                });
+
             modelBuilder.Entity("GodValley.Domain.Inventory.PurchaseBill", b =>
                 {
                     b.Property<Guid>("Id")
@@ -926,6 +950,10 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("Discount")
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)");
+
+                    b.Property<decimal?>("DiscountPercent")
+                        .HasPrecision(6, 3)
+                        .HasColumnType("numeric(6,3)");
 
                     b.Property<decimal>("GrandTotal")
                         .HasPrecision(14, 2)
@@ -954,12 +982,23 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<decimal>("TaxableAmount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<decimal>("Vat")
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)");
+
+                    b.Property<decimal?>("VatRate")
+                        .HasPrecision(6, 4)
+                        .HasColumnType("numeric(6,4)");
 
                     b.Property<Guid?>("VendorId")
                         .HasColumnType("uuid");
@@ -1164,11 +1203,14 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("HandoverId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("InventoryItemId")
-                        .HasColumnType("uuid");
+                    b.Property<bool>("HasVat")
+                        .HasColumnType("boolean");
 
                     b.Property<bool>("IsVoided")
                         .HasColumnType("boolean");
+
+                    b.Property<Guid>("ItemStockId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("LotNumber")
                         .HasMaxLength(500)
@@ -1199,7 +1241,7 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("HandoverId");
 
-                    b.HasIndex("InventoryItemId");
+                    b.HasIndex("ItemStockId");
 
                     b.HasIndex("PurchaseBillId");
 
@@ -1241,6 +1283,9 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("ContactPerson")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -1268,10 +1313,15 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<int>("Registration")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
 
                     b.ToTable("Vendors");
                 });
@@ -2814,11 +2864,6 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("GodValley.Domain.Inventory.InventoryItem", b =>
                 {
-                    b.HasOne("GodValley.Domain.Staff.Branch", null)
-                        .WithMany()
-                        .HasForeignKey("BranchId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
                     b.HasOne("GodValley.Domain.Inventory.ItemCategory", "Category")
                         .WithMany()
                         .HasForeignKey("CategoryId")
@@ -2833,6 +2878,22 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Navigation("Category");
 
                     b.Navigation("Unit");
+                });
+
+            modelBuilder.Entity("GodValley.Domain.Inventory.ItemStock", b =>
+                {
+                    b.HasOne("GodValley.Domain.Staff.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("GodValley.Domain.Inventory.InventoryItem", "Item")
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Item");
                 });
 
             modelBuilder.Entity("GodValley.Domain.Inventory.PurchaseBill", b =>
@@ -2913,15 +2974,23 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .HasForeignKey("HandoverId")
                         .OnDelete(DeleteBehavior.Restrict);
 
-                    b.HasOne("GodValley.Domain.Inventory.InventoryItem", null)
+                    b.HasOne("GodValley.Domain.Inventory.ItemStock", null)
                         .WithMany("Transactions")
-                        .HasForeignKey("InventoryItemId")
+                        .HasForeignKey("ItemStockId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.HasOne("GodValley.Domain.Inventory.PurchaseBill", null)
                         .WithMany()
                         .HasForeignKey("PurchaseBillId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("GodValley.Domain.Inventory.Vendor", b =>
+                {
+                    b.HasOne("GodValley.Domain.Staff.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
@@ -3148,7 +3217,7 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Navigation("Units");
                 });
 
-            modelBuilder.Entity("GodValley.Domain.Inventory.InventoryItem", b =>
+            modelBuilder.Entity("GodValley.Domain.Inventory.ItemStock", b =>
                 {
                     b.Navigation("Transactions");
                 });

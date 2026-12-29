@@ -40,6 +40,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser? 
     public DbSet<Vendor> Vendors => Set<Vendor>();
     public DbSet<ItemCategory> ItemCategories => Set<ItemCategory>();
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
+    public DbSet<ItemStock> ItemStocks => Set<ItemStock>();
     public DbSet<PurchaseBill> PurchaseBills => Set<PurchaseBill>();
     public DbSet<StockRequest> StockRequests => Set<StockRequest>();
     public DbSet<StockHandover> StockHandovers => Set<StockHandover>();
@@ -68,10 +69,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser? 
         LimitToBranch<Invoice>(builder);
         LimitToBranch<StaffMember>(builder);
         LimitToBranch<WorkTask>(builder);
-        LimitToBranch<InventoryItem>(builder);
+        LimitToBranch<ItemStock>(builder);
         LimitToBranch<PurchaseBill>(builder);
         LimitToBranch<StockRequest>(builder);
         LimitToBranch<StockHandover>(builder);
+        // A vendor without a branch serves all of them.
+        builder.Entity<Vendor>().HasQueryFilter(v => !BranchLimited || v.BranchId == null || v.BranchId == OwnBranchId);
         builder.Entity<ActivityLogEntry>().HasQueryFilter(e => !BranchLimited || e.BranchId == OwnBranchId);
 
         // Ids are assigned by the domain (Guid v7), so EF must never treat a new child entity as existing.

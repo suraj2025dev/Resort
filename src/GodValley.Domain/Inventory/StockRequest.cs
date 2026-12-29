@@ -40,7 +40,6 @@ public class StockRequest : AggregateRoot, IBranchOwned
 
     public void AddLine(InventoryItem item, decimal quantity)
     {
-        if (item.BranchId != BranchId) throw new DomainException($"{item.Name} is kept at another branch.");
         if (quantity <= 0) throw new DomainException($"Enter how much {item.Name} is needed.");
         if (decimal.Round(quantity, 3) != quantity) throw new DomainException($"The quantity of {item.Name} can have at most 3 decimals.");
         if (_lines.Any(l => l.InventoryItemId == item.Id)) throw new DomainException($"{item.Name} is on the request twice. Put the whole quantity on one line.");
