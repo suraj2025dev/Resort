@@ -111,7 +111,7 @@ public class MenuService(IAppDbContext db, IClock clock, BranchService branches)
     {
         var tables = await db.DiningTables.AsNoTracking().Where(t => t.IsActive).OrderBy(t => t.Title).ToListAsync(ct);
         var names = await db.Branches.AsNoTracking().ToDictionaryAsync(b => b.Id, b => b.Title, ct);
-        var openOrders = await db.FoodOrders.AsNoTracking().Where(o => o.Status == FoodOrderStatus.Open && o.TableId != null)
+        var openOrders = await db.FoodOrders.AsNoTracking().Where(o => o.Status == FoodOrderStatus.Open && o.TableId != null && o.InvoiceId == null)
             .Select(o => new { o.TableId, o.CustomerName, o.Code }).ToListAsync(ct);
         var now = clock.LocalNow;
         var today = DateOnly.FromDateTime(now);

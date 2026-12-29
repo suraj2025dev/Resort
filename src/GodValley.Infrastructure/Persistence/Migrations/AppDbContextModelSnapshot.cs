@@ -362,9 +362,8 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
-                    b.Property<decimal>("DiscountPercent")
-                        .HasPrecision(6, 2)
-                        .HasColumnType("numeric(6,2)");
+                    b.Property<DateTime?>("HoldUntilUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("InternalNote")
                         .HasMaxLength(2000)

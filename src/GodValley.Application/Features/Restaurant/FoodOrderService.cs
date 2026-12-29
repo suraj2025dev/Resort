@@ -55,7 +55,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
         if (items.Count == 0) throw new DomainException("Add at least one dish to the order.");
         var customer = customerUserId is null ? null : await customers.GetAsync(customerUserId, ct) ?? throw new NotFoundException("Customer");
         var order = await db.FoodOrders.Include(o => o.Items)
-            .FirstOrDefaultAsync(o => o.TableId == tableId && o.Status == FoodOrderStatus.Open, ct);
+            .FirstOrDefaultAsync(o => o.TableId == tableId && o.Status == FoodOrderStatus.Open && o.InvoiceId == null, ct);
         if (order is null)
         {
             var table = await db.DiningTables.FirstOrDefaultAsync(t => t.Id == tableId, ct) ?? throw new NotFoundException("Table");
@@ -249,8 +249,17 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
         await db.SaveChangesAsync(ct);
     }
 
-    public Task ChargeToRoomAsync(Guid orderId, CancellationToken ct = default) =>
-        MutateAsync(orderId, o => o.ChargeToRoom(), ct, Permissions.OrdersCreate, Permissions.BillingTake);
+    public async Task ChargeToRoomAsync(Guid orderId, CancellationToken ct = default)
+    {
+        var bookingId = await db.FoodOrders.AsNoTracking().Where(o => o.Id == orderId).Select(o => o.BookingId).FirstOrDefaultAsync(ct);
+        await db.RunExclusiveAsync(BillingService.BillLock(bookingId ?? orderId), async () =>
+        {
+            if (bookingId is { } id && await BillingService.IsBilledAsync(db, id, ct))
+                throw new DomainException("The final bill of this booking is paid, so the order can't go on it. Settle the order by itself.");
+            await MutateAsync(orderId, o => o.ChargeToRoom(), ct, Permissions.OrdersCreate, Permissions.BillingTake);
+            return true;
+        }, ct);
+    }
 
     public async Task<FoodOrderRowDto?> GetAsync(Guid id, CancellationToken ct = default)
     {
@@ -261,7 +270,7 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
     public async Task<FoodOrderRowDto?> GetOpenForTableAsync(Guid tableId, CancellationToken ct = default)
     {
         var o = await db.FoodOrders.AsNoTracking().Include(x => x.Items)
-            .FirstOrDefaultAsync(x => x.TableId == tableId && x.Status == FoodOrderStatus.Open, ct);
+            .FirstOrDefaultAsync(x => x.TableId == tableId && x.Status == FoodOrderStatus.Open && x.InvoiceId == null, ct);
         return o is null ? null : ToRow(o);
     }
 

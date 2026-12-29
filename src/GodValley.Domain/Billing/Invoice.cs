@@ -122,7 +122,6 @@ public class Invoice : AggregateRoot, IBranchOwned
         IssuedBy = issuedBy;
         IssuedAtUtc = nowUtc;
         Status = InvoiceStatus.Paid;
-        Raise(new InvoicePaid(Id, InvoiceNumber, Kind, BookingId, FoodOrderId));
     }
 
     public void Void(string reason)
@@ -191,5 +190,3 @@ public class InvoiceCharge : Entity
 public enum InvoiceKind { Resort = 0, Restaurant = 1 }
 
 public enum InvoiceStatus { Draft = 0, Paid = 1, Void = 2 }
-
-public sealed record InvoicePaid(Guid InvoiceId, string InvoiceNumber, InvoiceKind Kind, Guid? BookingId, Guid? FoodOrderId) : DomainEvent;

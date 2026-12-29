@@ -1,4 +1,5 @@
 @using GodValley.Domain.Bookings
+@inject GodValley.Application.Abstractions.IClock Clock
 
 <div class="bg-light p-4 rounded">
     <h2 class="petemoss text-center">@Title</h2>
@@ -26,7 +27,6 @@
             {
                 <tr><td colspan="3">@s.Title (@s.BillableUnits)</td><td class="text-end">@Fmt.Npr(s.LineTotal)</td></tr>
             }
-            @if (Booking.Price.Discount > 0) { <tr><td colspan="3">Discount</td><td class="text-end">- @Fmt.Npr(Booking.Price.Discount)</td></tr> }
             <tr><td colspan="3">Service charge</td><td class="text-end">@Fmt.Npr(Booking.Price.ServiceCharge)</td></tr>
             <tr><td colspan="3">VAT</td><td class="text-end">@Fmt.Npr(Booking.Price.Vat)</td></tr>
             <tr class="fw-bold"><td colspan="3">Grand Total</td><td class="text-end">@Fmt.Npr(Booking.GrandTotal)</td></tr>
@@ -39,6 +39,7 @@
     </table>
     @if (!string.IsNullOrWhiteSpace(Booking.SpecialRequest)) { <p class="small"><strong>Special request:</strong> @Booking.SpecialRequest</p> }
     <p class="small mb-0">Payment: at the resort at check-in. Status: <StatusBadge Text="@Fmt.Words(Booking.Status)" /></p>
+    @if (Booking is { IsOnHold: true, HoldUntilUtc: { } until }) { <p class="small mb-0">We are holding your rooms until <strong>@Fmt.DateTime(Clock.ToLocal(until))</strong> while the resort confirms your booking. If it is not confirmed by then, the rooms are released.</p> }
 </div>
 
 @code {

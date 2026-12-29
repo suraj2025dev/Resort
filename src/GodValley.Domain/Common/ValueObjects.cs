@@ -56,23 +56,3 @@ public sealed record StayPeriod
 
     public bool Overlaps(DateOnly checkIn, DateOnly checkOut) => CheckIn < checkOut && checkIn < CheckOut;
 }
-
-/// <summary>Number of adults and children.</summary>
-public sealed record Occupancy
-{
-    public int Adults { get; init; }
-    public int Children { get; init; }
-    public int Total => Adults + Children;
-
-    private Occupancy() { }
-
-    public static Occupancy Create(int adults, int children)
-    {
-        if (adults < 1) throw new DomainException("At least one adult is required.");
-        Guard.NotNegative(children, "Children");
-        return new Occupancy { Adults = adults, Children = children };
-    }
-
-    public override string ToString() =>
-        $"{Adults} Adult{(Adults == 1 ? "" : "s")}{(Children > 0 ? $", {Children} Child{(Children == 1 ? "" : "ren")}" : "")}";
-}

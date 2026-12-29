@@ -119,9 +119,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser? 
             if (entry.State == EntityState.Added) entry.Entity.CreatedAtUtc = now;
             else if (entry.State == EntityState.Modified) entry.Entity.UpdatedAtUtc = now;
         }
-        var result = await base.SaveChangesAsync(cancellationToken);
-        foreach (var entry in ChangeTracker.Entries<AggregateRoot>()) entry.Entity.ClearDomainEvents();
-        return result;
+        return await base.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<T> RunExclusiveAsync<T>(string lockKey, Func<Task<T>> work, CancellationToken cancellationToken = default)

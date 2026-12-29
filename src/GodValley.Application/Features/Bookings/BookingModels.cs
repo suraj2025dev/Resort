@@ -75,6 +75,8 @@ public class PlaceBookingCommand
     public BookingSource Source { get; set; } = BookingSource.Online;
     /// <summary>The registered customer: the one signed in on the website, or the one staff looked up.</summary>
     public string? CustomerUserId { get; set; }
+    /// <summary>Network address of the website visitor, when it is known, to limit how many bookings one visitor can make.</summary>
+    public string? VisitorAddress { get; set; }
     /// <summary>The location the guest chose. All rooms must be there.</summary>
     public Guid? BranchId { get; set; }
     public GuestInput Guest { get; set; } = new();

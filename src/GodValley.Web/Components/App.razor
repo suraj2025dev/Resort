@@ -18,7 +18,7 @@
 </head>
 
 <body>
-    <Routes @rendermode="PageRenderMode" />
+    <Routes VisitorAddress="@VisitorAddress.Of(HttpContext)" @rendermode="PageRenderMode" />
     <ReconnectModal />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
     <script src="@Assets["js/app.js"]"></script>

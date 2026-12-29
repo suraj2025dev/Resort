@@ -33,10 +33,13 @@ public class Booking : AggregateRoot, IBranchOwned
     public int PackageGuests { get; private set; }
 
     public BookingStatus Status { get; private set; } = BookingStatus.Pending;
+    /// <summary>When the rooms of a booking made on the website are released if staff have not confirmed it. Null for bookings made by staff.</summary>
+    public DateTime? HoldUntilUtc { get; private set; }
+    /// <summary>Whether the rooms are only held for now: nobody has confirmed the booking or taken a payment for it.</summary>
+    public bool IsOnHold => HoldUntilUtc is not null && Status == BookingStatus.Pending && AmountPaid <= 0;
     public PaymentStatus PaymentStatus { get; private set; } = PaymentStatus.Unpaid;
     public PaymentMethod PaymentMethod { get; private set; } = PaymentMethod.PayAtResort;
     public decimal AmountPaid { get; private set; }
-    public decimal DiscountPercent { get; private set; }
     public decimal ServiceChargeRate { get; private set; }
     public decimal VatRate { get; private set; }
 
@@ -70,7 +73,7 @@ public class Booking : AggregateRoot, IBranchOwned
     public string PackageContents => string.Join(", ", _packageItems.OrderBy(i => i.DisplayOrder).Select(i => i.Label));
     public decimal ServicesTotal => _services.Sum(s => s.LineTotal);
     public decimal Subtotal => RoomsTotal + PackageTotal + ServicesTotal;
-    public PriceBreakdown Price => new TaxPolicy(ServiceChargeRate, VatRate).Calculate(Subtotal, DiscountPercent);
+    public PriceBreakdown Price => new TaxPolicy(ServiceChargeRate, VatRate).Calculate(Subtotal);
     public decimal GrandTotal => Price.GrandTotal;
     public decimal BalanceDue => Math.Max(0, GrandTotal - AmountPaid);
     public bool IsActive => Status is BookingStatus.Pending or BookingStatus.Confirmed or BookingStatus.CheckedIn;
@@ -81,7 +84,7 @@ public class Booking : AggregateRoot, IBranchOwned
         TaxPolicy taxPolicy, string? customerUserId, string? specialRequest, DateOnly today)
     {
         if (stay.CheckIn < today) throw new DomainException("Check-in date cannot be in the past.");
-        var booking = new Booking
+        return new Booking
         {
             Code = Guard.NotEmpty(code, "Booking code", 30),
             Source = source,
@@ -93,8 +96,6 @@ public class Booking : AggregateRoot, IBranchOwned
             VatRate = taxPolicy.VatRate,
             Status = source == BookingSource.FrontDesk ? BookingStatus.Confirmed : BookingStatus.Pending,
         };
-        booking.Raise(new BookingPlaced(booking.Id, booking.Code));
-        return booking;
     }
 
     public BookingRoom AddRoom(Room room, int quantity, int adults, int children, IReadOnlyList<RoomUnit> allocatedUnits)
@@ -203,24 +204,13 @@ public class Booking : AggregateRoot, IBranchOwned
         _services.Add(new BookingServiceLine(Id, service.Id, service.Title, service.Rate, quantity, units));
     }
 
-    public void RemoveService(Guid serviceId)
-    {
-        EnsureEditable();
-        _services.RemoveAll(s => s.ServiceId == serviceId);
-    }
-
     public void EnsureHasRooms()
     {
         if (_rooms.Count == 0) throw new DomainException("Select at least one room.");
     }
 
-    public void ApplyDiscount(decimal percent)
-    {
-        if (percent is < 0 or > 100) throw new DomainException("Discount must be between 0 and 100 percent.");
-        if (Status is BookingStatus.Cancelled or BookingStatus.CheckedOut) throw new DomainException("This booking is closed.");
-        DiscountPercent = percent;
-        RefreshPaymentStatus();
-    }
+    /// <summary>Keeps the rooms only until then, unless staff confirm the booking or take a payment first.</summary>
+    public void HoldUntil(DateTime utc) => HoldUntilUtc = utc;
 
     public void SetInternalNote(string? note) => InternalNote = Guard.Optional(note, "Note", 2000);
 
@@ -228,7 +218,6 @@ public class Booking : AggregateRoot, IBranchOwned
     {
         if (Status != BookingStatus.Pending) throw new DomainException($"Only pending bookings can be confirmed (this one is {Status}).");
         Status = BookingStatus.Confirmed;
-        Raise(new BookingConfirmed(Id, Code));
     }
 
     /// <summary>Attaches a booking to a customer account: one who proved they own it, or one staff looked up.</summary>
@@ -274,7 +263,6 @@ public class Booking : AggregateRoot, IBranchOwned
         CancellationRemarks = Guard.Optional(remarks, "Remarks", 1000);
         CancelledAtUtc = nowUtc;
         Status = BookingStatus.Cancelled;
-        Raise(new BookingCancelled(Id, Code));
     }
 
     public void RecordPayment(decimal amount, PaymentMethod method)
@@ -410,7 +398,3 @@ public enum BookingStatus { Pending = 0, Confirmed = 1, CheckedIn = 2, CheckedOu
 public enum PaymentStatus { Unpaid = 0, Partial = 1, Paid = 2 }
 
 public enum PaymentMethod { PayAtResort = 0, Cash = 1, Card = 2, ESewa = 3, Khalti = 4, BankTransfer = 5, RoomCharge = 6 }
-
-public sealed record BookingPlaced(Guid BookingId, string Code) : DomainEvent;
-public sealed record BookingConfirmed(Guid BookingId, string Code) : DomainEvent;
-public sealed record BookingCancelled(Guid BookingId, string Code) : DomainEvent;
