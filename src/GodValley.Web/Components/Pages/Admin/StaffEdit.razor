@@ -52,9 +52,11 @@
                     @if (input.Role != Roles.Admin)
                     {
                         <div class="mb-3">
-                            <div class="form-label mb-1">Extra access</div>
-                            <div class="small">@(input.ExtraPermissions.Count == 0 ? "None. Only what the role includes." : string.Join(", ", Permissions.All.Where(p => input.ExtraPermissions.Contains(p.Key)).Select(p => p.Label)))</div>
-                            @if (Can(Permissions.RolesManage)) { <a class="small text-accent" href="admin/settings/roles?staff=@Id">Change extra access</a> }
+                            <div class="form-label mb-1">Personal access</div>
+                            <div class="small">@(input.ExtraPermissions.Count + input.RevokedPermissions.Count == 0 ? "Same as the role." : null)</div>
+                            @if (input.ExtraPermissions.Count > 0) { <div class="small">Extra: @AccessLabels(input.ExtraPermissions)</div> }
+                            @if (input.RevokedPermissions.Count > 0) { <div class="small">Revoked: @AccessLabels(input.RevokedPermissions)</div> }
+                            @if (Can(Permissions.RolesManage)) { <a class="small text-accent" href="admin/settings/roles?staff=@Id">Give or revoke access</a> }
                         </div>
                     }
                     @if (input.EmploymentStatus != EmploymentStatus.Resigned)
@@ -109,6 +111,8 @@
     /// <summary>Roles this user may give, plus the one the staff member already has.</summary>
     private IEnumerable<string> RoleNames => roles.Select(r => r.Name).Union(string.IsNullOrEmpty(input.Role) ? [] : [input.Role]);
     private string? RoleHelp => roles.FirstOrDefault(r => r.Name == input.Role)?.Description is { Length: > 0 } d ? d.TrimEnd('.') + "." : null;
+
+    private static string AccessLabels(IReadOnlyList<string> keys) => string.Join(", ", Permissions.All.Where(p => keys.Contains(p.Key)).Select(p => p.Label));
 
     protected override async Task OnParametersSetAsync()
     {

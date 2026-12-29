@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace GodValley.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261229142304_StaffExperienceAndEducation")]
+    [Migration("20261229142717_StaffExperienceAndEducation")]
     partial class StaffExperienceAndEducation
     {
         /// <inheritdoc />
@@ -2302,6 +2302,10 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.Property<string>("Photo")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.PrimitiveCollection<List<string>>("RevokedPermissions")
+                        .IsRequired()
+                        .HasColumnType("text[]");
 
                     b.Property<Guid?>("SupervisorId")
                         .HasColumnType("uuid");

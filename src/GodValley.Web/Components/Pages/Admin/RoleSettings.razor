@@ -39,31 +39,32 @@
 </div>
 
 <div class="d-flex justify-content-between align-items-center mt-4">
-    <h2 class="h5 mb-0">Extra access for individual staff</h2>
-    <button class="btn btn-accent" disabled="@(staff.Count == 0)" @onclick="() => OpenAccess(null)"><i class="bi bi-person-plus"></i> Give extra access</button>
+    <h2 class="h5 mb-0">Access for individual staff</h2>
+    <button class="btn btn-accent" disabled="@(staff.Count == 0)" @onclick="() => OpenAccess(null)"><i class="bi bi-person-gear"></i> Give or revoke access</button>
 </div>
-<p class="small text-muted-2 mt-1">Lets one person use features their role doesn't include. They keep their role, and others with the same role are not affected. Extra access works at the person's own branch, like their role.</p>
+<p class="small text-muted-2 mt-1">Give one person features their role doesn't include, or revoke features it does. They keep their role, and others with the same role are not affected. Access works at the person's own branch, like their role.</p>
 <div class="panel">
-    @if (staff.All(s => s.Extra.Count == 0))
+    @if (!staff.Any(s => s.IsPersonal))
     {
-        <p class="text-muted-2 mb-0">@(staff.Count == 0 ? "There are no staff logins you can give extra access to." : "Nobody has extra access. Everyone can use what their role includes.")</p>
+        <p class="text-muted-2 mb-0">@(staff.Count == 0 ? "There are no staff logins whose access you can change." : "Nobody has different access. Everyone can use what their role includes.")</p>
     }
     else
     {
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
-                <thead><tr><th>Staff</th><th>Role</th><th>Extra access</th><th></th></tr></thead>
+                <thead><tr><th>Staff</th><th>Role</th><th>Extra</th><th>Revoked</th><th></th></tr></thead>
                 <tbody>
-                    @foreach (var s in staff.Where(s => s.Extra.Count > 0))
+                    @foreach (var s in staff.Where(s => s.IsPersonal))
                     {
                         var person = s;
                         <tr>
                             <td><span class="fw-bold">@person.FullName</span><div class="small text-muted-2">@person.Code@(person.Branch is null ? "" : $" · {person.Branch}")</div></td>
                             <td>@person.Role</td>
-                            <td class="small">@(person.ExtraBeyondRole.Count == 0 ? "Now included in the role" : Labels(person.ExtraBeyondRole))</td>
+                            <td class="small">@Shown(person.Extra, person.ExtraBeyondRole, "Now included in the role")</td>
+                            <td class="small">@Shown(person.Revoked, person.RevokedFromRole, "Not in the role now")</td>
                             <td class="text-end text-nowrap">
-                                <button class="action-btn" title="Edit extra access" @onclick="() => OpenAccess(person)"><i class="bi bi-pencil-square"></i></button>
-                                <button class="action-btn danger" title="Remove extra access" @onclick="() => removing = person"><i class="bi bi-trash"></i></button>
+                                <button class="action-btn" title="Give or revoke access" @onclick="() => OpenAccess(person)"><i class="bi bi-pencil-square"></i></button>
+                                <button class="action-btn danger" title="Back to the role's access" @onclick="() => resetting = person"><i class="bi bi-arrow-counterclockwise"></i></button>
                             </td>
                         </tr>
                     }
@@ -73,7 +74,7 @@
     }
 </div>
 
-<Modal Show="access is not null" ShowChanged='v => { if (!v) access = null; }' Title="@(access?.Person is { } who ? $"Extra access for {who.FullName}" : "Give extra access")" Size="lg">
+<Modal Show="access is not null" ShowChanged='v => { if (!v) access = null; }' Title="@(access?.Person is { } who ? $"Access for {who.FullName}" : "Give or revoke access")" Size="lg">
     <ChildContent>
         @if (access is not null)
         {
@@ -86,8 +87,8 @@
             </div>
             @if (access.Person is { } person)
             {
-                <p class="small">Tick what @person.FullName may use on top of the role @person.Role. What the role already includes is locked here.</p>
-                <PermissionPicker @key="person.StaffId" Selected="access.Extra" Included="person.RolePermissions" />
+                <p class="small">Tick a feature to give it to @person.FullName, or clear one to revoke it. The role @person.Role itself does not change.</p>
+                <PermissionPicker @key="person.StaffId" Selected="access.Allowed" RolePermissions="person.RolePermissions" />
             }
             @if (ErrorMessage is not null) { <div class="alert alert-danger py-2 mt-3 mb-0">@ErrorMessage</div> }
         }
@@ -97,7 +98,7 @@
         <button class="btn btn-accent" disabled="@(Busy || access?.Person is null)" @onclick="SaveAccess">Save</button>
     </Footer>
 </Modal>
-<ConfirmDialog Show="removing is not null" ShowChanged='v => { if (!v) removing = null; }' Title="Remove extra access?" Message="@($"{removing?.FullName} will only be able to use what the role {removing?.Role} includes.")" ConfirmText="Remove" OnConfirm="RemoveAccess" />
+<ConfirmDialog Show="resetting is not null" ShowChanged='v => { if (!v) resetting = null; }' Title="Back to the role's access?" Message="@($"{resetting?.FullName} will be able to use exactly what the role {resetting?.Role} includes. Extra features are removed and revoked ones are restored.")" ConfirmText="Reset" OnConfirm="ResetAccess" />
 
 <Modal Show="editing is not null" ShowChanged='v => { if (!v) editing = null; }' Title="@(editing?.Id is null ? "New role" : $"Edit role {editing.Name}")" Size="lg">
     <ChildContent>
@@ -124,20 +125,20 @@
     private bool builtIn;
     private StaffRoleDto? deleting;
 
-    /// <summary>Opens the extra access of this staff member (linked from their staff page).</summary>
+    /// <summary>Opens the access of this staff member (linked from their staff page).</summary>
     [SupplyParameterFromQuery(Name = "staff")] public Guid? StaffId { get; set; }
 
-    private sealed record AccessForm(StaffAccessDto? Person, HashSet<string> Extra);
+    private sealed record AccessForm(StaffAccessDto? Person, HashSet<string> Allowed);
     private IReadOnlyList<StaffAccessDto> staff = [];
     private AccessForm? access;
-    private StaffAccessDto? removing;
+    private StaffAccessDto? resetting;
 
     protected override async Task OnInitializedAsync()
     {
         await Load();
         if (StaffId is null) return;
         if (staff.FirstOrDefault(s => s.StaffId == StaffId) is { } person) OpenAccess(person);
-        else ErrorMessage = "You can't change this person's extra access.";
+        else ErrorMessage = "You can't change this person's access.";
     }
 
     private async Task Load()
@@ -148,27 +149,31 @@
 
     private static string Labels(IEnumerable<string> keys) => string.Join(", ", Permissions.All.Where(p => keys.Contains(p.Key)).Select(p => p.Label));
 
+    private static string Shown(IReadOnlyList<string> stored, IReadOnlyList<string> active, string none) =>
+        stored.Count == 0 ? "–" : active.Count == 0 ? none : Labels(active);
+
     private void OpenAccess(StaffAccessDto? person)
     {
         ClearMessages();
-        access = new AccessForm(person, person?.ExtraBeyondRole.ToHashSet() ?? []);
+        access = new AccessForm(person, person?.Effective.ToHashSet() ?? []);
     }
 
     private async Task SaveAccess()
     {
         if (access is not { Person: { } person } form) return;
-        if (await Attempt(() => Run.Do((StaffRoleService s) => s.SaveExtraAccessAsync(person.StaffId, form.Extra)), $"Extra access of {person.FullName} saved."))
+        if (await Attempt(() => Run.Do((StaffRoleService s) => s.SavePersonalAccessAsync(person.StaffId, form.Allowed.Except(person.RolePermissions),
+            person.RolePermissions.Except(form.Allowed))), $"Access of {person.FullName} saved."))
         {
             access = null;
             await Load();
         }
     }
 
-    private async Task RemoveAccess()
+    private async Task ResetAccess()
     {
-        var person = removing!;
-        removing = null;
-        if (await Attempt(() => Run.Do((StaffRoleService s) => s.SaveExtraAccessAsync(person.StaffId, [])), $"Extra access of {person.FullName} removed.")) await Load();
+        var person = resetting!;
+        resetting = null;
+        if (await Attempt(() => Run.Do((StaffRoleService s) => s.SavePersonalAccessAsync(person.StaffId, [], [])), $"{person.FullName} now has exactly the access of the role {person.Role}.")) await Load();
     }
 
     private void New() { ClearMessages(); builtIn = false; editing = new StaffRoleInput(); }
