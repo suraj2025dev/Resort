@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using GodValley.Domain.Billing;
 using GodValley.Domain.Bookings;
 using GodValley.Domain.Cms;
@@ -312,11 +314,18 @@ public class StaffMemberConfig : IEntityTypeConfiguration<StaffMember>
         b.HasIndex(x => x.Email).IsUnique();
         b.HasIndex(x => x.UserId);
         b.Property(x => x.Bio).HasMaxLength(4000);
+        AsJson(b.Property(x => x.Experience));
+        AsJson(b.Property(x => x.Education));
         b.HasOne(x => x.Branch).WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.SetNull);
         b.HasOne(x => x.Department).WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.SetNull);
         b.HasOne(x => x.Designation).WithMany().HasForeignKey(x => x.DesignationId).OnDelete(DeleteBehavior.SetNull);
         b.Property(x => x.MonthlySalary).HasPrecision(14, 2);
     }
+
+    /// <summary>Short lists that are only ever read and saved with the person, so they need no table of their own.</summary>
+    private static void AsJson<T>(PropertyBuilder<List<T>> p) => p.HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb")
+        .HasConversion(v => JsonSerializer.Serialize(v, JsonSerializerOptions.Default), v => JsonSerializer.Deserialize<List<T>>(v, JsonSerializerOptions.Default)!,
+            new ValueComparer<List<T>>((a, b) => a!.SequenceEqual(b!), v => v.Aggregate(0, (h, x) => HashCode.Combine(h, x)), v => v.ToList()));
 }
 
 public class WorkTaskConfig : IEntityTypeConfiguration<WorkTask>

@@ -27,6 +27,8 @@ public interface IBookingLinks
 
 public interface IEmailService
 {
+    /// <summary>False while no mail server is set up: messages then don't reach anyone.</summary>
+    bool IsConfigured { get; }
     Task SendAsync(string to, string subject, string htmlBody, CancellationToken cancellationToken = default);
 }
 
@@ -76,13 +78,20 @@ public static class CurrentUserExtensions
 
 public interface IIdentityService
 {
-    Task<IdentityResultDto> CreateUserAsync(string userName, string email, string password, string fullName, string? phone,
+    /// <summary>Creates a login. Without a password the person can't sign in until they have set one through a password link.</summary>
+    Task<IdentityResultDto> CreateUserAsync(string userName, string email, string? password, string fullName, string? phone,
         string role, CancellationToken cancellationToken = default);
+    /// <summary>Keeps the login in step with the name, email and phone in the staff record. Without an email the login keeps the one it has.</summary>
+    Task<IdentityResultDto> UpdateLoginAsync(string userId, string userName, string? email, string fullName, string? phone);
+    /// <summary>A one-time code for the page where the person chooses their own password.</summary>
+    Task<string> CreatePasswordCodeAsync(string userId);
     Task<IdentityResultDto> ResetPasswordAsync(string userId, string newPassword);
     Task<IdentityResultDto> ChangePasswordAsync(string userId, string currentPassword, string newPassword);
     Task<IdentityResultDto> SetLockedOutAsync(string userId, bool lockedOut);
     /// <summary>The user's back-office role, if any.</summary>
     Task<string?> GetStaffRoleAsync(string userId);
+    /// <summary>The back-office role of each of these users, for lists.</summary>
+    Task<IReadOnlyDictionary<string, string>> GetStaffRolesAsync(IReadOnlyCollection<string> userIds, CancellationToken cancellationToken = default);
     /// <summary>Replaces the user's back-office role.</summary>
     Task<IdentityResultDto> SetStaffRoleAsync(string userId, string role);
     Task<IdentityResultDto> CreateRoleAsync(string name);

@@ -1,0 +1,133 @@
+@page "/admin/profile/edit"
+@using GodValley.Application.Features.Staff
+@using GodValley.Domain.Staff
+
+<PageTitle>Edit My Profile | God Valley Admin</PageTitle>
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <a class="btn btn-sm btn-ghost" href="admin/profile"><i class="bi bi-arrow-left"></i> Back to profile</a>
+</div>
+<h1 class="admin-title">Edit My Profile</h1>
+@if (staff is null)
+{
+    <p class="text-muted-2">@(loaded ? "Your login isn't linked to a staff record, so there is no staff profile to fill in." : "Loading…")</p>
+}
+else
+{
+    <EditForm Model="input" OnValidSubmit="Save" FormName="my-profile" class="panel staff-form">
+        <div class="d-flex flex-wrap gap-4 align-items-start">
+            <div>
+                <div class="form-label">Profile picture</div>
+                <ImageUpload Images="photos" ImagesChanged="v => { photos = v; input.Photo = v.FirstOrDefault(); }" Max="1" Folder="staff" />
+                <div class="form-text">Square pictures look best, for example 400 × 400 px.</div>
+            </div>
+            <dl class="sp-facts flex-fill">
+                @Fixed("Staff Code", staff.Code)
+                @Fixed("Full Name", staff.FullName)
+                @Fixed("Email", staff.Email)
+                @Fixed("Contact", staff.Phone)
+            </dl>
+        </div>
+
+        <h2>Official details</h2>
+        <p class="form-text mt-0">Set by the resort. Ask an administrator if your name, email, contact or anything here needs to change.</p>
+        <dl class="sp-facts">
+            @Fixed("Branch", staff.Branch?.Title)
+            @Fixed("Department", staff.Department?.Title)
+            @Fixed("Designation", staff.Designation?.Title)
+            @Fixed("Role", role)
+            @Fixed("Supervisor", supervisor)
+            @Fixed("Join Date", Fmt.Date(staff.JoinDate))
+            @Fixed("Status", Fmt.Words(staff.EmploymentStatus))
+        </dl>
+
+        <h2>Personal details</h2>
+        <div class="row g-3">
+            <div class="col-md-4"><label class="form-label" for="pr-ph2">Alternative contact</label><InputText id="pr-ph2" class="form-control" @bind-Value="input.AlternatePhone" /></div>
+            <div class="col-md-4"><label class="form-label" for="pr-dob">Date of birth</label><InputDate id="pr-dob" class="form-control" max="@Clock.Today.ToString("yyyy-MM-dd")" @bind-Value="input.DateOfBirth" /></div>
+            <div class="col-md-4"><label class="form-label" for="pr-gen">Gender</label><InputSelect id="pr-gen" class="form-select" @bind-Value="input.Gender">@foreach (var g in Enum.GetValues<Gender>()) { <option value="@g">@(g == Gender.Unspecified ? "Select" : g.ToString())</option> }</InputSelect></div>
+            <div class="col-md-4"><label class="form-label" for="pr-mar">Marital status</label><InputSelect id="pr-mar" class="form-select" @bind-Value="input.MaritalStatus">@foreach (var m in Enum.GetValues<MaritalStatus>()) { <option value="@m">@(m == MaritalStatus.Unspecified ? "Select" : m.ToString())</option> }</InputSelect></div>
+            <div class="col-md-4"><label class="form-label" for="pr-bg">Blood group</label><InputText id="pr-bg" class="form-control" maxlength="5" placeholder="O+" @bind-Value="input.BloodGroup" /></div>
+            <div class="col-md-4"><label class="form-label" for="pr-cit">Citizenship no.</label><InputText id="pr-cit" class="form-control" @bind-Value="input.CitizenshipNumber" /></div>
+            <div class="col-md-4"><label class="form-label" for="pr-pp">Passport no.</label><InputText id="pr-pp" class="form-control" @bind-Value="input.PassportNumber" /></div>
+            <div class="col-md-4"><label class="form-label" for="pr-dl">Driving licence no.</label><InputText id="pr-dl" class="form-control" @bind-Value="input.DrivingLicenceNumber" /></div>
+        </div>
+
+        <h2>Address</h2>
+        <div class="row g-3">
+            <div class="col-md-6"><label class="form-label" for="pr-ca">Current address</label><InputText id="pr-ca" class="form-control" @bind-Value="input.CurrentAddress" /></div>
+            <div class="col-md-6"><label class="form-label" for="pr-pa">Permanent address</label><InputText id="pr-pa" class="form-control" @bind-Value="input.PermanentAddress" /></div>
+        </div>
+
+        <h2>Experience</h2>
+        @foreach (var line in input.Experience)
+        {
+            var e = line;
+            <div class="staff-line">
+                <label><span class="form-label">From</span><InputDate class="form-control" @bind-Value="e.From" /></label>
+                <label><span class="form-label">To</span><InputDate class="form-control" @bind-Value="e.To" /></label>
+                <label><span class="form-label">Designation</span><InputText class="form-control" @bind-Value="e.Designation" /></label>
+                <label><span class="form-label">Company</span><InputText class="form-control" @bind-Value="e.Company" /></label>
+                <label class="wide"><span class="form-label">Details</span><InputText class="form-control" @bind-Value="e.Details" /></label>
+                <button type="button" class="action-btn danger" title="Remove this line" aria-label="Remove this line" @onclick="() => input.Experience.Remove(e)"><i class="bi bi-trash"></i></button>
+            </div>
+        }
+        <button type="button" class="btn btn-sm btn-ghost" @onclick="() => input.Experience.Add(new())"><i class="bi bi-plus-lg"></i> Add experience</button>
+
+        <h2>Education</h2>
+        @foreach (var line in input.Education)
+        {
+            var e = line;
+            <div class="staff-line">
+                <label><span class="form-label">From</span><InputDate class="form-control" @bind-Value="e.From" /></label>
+                <label><span class="form-label">To</span><InputDate class="form-control" @bind-Value="e.To" /></label>
+                <label class="wide"><span class="form-label">Course</span><InputText class="form-control" @bind-Value="e.Course" /></label>
+                <label class="wide"><span class="form-label">College</span><InputText class="form-control" @bind-Value="e.College" /></label>
+                <button type="button" class="action-btn danger" title="Remove this line" aria-label="Remove this line" @onclick="() => input.Education.Remove(e)"><i class="bi bi-trash"></i></button>
+            </div>
+        }
+        <button type="button" class="btn btn-sm btn-ghost" @onclick="() => input.Education.Add(new())"><i class="bi bi-plus-lg"></i> Add education</button>
+
+        <h2>About me</h2>
+        <InputTextArea class="form-control" rows="5" maxlength="4000" aria-label="About me" @bind-Value="input.Bio" />
+
+        <div class="mt-4"><Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" /></div>
+        <div class="d-flex justify-content-center gap-2">
+            <a class="btn btn-ghost px-4" href="admin/profile">Cancel</a>
+            <button type="submit" class="btn btn-accent px-5" disabled="@Busy">Save profile</button>
+        </div>
+    </EditForm>
+}
+
+@code {
+    private StaffMember? staff;
+    private string? role, supervisor;
+    private StaffProfileInput input = new();
+    private List<string> photos = [];
+    private bool loaded;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Run.Do((StaffService s) => s.GetMineAsync()) is { } mine)
+        {
+            var s = mine.Staff;
+            (role, supervisor) = (mine.Role, mine.Supervisor);
+            input = new StaffProfileInput
+            {
+                Photo = s.Photo, AlternatePhone = s.AlternatePhone, Gender = s.Gender, MaritalStatus = s.MaritalStatus, BloodGroup = s.BloodGroup,
+                DateOfBirth = s.DateOfBirth, CitizenshipNumber = s.CitizenshipNumber, PassportNumber = s.PassportNumber,
+                DrivingLicenceNumber = s.DrivingLicenceNumber, CurrentAddress = s.CurrentAddress, PermanentAddress = s.PermanentAddress, Bio = s.Bio,
+                Experience = s.Experience.ConvertAll(e => new StaffProfileInput.ExperienceLine { From = e.From, To = e.To, Designation = e.Designation, Company = e.Company, Details = e.Details }),
+                Education = s.Education.ConvertAll(e => new StaffProfileInput.EducationLine { From = e.From, To = e.To, Course = e.Course, College = e.College }),
+            };
+            photos = s.Photo is null ? [] : [s.Photo];
+            staff = s;
+        }
+        loaded = true;
+    }
+
+    private Task Save() => AttemptThenOpen("admin/profile", () => Run.Do((StaffService s) => s.SaveMyProfileAsync(input)), "Your profile was saved.");
+
+    private static RenderFragment Fixed(string label, string? value) =>
+        @<div><dt>@label</dt><dd>@(string.IsNullOrWhiteSpace(value) ? "–" : value)</dd></div>;
+}

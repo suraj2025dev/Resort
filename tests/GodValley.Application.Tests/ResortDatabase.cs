@@ -76,6 +76,14 @@ public sealed class ResortDatabase : IAsyncLifetime
         return await work(scope.ServiceProvider.GetRequiredService<TService>());
     }
 
+    /// <summary>The same for a staff member with an ordinary role, who has no permissions of note.</summary>
+    public async Task<T> AsStaff<TService, T>(string userId, Func<TService, Task<T>> work) where TService : notnull
+    {
+        await using var scope = services.CreateAsyncScope();
+        ((TestUser)scope.ServiceProvider.GetRequiredService<ICurrentUser>()).StaffUserId = userId;
+        return await work(scope.ServiceProvider.GetRequiredService<TService>());
+    }
+
     /// <summary>A room of its own type, so tests don't compete for rooms.</summary>
     public async Task<Guid> AddRoomAsync(decimal rate = 3000)
     {
@@ -122,15 +130,16 @@ public sealed class ResortDatabase : IAsyncLifetime
     public Task<List<Invoice>> PaidInvoicesAsync(Guid sourceId) => Do((AppDbContext db) => db.Invoices.AsNoTracking()
         .Where(i => (i.BookingId == sourceId || i.FoodOrderId == sourceId) && i.Status == InvoiceStatus.Paid).ToListAsync());
 
-    /// <summary>The administrator, unless it is made a visitor.</summary>
+    /// <summary>The administrator, unless it is made a visitor or a staff member.</summary>
     private sealed class TestUser : ICurrentUser
     {
         public bool IsVisitor { get; set; }
-        public string? UserId => null;
+        public string? StaffUserId { get; set; }
+        public string? UserId => StaffUserId;
         public string? UserName => IsVisitor ? null : "admin";
         public string? DisplayName => IsVisitor ? null : "Admin";
-        public bool IsInRole(string role) => !IsVisitor && role == Roles.Admin;
-        public bool Can(string permission) => !IsVisitor;
+        public bool IsInRole(string role) => !IsVisitor && StaffUserId is null && role == Roles.Admin;
+        public bool Can(string permission) => !IsVisitor && StaffUserId is null;
         public bool IsBranchLimited => false;
         public Guid? BranchId => null;
     }

@@ -55,6 +55,8 @@ public class SmtpOptions
 /// <summary>Sends email through SMTP. When no SMTP host is configured, emails are written to the log instead.</summary>
 public class SmtpEmailService(IOptions<SmtpOptions> options, ILogger<SmtpEmailService> logger) : IEmailService
 {
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(options.Value.Host);
+
     public async Task SendAsync(string to, string subject, string htmlBody, CancellationToken cancellationToken = default)
     {
         var o = options.Value;

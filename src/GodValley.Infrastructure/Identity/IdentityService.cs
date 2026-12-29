@@ -7,17 +7,43 @@ namespace GodValley.Infrastructure.Identity;
 
 public class IdentityService(UserManager<ApplicationUser> users, RoleManager<IdentityRole> roles, IRoleAccess access, AppDbContext db) : IIdentityService
 {
-    public async Task<IdentityResultDto> CreateUserAsync(string userName, string email, string password, string fullName, string? phone,
+    public async Task<IdentityResultDto> CreateUserAsync(string userName, string email, string? password, string fullName, string? phone,
         string role, CancellationToken cancellationToken = default)
     {
         var user = new ApplicationUser
         {
             UserName = userName, Email = email, FullName = fullName, PhoneNumber = phone, EmailConfirmed = true,
         };
-        var result = await users.CreateAsync(user, password);
+        var result = password is null ? await users.CreateAsync(user) : await users.CreateAsync(user, password);
         if (!result.Succeeded) return IdentityResultDto.Fail(result.Errors.Select(e => e.Description).ToArray());
         await users.AddToRoleAsync(user, role);
         return IdentityResultDto.Ok(user.Id);
+    }
+
+    public async Task<IdentityResultDto> UpdateLoginAsync(string userId, string userName, string? email, string fullName, string? phone)
+    {
+        var user = await users.FindByIdAsync(userId);
+        if (user is null) return IdentityResultDto.Fail("User not found.");
+        user.UserName = userName;
+        user.Email = email ?? user.Email;
+        user.FullName = fullName;
+        user.PhoneNumber = phone;
+        return ToDto(await users.UpdateAsync(user));
+    }
+
+    public async Task<string> CreatePasswordCodeAsync(string userId)
+    {
+        var user = await users.FindByIdAsync(userId) ?? throw new Application.Common.NotFoundException("Login");
+        return Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(await users.GeneratePasswordResetTokenAsync(user)))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    }
+
+    public async Task<IReadOnlyDictionary<string, string>> GetStaffRolesAsync(IReadOnlyCollection<string> userIds, CancellationToken cancellationToken = default)
+    {
+        var staffRoles = access.StaffRoles;
+        var rows = await (from ur in db.UserRoles join r in db.Roles on ur.RoleId equals r.Id where userIds.Contains(ur.UserId) select new { ur.UserId, r.Name })
+            .ToListAsync(cancellationToken);
+        return rows.Where(r => staffRoles.Contains(r.Name!)).GroupBy(r => r.UserId).ToDictionary(g => g.Key, g => g.First().Name!);
     }
 
     public async Task<IdentityResultDto> ResetPasswordAsync(string userId, string newPassword)

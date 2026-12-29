@@ -50,7 +50,7 @@ In Production nothing is created until you set `Seed:AdminPassword` (environment
 | `ConnectionStrings:DefaultConnection` | PostgreSQL connection string. |
 | `Seed:AdminUserName`, `Seed:AdminEmail`, `Seed:AdminPassword` | First administrator account. |
 | `Seed:DemoData` | `true` (default) fills empty tables with sample rooms, packages, menu, lookups and website text on start. Set `false` on the live site so it starts empty and deleted data doesn't come back. |
-| `Smtp:*` | Mail server for booking confirmations and password resets. While `Smtp:Host` is empty, emails are written to the log instead of being sent. |
+| `Smtp:*` | Mail server for booking confirmations, password resets and the password links of new staff. While `Smtp:Host` is empty, emails are written to the log instead of being sent. |
 | `Site:BaseUrl` | Public address of the website, for example `https://godvalley.com.np`. Used for the "View or manage your booking" link in confirmation emails. |
 | `Storage:UploadsPath` | Folder for uploaded pictures. Defaults to `wwwroot/uploads`; set it in production to a folder outside the app so redeploys keep the pictures. |
 | `DataProtection:KeysPath` | Folder for the keys that sign login cookies and booking links. Set it in production so these survive restarts and redeploys. |
@@ -99,7 +99,7 @@ Access is set per role under **Settings > Roles & Access**: tick the features a 
 
 A login is locked when the staff member is set to *Resigned* (open sessions end within 5 minutes) and opened again if they come back.
 
-Staff logins are created from **Staffs > Create Staff** (or later from the staff member's edit page) by ticking *Create a login* and choosing a role. People can only give roles, and edit roles, whose access is within their own.
+**Staffs > Create Staff** asks for name, email, contact, role and official details, and creates the login: the person signs in with their email and chooses their password through a link that is emailed to them and works for one day. Without a mail server, make the link on their edit page and send it yourself. Staff fill in the rest and add their picture under **Profile**; their name, email, contact and official details are read-only to them. People can only give roles, and edit roles, whose access is within their own.
 
 ### Different access for one person
 
