@@ -93,6 +93,13 @@ public static class Permissions
 
     public static readonly IReadOnlyList<PermissionInfo> All = Groups.SelectMany(g => g.Items).ToList();
 
+    /// <summary>The keys together with everything that needs one of them: without seeing bookings, nobody can manage them.</summary>
+    public static IReadOnlyList<string> WithDependents(IEnumerable<string> keys)
+    {
+        var set = keys.ToHashSet();
+        return All.Where(p => Normalize([p.Key]).Any(set.Contains)).Select(p => p.Key).ToList();
+    }
+
     /// <summary>Keeps only known keys and adds what each one requires (managing bookings needs seeing them).</summary>
     public static IReadOnlyList<string> Normalize(IEnumerable<string> keys)
     {
@@ -141,7 +148,7 @@ public static class Roles
 }
 
 /// <summary>
-/// What each staff role may do, and what single staff members may do on top of their role. Held in memory and refreshed when
+/// What each staff role may do, and what single staff members may do on top of their role or were barred from. Held in memory and refreshed when
 /// either is saved, so changes apply immediately.
 /// </summary>
 public interface IRoleAccess
@@ -151,10 +158,15 @@ public interface IRoleAccess
     IReadOnlyCollection<string> PermissionsOf(string role);
     /// <summary>True when any of the roles has the permission. <see cref="Permissions.Backoffice"/> means any staff role.</summary>
     bool Allows(IEnumerable<string> roles, string permission);
-    /// <summary>The same for one login, counting its extra permissions. Those only work together with a staff role.</summary>
+    /// <summary>
+    /// The same for one login, counting its extra permissions, which only work together with a staff role, and its revoked ones,
+    /// which win over both. Nothing can be revoked from Admin.
+    /// </summary>
     bool Allows(string? userId, IEnumerable<string> roles, string permission);
     /// <summary>Logins that were given the permission personally.</summary>
     IReadOnlyCollection<string> UsersWithExtra(string permission);
+    /// <summary>Logins the permission was taken away from personally.</summary>
+    IReadOnlyCollection<string> UsersWithRevoked(string permission);
     Task ReloadAsync(CancellationToken ct = default);
 }
 

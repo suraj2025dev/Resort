@@ -51,6 +51,8 @@ public class StaffInput
     public string Role { get; set; } = Roles.Staff;
     /// <summary>Features on top of the role (set when loading; changed under Settings &gt; Roles, not saved here).</summary>
     public IReadOnlyList<string> ExtraPermissions { get; set; } = [];
+    /// <summary>Features taken away from what the role gives (set and changed like the extras).</summary>
+    public IReadOnlyList<string> RevokedPermissions { get; set; } = [];
 }
 
 public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityService identity, StaffRoleService roles, IRoleAccess access,
@@ -99,7 +101,7 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
             PermanentAddress = s.PermanentAddress, Bio = s.Bio, Photo = s.Photo, BranchId = s.BranchId, DepartmentId = s.DepartmentId,
             DesignationId = s.DesignationId, SupervisorId = s.SupervisorId, JoinDate = s.JoinDate, EmploymentStatus = s.EmploymentStatus,
             MonthlySalary = s.MonthlySalary, UserName = s.UserName, HasLogin = s.UserId is not null, Role = role ?? Roles.Staff,
-            ExtraPermissions = s.ExtraPermissions,
+            ExtraPermissions = s.ExtraPermissions, RevokedPermissions = s.RevokedPermissions,
         };
     }
 
@@ -158,8 +160,8 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
                 EnsureCanAssign(input.Role);
                 var changed = await identity.SetStaffRoleAsync(staff.UserId, input.Role);
                 if (!changed.Succeeded) throw new DomainException(string.Join(" ", changed.Errors));
-                // Admin includes everything; without this, old extras would come back if the person is no longer Admin one day.
-                if (input.Role == Roles.Admin) staff.SetExtraPermissions([]);
+                // Admin includes everything; without this, old extras and revocations would come back if the person is no longer Admin one day.
+                if (input.Role == Roles.Admin) staff.SetPersonalAccess([], []);
                 notifications.AddForUser(staff.UserId, NotificationKind.Account, $"Your role is now {input.Role}",
                     $"Changed by {user.ToActor().Name}. You may be asked to sign in again.", "admin/profile");
             }

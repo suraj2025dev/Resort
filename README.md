@@ -101,15 +101,16 @@ A login is locked when the staff member is set to *Resigned* (open sessions end 
 
 Staff logins are created from **Staffs > Create Staff** (or later from the staff member's edit page) by ticking *Create a login* and choosing a role. People can only give roles, and edit roles, whose access is within their own.
 
-### Extra access for one person
+### Different access for one person
 
-**Settings > Roles & Access > Extra access for individual staff** gives a single staff member features their role doesn't include, for example a waiter who may also see revenue. The person keeps their role and others with it are not affected.
+**Settings > Roles & Access > Access for individual staff** gives a single staff member features their role doesn't include, for example a waiter who may also see revenue, or revokes features the role does include, for example a cashier who may not take orders. The person keeps their role and others with it are not affected.
 
-- It only adds to the role. To take something away, change the role or give the person another one.
+- Revoking wins over the role, also when the role changes. What needs a revoked feature is revoked with it: without *See hotel bookings* nobody can manage them. Nothing can be revoked from Admin.
+- *Back to the role's access* undoes both.
 - It needs *Create roles and set access* (only Admin has it at first). Nobody can give access they don't have, or change their own.
 - It applies right away, only at the person's own branch, and is written to the activity log. The person is notified.
 - It stays when the role changes, and is cleared when the person becomes Admin.
-- Nobody can reset the password or change the role of someone whose role and extra access together go beyond their own.
+- Nobody can reset the password or change the role of someone whose role or extra access goes beyond their own.
 
 ### Branch separation
 

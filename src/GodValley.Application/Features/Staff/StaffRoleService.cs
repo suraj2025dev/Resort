@@ -21,15 +21,20 @@ public class StaffRoleInput
     public HashSet<string> Permissions { get; set; } = [];
 }
 
-/// <summary>A login that can be given features on top of its role.</summary>
+/// <summary>A login whose access can differ from its role: features on top of it, and features revoked from it.</summary>
 public sealed record StaffAccessDto(Guid StaffId, string FullName, string Code, string? Branch, string Role, IReadOnlyList<string> RolePermissions,
-    IReadOnlyList<string> Extra)
+    IReadOnlyList<string> Extra, IReadOnlyList<string> Revoked)
 {
     /// <summary>Extras the role doesn't already include.</summary>
     public IReadOnlyList<string> ExtraBeyondRole => Extra.Except(RolePermissions).ToList();
+    /// <summary>What the role includes but this person can't use.</summary>
+    public IReadOnlyList<string> RevokedFromRole => Permissions.WithDependents(Revoked).Intersect(RolePermissions).ToList();
+    /// <summary>What this person can use in the end.</summary>
+    public IReadOnlyList<string> Effective => RolePermissions.Union(Permissions.Normalize(Extra)).Except(Permissions.WithDependents(Revoked)).ToList();
+    public bool IsPersonal => Extra.Count + Revoked.Count > 0;
 }
 
-/// <summary>Creates staff roles, decides which features each one can use, and gives single staff members extra features.</summary>
+/// <summary>Creates staff roles, decides which features each one can use, and gives single staff members extra features or revokes some.</summary>
 public class StaffRoleService(IAppDbContext db, IIdentityService identity, IRoleAccess access, NotificationService notifications, ICurrentUser user)
 {
     private const string Denied = "You don't have access to manage roles.";
@@ -56,7 +61,7 @@ public class StaffRoleService(IAppDbContext db, IIdentityService identity, IRole
     public bool CanManage(string? role, IEnumerable<string> extra) =>
         user.IsInRole(Roles.Admin) || ((role is null || CanAssign(role)) && extra.All(user.Can));
 
-    /// <summary>Staff whose access the signed-in user may extend. Administrators are left out: they already have everything.</summary>
+    /// <summary>Staff whose access the signed-in user may change. Administrators are left out: they always have everything.</summary>
     public async Task<IReadOnlyList<StaffAccessDto>> ListStaffAccessAsync(CancellationToken ct = default)
     {
         user.Demand(Denied, Permissions.RolesManage);
@@ -66,32 +71,46 @@ public class StaffRoleService(IAppDbContext db, IIdentityService identity, IRole
         var result = new List<StaffAccessDto>();
         foreach (var s in staff)
             if (await identity.GetStaffRoleAsync(s.UserId!) is { } role && role != Roles.Admin && CanManage(role, s.ExtraPermissions))
-                result.Add(new StaffAccessDto(s.Id, s.FullName, s.Code, s.Branch?.Title, role, access.PermissionsOf(role).ToList(), s.ExtraPermissions));
+                result.Add(new StaffAccessDto(s.Id, s.FullName, s.Code, s.Branch?.Title, role, access.PermissionsOf(role).ToList(), s.ExtraPermissions,
+                    s.RevokedPermissions));
         return result;
     }
 
-    /// <summary>Replaces what a staff member may do on top of their role. Their role, and everyone else with it, stays as it is.</summary>
-    public async Task SaveExtraAccessAsync(Guid staffId, IEnumerable<string> permissions, CancellationToken ct = default)
+    /// <summary>
+    /// Replaces how a staff member's access differs from their role: what they get on top of it and what is revoked from it.
+    /// Their role, and everyone else with it, stays as it is.
+    /// </summary>
+    public async Task SavePersonalAccessAsync(Guid staffId, IEnumerable<string> extra, IEnumerable<string> revoked, CancellationToken ct = default)
     {
         user.Demand(Denied, Permissions.RolesManage);
         var staff = await db.StaffMembers.FirstOrDefaultAsync(s => s.Id == staffId, ct) ?? throw new NotFoundException("Staff member");
         if (staff.UserId is null) throw new DomainException($"{staff.FullName} has no login. Create one on their staff page first.");
         if (staff.UserId == user.UserId) throw new DomainException("You can't change your own access.");
         var role = await identity.GetStaffRoleAsync(staff.UserId) ?? throw new DomainException($"{staff.FullName} has no staff role. Give them one first.");
-        if (role == Roles.Admin) throw new DomainException("Admin already has full access.");
+        if (role == Roles.Admin) throw new DomainException("Admin always has full access and can't be changed.");
         if (!CanManage(role, staff.ExtraPermissions)) throw new DomainException($"{staff.FullName} has more access than you do, so you can't change it.");
-        var extra = Permissions.Normalize(permissions).Except(access.PermissionsOf(role)).ToList();
-        EnsureHas(extra);
+        var inRole = access.PermissionsOf(role);
+        var taken = Permissions.WithDependents(revoked).Intersect(inRole).ToList();
+        var given = Permissions.Normalize(extra).Except(inRole).Except(Permissions.WithDependents(taken)).ToList();
+        EnsureHas(given);
 
-        var before = staff.ExtraPermissions;
-        staff.SetExtraPermissions(extra);
-        if (staff.ExtraPermissions == before) return;
-        var labels = Permissions.All.Where(p => extra.Contains(p.Key)).Select(p => p.Label).ToList();
-        var list = labels.Count > 5 ? $"{string.Join(", ", labels.Take(5))} and {labels.Count - 5} more" : string.Join(", ", labels);
+        var before = (staff.ExtraPermissions, staff.RevokedPermissions);
+        staff.SetPersonalAccess(given, taken);
+        if (before == (staff.ExtraPermissions, staff.RevokedPermissions)) return;
+        var parts = new List<string>();
+        if (given.Count > 0) parts.Add($"On top of your role you can use: {Labels(given)}.");
+        if (taken.Count > 0) parts.Add($"You can no longer use: {Labels(taken)}.");
+        if (parts.Count == 0) parts.Add($"You can use what the role {role} includes.");
         notifications.AddForUser(staff.UserId, NotificationKind.Account, "Your access was changed",
-            $"{user.ToActor().Name} {(labels.Count == 0 ? "removed your extra access" : $"set your extra access to: {list}")}.", "admin/profile");
+            $"Changed by {user.ToActor().Name}. {string.Join(" ", parts)}", "admin/profile");
         await db.SaveChangesAsync(ct);
         await access.ReloadAsync(ct);
+    }
+
+    private static string Labels(IReadOnlyCollection<string> keys)
+    {
+        var labels = Permissions.All.Where(p => keys.Contains(p.Key)).Select(p => p.Label).ToList();
+        return labels.Count > 5 ? $"{string.Join(", ", labels.Take(5))} and {labels.Count - 5} more" : string.Join(", ", labels);
     }
 
     private void EnsureHas(IEnumerable<string> permissions)

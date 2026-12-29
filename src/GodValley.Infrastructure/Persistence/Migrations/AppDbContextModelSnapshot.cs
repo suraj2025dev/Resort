@@ -2288,6 +2288,10 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.PrimitiveCollection<List<string>>("RevokedPermissions")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
                     b.Property<Guid?>("SupervisorId")
                         .HasColumnType("uuid");
 
