@@ -110,7 +110,7 @@ public class BranchService(IAppDbContext db, ICurrentUser user, IStaffBranches s
         await db.Invoices.Where(x => x.BranchId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.BranchId, id).SetProperty(x => x.BranchName, name), ct);
         await db.StaffMembers.Where(x => x.BranchId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.BranchId, id), ct);
         await db.WorkTasks.Where(x => x.BranchId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.BranchId, id), ct);
-        await db.InventoryItems.Where(x => x.BranchId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.BranchId, id), ct);
+        await db.ItemStocks.Where(x => x.BranchId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.BranchId, id), ct);
         await db.PurchaseBills.Where(x => x.BranchId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.BranchId, id), ct);
         await db.StockRequests.Where(x => x.BranchId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.BranchId, id), ct);
         await db.StockHandovers.Where(x => x.BranchId == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.BranchId, id), ct);
@@ -126,8 +126,10 @@ public class BranchService(IAppDbContext db, ICurrentUser user, IStaffBranches s
             throw new DomainException("This branch has rooms or tables. Move or delete them first, or make the branch inactive.");
         if (await db.Bookings.AnyAsync(x => x.BranchId == id, ct) || await db.TableReservations.AnyAsync(x => x.BranchId == id, ct)
             || await db.FoodOrders.AnyAsync(x => x.BranchId == id, ct) || await db.Invoices.AnyAsync(x => x.BranchId == id, ct)
-            || await db.InventoryItems.AnyAsync(x => x.BranchId == id, ct))
-            throw new DomainException("This branch has bookings, orders, bills or stock. Make it inactive instead, so its records are kept.");
+            || await db.ItemStocks.AnyAsync(x => x.BranchId == id, ct)
+            || await db.PurchaseBills.AnyAsync(x => x.BranchId == id, ct) || await db.StockRequests.AnyAsync(x => x.BranchId == id, ct)
+            || await db.Vendors.AnyAsync(x => x.BranchId == id, ct))
+            throw new DomainException("This branch has bookings, orders, bills, stock or vendors. Make it inactive instead, so its records are kept.");
         var b = await db.Branches.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (b is null) return;
         db.Branches.Remove(b);

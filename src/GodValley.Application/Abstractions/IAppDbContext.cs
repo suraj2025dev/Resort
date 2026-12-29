@@ -37,6 +37,7 @@ public interface IAppDbContext
     DbSet<Vendor> Vendors { get; }
     DbSet<ItemCategory> ItemCategories { get; }
     DbSet<InventoryItem> InventoryItems { get; }
+    DbSet<ItemStock> ItemStocks { get; }
     DbSet<PurchaseBill> PurchaseBills { get; }
     DbSet<StockRequest> StockRequests { get; }
     DbSet<StockHandover> StockHandovers { get; }

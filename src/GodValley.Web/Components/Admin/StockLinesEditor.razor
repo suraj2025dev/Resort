@@ -21,12 +21,13 @@
     </tbody>
 </table>
 <button type="button" class="btn btn-ghost btn-sm" @onclick="() => Lines.Add(new Line())"><i class="bi bi-plus-lg"></i> Add item</button>
-@if (Items.Count == 0) { <span class="small text-muted-2 ms-2">There are no items at this branch yet.</span> }
+@if (Items.Count == 0) { <span class="small text-muted-2 ms-2">@NoItems</span> }
 
 @code {
     [Parameter, EditorRequired] public List<Line> Lines { get; set; } = [];
     [Parameter] public IReadOnlyList<ItemOptionDto> Items { get; set; } = [];
     [Parameter] public bool ShowStock { get; set; }
+    [Parameter] public string NoItems { get; set; } = "There are no items yet.";
 
     public sealed class Line
     {

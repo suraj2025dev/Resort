@@ -5,6 +5,7 @@ using GodValley.Application.Abstractions;
 using GodValley.Domain.Audit;
 using GodValley.Domain.Billing;
 using GodValley.Domain.Common;
+using GodValley.Domain.Inventory;
 using GodValley.Domain.Notifications;
 using GodValley.Domain.Packages;
 using GodValley.Domain.Restaurant;
@@ -140,6 +141,7 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
 
     private static string? Reference(EntityEntry<Entity> entry)
     {
+        if (entry.Entity is ItemStock { Item: { } item }) return item.Code;
         foreach (var name in ReferenceProperties)
         {
             var p = entry.Properties.FirstOrDefault(x => x.Metadata.Name == name);

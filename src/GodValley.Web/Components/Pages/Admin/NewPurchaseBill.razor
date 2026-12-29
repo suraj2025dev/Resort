@@ -10,20 +10,36 @@
     <h1 class="admin-title">New Purchase Bill</h1>
     <a class="btn btn-ghost" href="admin/inventory?tab=purchase"><i class="bi bi-arrow-left"></i> Purchases</a>
 </div>
+@{ var totals = Totals; }
 <div class="panel">
     <div class="row g-2 mb-3">
         @if (branches.Count > 1)
         {
             <div class="col-md-3"><label class="form-label" for="pb-br">Branch</label><select id="pb-br" class="form-select" @bind="branchId" @bind:after="BranchChanged">@foreach (var b in branches) { <option value="@b.Id">@b.Title</option> }</select></div>
         }
-        <div class="col-md-3"><label class="form-label" for="pb-ven">Vendor</label><select id="pb-ven" class="form-select" @bind="vendorId"><option value="">Select</option>@foreach (var v in vendors.Where(v => v.IsActive)) { <option value="@v.Id">@v.Name</option> }</select></div>
-        <div class="col-md-3"><label class="form-label" for="pb-no">Vendor's bill no.</label><input id="pb-no" class="form-control" @bind="number" placeholder="Leave empty if there is none" /></div>
+        <div class="col-md-3"><label class="form-label" for="pb-ven">Vendor</label><select id="pb-ven" class="form-select" @bind="vendorId" @bind:after="VendorChanged"><option value="">Select</option>@foreach (var v in vendors.Where(v => v.IsActive)) { <option value="@v.Id">@v.Name</option> }</select></div>
+        <div class="col-md-3">
+            <label class="form-label" for="pb-type">Bill type</label>
+            <select id="pb-type" class="form-select" @bind="type" @bind:after="TypeChanged">
+                <option value="@PurchaseBillType.Unspecified">Select</option>
+                @foreach (var t in PurchaseLabels.BillTypes.Where(t => Vendor?.CanIssue(t) != false)) { <option value="@t">@PurchaseLabels.Of(t)</option> }
+            </select>
+        </div>
+        <div class="col-md-3"><label class="form-label" for="pb-no">Vendor's bill no.</label><input id="pb-no" class="form-control" @bind="number" placeholder="@(type == PurchaseBillType.Estimate ? "Leave empty if there is none" : "")" /></div>
         <div class="col-md-3"><label class="form-label" for="pb-date">Bill date</label><input id="pb-date" type="date" class="form-control" max="@Clock.Today.ToString("yyyy-MM-dd")" @bind="date" /></div>
     </div>
+    @if (Vendor is { } v0)
+    {
+        <p class="small text-muted-2">
+            @if (v0.Registration == VendorRegistration.NotSet) { <text>It isn't recorded yet if @v0.Name is registered for VAT or PAN. Set it under <a class="text-accent" href="admin/inventory?tab=vendors" target="_blank">Vendors</a> and the bill type is chosen for you.</text> }
+            else { <text>@v0.Name: @PurchaseLabels.Of(v0.Registration)@(v0.PanVatNumber is null ? "" : $", no. {v0.PanVatNumber}").</text> }
+            @if (type == PurchaseBillType.Estimate) { <text> An estimated bill is kept for the record only. It is not a legal tax bill.</text> }
+        </p>
+    }
 
     <div class="table-responsive">
         <table class="table align-middle">
-            <thead><tr><th style="width:36px">#</th><th style="min-width:240px">Item</th><th style="width:180px">Quantity</th><th style="width:150px">Unit price (NPR)</th><th class="text-end" style="width:140px">Amount</th><th style="width:170px">Expiry date</th><th style="width:40px"></th></tr></thead>
+            <thead><tr><th style="width:36px">#</th><th style="min-width:240px">Item</th><th style="width:180px">Quantity</th><th style="width:150px">Unit price (NPR)</th><th class="text-end" style="width:140px">Amount</th>@if (includesVat) { <th class="text-center" style="width:60px" title="Untick items without VAT">VAT</th> }<th style="width:170px">Expiry date</th><th style="width:40px"></th></tr></thead>
             <tbody>
                 @for (var n = 0; n < rows.Count; n++)
                 {
@@ -34,6 +50,7 @@
                         <td><div class="input-group"><input type="number" min="0" step="any" class="form-control" @bind="row.Quantity" aria-label="Quantity" /><span class="input-group-text">@(items.FirstOrDefault(i => i.Id == row.ItemId)?.Unit ?? "-")</span></div></td>
                         <td><input type="number" min="0" step="any" class="form-control" @bind="row.UnitPrice" aria-label="Unit price" /></td>
                         <td class="text-end">@Fmt.Npr(row.ToInput().Total)</td>
+                        @if (includesVat) { <td class="text-center"><input type="checkbox" class="form-check-input" @bind="row.HasVat" aria-label="VAT on this item" /></td> }
                         <td><input type="date" class="form-control" @bind="row.ExpiryDate" aria-label="Expiry date" /></td>
                         <td><button type="button" class="action-btn danger" title="Remove line" disabled="@(rows.Count == 1)" @onclick="() => rows.Remove(row)"><i class="bi bi-trash"></i></button></td>
                     </tr>
@@ -46,15 +63,30 @@
             <button type="button" class="btn btn-ghost" @onclick="() => rows.Add(new Row())"><i class="bi bi-plus-lg"></i> Add item</button>
             <p class="small text-muted-2 mt-2 mb-0">
                 Lot numbers are given automatically when the bill is saved.<br />
-                Item or vendor missing? <a class="text-accent" href="admin/inventory" target="_blank">Add it in a new tab</a>, then
+                Missing an <a class="text-accent" href="admin/inventory?tab=items" target="_blank">item</a> or a <a class="text-accent" href="admin/inventory?tab=vendors" target="_blank">vendor</a>? Add it in a new tab, then
                 <button type="button" class="btn btn-link btn-sm p-0 text-accent align-baseline" @onclick="LoadLists">refresh the lists</button>.
             </p>
         </div>
-        <div style="width:300px">
-            <div class="d-flex justify-content-between mb-2"><span>Subtotal</span><span>@Fmt.Npr(Input.SubTotal)</span></div>
-            <div class="d-flex justify-content-between align-items-center mb-2"><label for="pb-disc">Discount</label><input id="pb-disc" type="number" min="0" step="any" class="form-control text-end" style="width:140px" @bind="discount" /></div>
-            <div class="d-flex justify-content-between align-items-center mb-2"><label for="pb-vat">VAT on the bill</label><input id="pb-vat" type="number" min="0" step="any" class="form-control text-end" style="width:140px" @bind="vat" /></div>
-            <div class="d-flex justify-content-between fw-bold fs-5"><span>Total</span><span>@Fmt.Npr(Input.GrandTotal)</span></div>
+        <div style="width:360px">
+            <div class="d-flex justify-content-between mb-2"><span>Subtotal</span><span>@Fmt.Npr(Input.Lines.Sum(l => l.Total))</span></div>
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <label for="pb-disc">Discount</label>
+                <div class="input-group" style="width:200px">
+                    <input id="pb-disc" type="number" min="0" step="any" class="form-control text-end" @bind="discount" />
+                    <select class="form-select" style="max-width:84px" @bind="discountUnit" aria-label="Discount in percent or amount"><option>%</option><option>NPR</option></select>
+                </div>
+            </div>
+            @if (totals is { Discount: > 0 } && discountUnit == "%") { <div class="d-flex justify-content-between mb-2 small text-muted-2"><span>Discount amount</span><span>- @Fmt.Npr(totals.Discount)</span></div> }
+            @if (type == PurchaseBillType.Vat)
+            {
+                <label class="form-check mb-2"><input id="pb-vat" type="checkbox" class="form-check-input" @bind="includesVat" /> The bill includes VAT</label>
+                @if (includesVat)
+                {
+                    <div class="d-flex justify-content-between mb-2"><span>Taxable amount</span><span>@Fmt.Npr(totals?.TaxableAmount ?? 0)</span></div>
+                    <div class="d-flex justify-content-between mb-2"><span>VAT (@((vatRate * 100).ToString("0.##"))%)</span><span id="pb-vat-amount">@Fmt.Npr(totals?.Vat ?? 0)</span></div>
+                }
+            }
+            <div class="d-flex justify-content-between fw-bold fs-5"><span>Total</span><span>@(totals is null ? "-" : Fmt.Npr(totals.GrandTotal))</span></div>
         </div>
     </div>
     <label class="form-label mt-3" for="pb-note">Note</label><input id="pb-note" class="form-control mb-3" @bind="note" />
@@ -68,7 +100,10 @@
     private string? number;
     private DateOnly date;
     private decimal? discount;
-    private decimal? vat;
+    private string discountUnit = "%";
+    private PurchaseBillType type;
+    private bool includesVat;
+    private decimal vatRate;
     private string? note;
     private readonly List<Row> rows = [new()];
 
@@ -83,39 +118,66 @@
         public decimal? Quantity { get; set; }
         public decimal? UnitPrice { get; set; }
         public DateOnly? ExpiryDate { get; set; }
-        public PurchaseLineInput ToInput() => new() { ItemId = ItemId, Quantity = Quantity ?? 0, UnitPrice = UnitPrice ?? 0, ExpiryDate = ExpiryDate };
+        public bool HasVat { get; set; } = true;
+        public PurchaseLineInput ToInput() => new() { ItemId = ItemId, Quantity = Quantity ?? 0, UnitPrice = UnitPrice ?? 0, ExpiryDate = ExpiryDate, HasVat = HasVat };
     }
 
     private PurchaseBillInput Input => new()
     {
-        BranchId = branchId, VendorId = vendorId, SupplierBillNumber = number, BillDate = date, Discount = discount ?? 0, Vat = vat ?? 0, Note = note,
+        BranchId = branchId, VendorId = vendorId, SupplierBillNumber = number, BillDate = date, Note = note,
+        Type = type, Discount = discount ?? 0, DiscountInPercent = discountUnit == "%", IncludesVat = includesVat,
         Lines = rows.Select(r => r.ToInput()).ToList(),
     };
+
+    private Vendor? Vendor => vendors.FirstOrDefault(v => v.Id == vendorId);
+
+    /// <summary>Null while the discount can't be right; saving then says why.</summary>
+    private PurchaseTotals? Totals
+    {
+        get
+        {
+            try { return Input.Totals(vatRate); }
+            catch (GodValley.Domain.Common.DomainException) { return null; }
+        }
+    }
+
+    // The vendor's registration suggests the bill; the person can still choose another one the vendor can give.
+    private void VendorChanged()
+    {
+        type = Vendor?.UsualBill ?? PurchaseBillType.Unspecified;
+        TypeChanged();
+    }
+
+    private void TypeChanged() => includesVat = type == PurchaseBillType.Vat;
 
     protected override async Task OnInitializedAsync()
     {
         date = Clock.Today;
+        vatRate = await Run.Do((PurchaseService s) => s.GetVatRateAsync());
         (branches, branchId) = await LoadBranchesAsync();
         await LoadLists();
     }
 
     private async Task LoadLists()
     {
-        vendors = await Run.Do((InventoryService s) => s.ListVendorsAsync());
+        vendors = await Run.Do((InventoryService s) => s.ListVendorsAsync(branchId));
         items = await Run.Do((InventoryService s) => s.ListOptionsAsync(branchId));
     }
 
-    // Each branch has its own items.
-    private Task BranchChanged()
+    // The items are the same everywhere, but vendors can differ.
+    private async Task BranchChanged()
     {
-        foreach (var r in rows) r.ItemId = Guid.Empty;
-        return LoadLists();
+        await LoadLists();
+        if (Vendor is not null) return;
+        vendorId = null;
+        VendorChanged();
     }
 
     private async Task Save()
     {
-        var id = Guid.Empty;
+        var code = "";
         if (rows.FindIndex(r => r.ItemId != Guid.Empty && r.UnitPrice is null) is >= 0 and var n) { ErrorMessage = $"Enter the unit price on line {n + 1} (0 if it was free)."; return; }
-        if (await Attempt(async () => id = await Run.Do((PurchaseService s) => s.RecordAsync(Input)))) Nav.NavigateTo($"admin/inventory/purchases/{id}?saved=true");
+        if (await Attempt(async () => code = await Run.Do((PurchaseService s) => s.RecordAsync(Input))))
+            GoTo("admin/inventory?tab=purchase", $"Bill {code} saved and its items added to stock.");
     }
 }

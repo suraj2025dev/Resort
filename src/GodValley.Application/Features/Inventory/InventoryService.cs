@@ -10,6 +10,9 @@ namespace GodValley.Application.Features.Inventory;
 public sealed record StockRowDto(Guid Id, string Code, string Name, string? Category, string Unit, decimal QuantityOnHand,
     decimal LastUnitPrice, DateOnly? NearestExpiry, Guid? BranchId = null, string? BranchName = null);
 
+/// <summary>An item heading. <paramref name="InUse"/>: some branch bought or requested it.</summary>
+public sealed record ItemRowDto(Guid Id, string Code, string Name, Guid? CategoryId, string? Category, Guid UnitId, string Unit, bool InUse);
+
 /// <summary>An item to pick on a bill, request or handover.</summary>
 public sealed record ItemOptionDto(Guid Id, string Code, string Name, string? Category, string Unit, decimal QuantityOnHand);
 
@@ -22,57 +25,82 @@ public class InventoryService(IAppDbContext db, BranchService branches, ICurrent
     internal const string StockLock = "inventory";
     internal const string Denied = "You don't have access to manage the inventory.";
 
+    /// <summary>What each branch has. An item shows here from its first purchase on.</summary>
     public async Task<IReadOnlyList<StockRowDto>> ListStockAsync(string? search, Guid? categoryId = null, Guid? branchId = null, CancellationToken ct = default)
     {
+        var q = db.ItemStocks.AsNoTracking();
+        if (branchId is not null) q = q.Where(x => x.BranchId == branchId);
+        if (categoryId is not null) q = q.Where(x => x.Item!.CategoryId == categoryId);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var s = search.Trim().ToLower();
+            q = q.Where(x => x.Item!.Name.ToLower().Contains(s) || x.Item.Code.ToLower().Contains(s)
+                || (x.Item.Category != null && x.Item.Category.Name.ToLower().Contains(s)));
+        }
+        var names = await branches.NamesAsync(ct);
+        var rows = await q.OrderBy(x => x.Item!.Name).ThenBy(x => x.BranchId).Select(x => new
+        {
+            Stock = x, x.Item!.Code, x.Item.Name, Unit = x.Item.Unit!.Symbol, Category = (string?)x.Item.Category!.Name,
+            Expiry = x.Transactions.Where(t => t.Type == StockTransactionType.Purchase && !t.IsVoided && t.ExpiryDate != null).Min(t => t.ExpiryDate),
+        }).ToListAsync(ct);
+        return rows.Select(x => new StockRowDto(x.Stock.Id, x.Code, x.Name, x.Category, x.Unit, x.Stock.QuantityOnHand,
+            x.Stock.LastUnitPrice, x.Expiry, x.Stock.BranchId, x.Stock.BranchId is { } b ? names.GetValueOrDefault(b) : null)).ToList();
+    }
+
+    /// <summary>The item headings all branches share.</summary>
+    public async Task<IReadOnlyList<ItemRowDto>> ListItemsAsync(string? search, Guid? categoryId = null, CancellationToken ct = default)
+    {
         var q = db.InventoryItems.AsNoTracking();
-        if (branchId is not null) q = q.Where(i => i.BranchId == branchId);
         if (categoryId is not null) q = q.Where(i => i.CategoryId == categoryId);
         if (!string.IsNullOrWhiteSpace(search))
         {
             var s = search.Trim().ToLower();
             q = q.Where(i => i.Name.ToLower().Contains(s) || i.Code.ToLower().Contains(s) || (i.Category != null && i.Category.Name.ToLower().Contains(s)));
         }
-        var names = await branches.NamesAsync(ct);
-        var items = await q.OrderBy(i => i.Name).Select(i => new
-        {
-            Item = i, Unit = i.Unit!.Symbol, Category = (string?)i.Category!.Name,
-            Expiry = i.Transactions.Where(t => t.Type == StockTransactionType.Purchase && !t.IsVoided && t.ExpiryDate != null).Min(t => t.ExpiryDate),
-        }).ToListAsync(ct);
-        return items.Select(x => new StockRowDto(x.Item.Id, x.Item.Code, x.Item.Name, x.Category, x.Unit, x.Item.QuantityOnHand,
-            x.Item.LastUnitPrice, x.Expiry, x.Item.BranchId, x.Item.BranchId is { } b ? names.GetValueOrDefault(b) : null)).ToList();
+        return await q.OrderBy(i => i.Name).ThenBy(i => i.Code).Select(i => new ItemRowDto(i.Id, i.Code, i.Name, i.CategoryId, i.Category!.Name, i.UnitId, i.Unit!.Symbol,
+            db.ItemStocks.IgnoreQueryFilters().Any(x => x.ItemId == i.Id) || db.StockRequests.IgnoreQueryFilters().Any(r => r.Lines.Any(l => l.InventoryItemId == i.Id))))
+            .ToListAsync(ct);
     }
 
-    /// <summary>Items of one branch to choose from.</summary>
+    /// <summary>All items to choose from, with what the branch has of each.</summary>
     public async Task<IReadOnlyList<ItemOptionDto>> ListOptionsAsync(Guid? branchId, CancellationToken ct = default) =>
-        await db.InventoryItems.AsNoTracking().Where(i => i.BranchId == branchId).OrderBy(i => i.Name)
-            .Select(i => new ItemOptionDto(i.Id, i.Code, i.Name, i.Category!.Name, i.Unit!.Symbol, i.QuantityOnHand)).ToListAsync(ct);
+        await db.InventoryItems.AsNoTracking().OrderBy(i => i.Name)
+            .Select(i => new ItemOptionDto(i.Id, i.Code, i.Name, i.Category!.Name, i.Unit!.Symbol,
+                db.ItemStocks.Where(x => x.ItemId == i.Id && x.BranchId == branchId).Select(x => x.QuantityOnHand).FirstOrDefault())).ToListAsync(ct);
 
-    public async Task SaveItemAsync(Guid? id, string code, string name, Guid unitId, Guid? categoryId, Guid? branchId = null, CancellationToken ct = default)
+    public async Task SaveItemAsync(Guid? id, string code, string name, Guid unitId, Guid? categoryId, CancellationToken ct = default)
     {
         user.Demand(Denied, Permissions.InventoryManage);
-        branchId = await branches.RequireAsync(branchId, "the item", ct);
         if (categoryId is not null && !await db.ItemCategories.AnyAsync(c => c.Id == categoryId, ct)) throw new NotFoundException("Category");
-        if (await db.InventoryItems.AnyAsync(i => i.Code == code.Trim().ToUpper() && i.BranchId == branchId && i.Id != id, ct)) throw new DomainException($"Code {code} is already used.");
-        InventoryItem item;
-        if (id is null) db.InventoryItems.Add(item = new InventoryItem(code, name, unitId, categoryId));
-        else
+        var item = id is null ? null : await db.InventoryItems.FirstOrDefaultAsync(i => i.Id == id, ct) ?? throw new NotFoundException("Item");
+        var trimmed = (name ?? "").Trim();
+        // One heading serves every branch, so nobody should have to choose between two of the same name.
+        if (!string.Equals(item?.Name, trimmed, StringComparison.OrdinalIgnoreCase)
+            && await db.InventoryItems.FirstOrDefaultAsync(i => i.Name.ToLower() == trimmed.ToLower() && i.Id != id, ct) is { } same)
+            throw new DomainException($"{same.Name} is already an item ({same.Code}). Items are shared by all branches.");
+        if (item is null)
         {
-            item = await db.InventoryItems.FirstOrDefaultAsync(i => i.Id == id, ct) ?? throw new NotFoundException("Item");
-            if (item.BranchId != branchId && (await db.InventoryItems.AnyAsync(i => i.Id == id && i.Transactions.Any(), ct)
-                                              || await db.StockRequests.AnyAsync(r => r.Lines.Any(l => l.InventoryItemId == id), ct)))
-                throw new DomainException($"{item.Name} has purchases, handovers or requests at its branch, so it can't be moved. Create it at the other branch instead.");
-            item.Update(name, unitId, categoryId);
+            if (await db.InventoryItems.AnyAsync(i => i.Code == code.Trim().ToUpper(), ct)) throw new DomainException($"Code {code} is already used.");
+            db.InventoryItems.Add(new InventoryItem(code, trimmed, unitId, categoryId));
         }
-        item.SetBranch(branchId);
+        else item.Update(trimmed, unitId, categoryId);
         await db.SaveChangesAsync(ct);
     }
 
-    public Task<InventoryItem?> GetItemAsync(Guid id, CancellationToken ct = default) => db.InventoryItems.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id, ct);
+    public async Task DeleteItemAsync(Guid id, CancellationToken ct = default)
+    {
+        user.Demand(Denied, Permissions.InventoryManage);
+        if (await db.ItemStocks.IgnoreQueryFilters().AnyAsync(x => x.ItemId == id, ct)
+            || await db.StockRequests.IgnoreQueryFilters().AnyAsync(r => r.Lines.Any(l => l.InventoryItemId == id), ct))
+            throw new DomainException("This item has been purchased or requested, so it can't be deleted.");
+        if (await db.InventoryItems.FirstOrDefaultAsync(i => i.Id == id, ct) is not { } item) return;
+        db.InventoryItems.Remove(item);
+        await db.SaveChangesAsync(ct);
+    }
 
-    // Categories are shared, so the count covers every branch.
     public async Task<IReadOnlyList<ItemCategoryDto>> ListCategoriesAsync(CancellationToken ct = default) =>
         await db.ItemCategories.AsNoTracking().OrderBy(c => c.Name)
-            .Select(c => new ItemCategoryDto(c.Id, c.Name, db.InventoryItems.IgnoreQueryFilters().Count(i => i.CategoryId == c.Id))).ToListAsync(ct);
+            .Select(c => new ItemCategoryDto(c.Id, c.Name, db.InventoryItems.Count(i => i.CategoryId == c.Id))).ToListAsync(ct);
 
     public async Task SaveCategoryAsync(Guid? id, string name, CancellationToken ct = default)
     {
@@ -88,7 +116,7 @@ public class InventoryService(IAppDbContext db, BranchService branches, ICurrent
     public async Task DeleteCategoryAsync(Guid id, CancellationToken ct = default)
     {
         user.Demand(Denied, Permissions.InventoryManage);
-        if (await db.InventoryItems.IgnoreQueryFilters().AnyAsync(i => i.CategoryId == id, ct))
+        if (await db.InventoryItems.AnyAsync(i => i.CategoryId == id, ct))
             throw new DomainException("Items use this category. Give them another category first.");
         if (await db.ItemCategories.FirstOrDefaultAsync(c => c.Id == id, ct) is not { } category) return;
         db.ItemCategories.Remove(category);
@@ -105,16 +133,45 @@ public class InventoryService(IAppDbContext db, BranchService branches, ICurrent
         await db.SaveChangesAsync(ct);
     }
 
-    public Task<List<Vendor>> ListVendorsAsync(CancellationToken ct = default) => db.Vendors.AsNoTracking().OrderBy(v => v.Name).ToListAsync(ct);
+    /// <summary>The vendors the person may see; with a branch, those that serve it.</summary>
+    public Task<List<Vendor>> ListVendorsAsync(Guid? branchId = null, CancellationToken ct = default) =>
+        db.Vendors.AsNoTracking().Where(v => branchId == null || v.BranchId == null || v.BranchId == branchId).OrderBy(v => v.Name).ToListAsync(ct);
 
-    public async Task SaveVendorAsync(Guid? id, string name, string? contactPerson, string? phone, string? email, string? address, string? pan,
-        bool isActive, CancellationToken ct = default)
+    public async Task SaveVendorAsync(VendorInput input, CancellationToken ct = default)
     {
         user.Demand(Denied, Permissions.InventoryManage);
-        Vendor vendor;
-        if (id is null) { vendor = new Vendor(name); db.Vendors.Add(vendor); }
-        else vendor = await db.Vendors.FirstAsync(v => v.Id == id, ct);
-        vendor.Update(name, contactPerson, phone, email, address, pan, isActive);
+        var vendor = input.Id is null ? new Vendor(input.Name) : await db.Vendors.FirstOrDefaultAsync(v => v.Id == input.Id, ct) ?? throw new NotFoundException("Vendor");
+        // Staff add vendors for their own branch. Which branch a vendor serves is changed only by the administrator.
+        if (!user.IsBranchLimited)
+        {
+            if (input.BranchId is not null && await db.PurchaseBills.AnyAsync(b => b.VendorId == input.Id && b.BranchId != input.BranchId, ct))
+                throw new DomainException($"{vendor.Name} has bills at another branch, so it has to stay available to all branches.");
+            vendor.SetBranch(input.BranchId);
+        }
+        else if (input.Id is null) vendor.SetBranch(user.BranchId ?? throw new DomainException(BranchService.NoBranch));
+        vendor.Update(input.Name, input.ContactPerson, input.Phone, input.Email, input.Address, input.PanVatNumber, input.Registration, input.IsActive);
+        if (input.Id is null) db.Vendors.Add(vendor);
         await db.SaveChangesAsync(ct);
     }
+}
+
+public class VendorInput
+{
+    public Guid? Id { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>Empty for all branches.</summary>
+    public Guid? BranchId { get; set; }
+    public string? ContactPerson { get; set; }
+    public string? Phone { get; set; }
+    public string? Email { get; set; }
+    public string? Address { get; set; }
+    public VendorRegistration Registration { get; set; }
+    public string? PanVatNumber { get; set; }
+    public bool IsActive { get; set; } = true;
+
+    public static VendorInput From(Vendor v) => new()
+    {
+        Id = v.Id, Name = v.Name, BranchId = v.BranchId, ContactPerson = v.ContactPerson, Phone = v.Phone, Email = v.Email, Address = v.Address,
+        Registration = v.Registration, PanVatNumber = v.PanVatNumber, IsActive = v.IsActive,
+    };
 }

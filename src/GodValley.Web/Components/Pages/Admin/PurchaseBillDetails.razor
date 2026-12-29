@@ -20,12 +20,13 @@ else
             <a class="btn btn-accent" href="admin/inventory/purchases/new"><i class="bi bi-plus-lg"></i> New purchase bill</a>
         </div>
     </div>
-    <Alerts Success="@(SuccessMessage ?? (Saved && bill.Status != PurchaseBillStatus.Void ? "Bill saved and items added to stock." : null))" OnDismiss="ClearMessages" />
+    <Alerts Error="@(voiding ? null : ErrorMessage)" OnDismiss="ClearMessages" />
     <div class="panel">
         @if (bill.Status == PurchaseBillStatus.Void) { <div class="alert alert-danger">Voided: @bill.VoidReason</div> }
+        @if (bill.Type == PurchaseBillType.Estimate) { <div class="alert alert-warning">Estimated bill: kept for the record only, not a legal tax bill.</div> }
         <div class="row g-3 mb-3">
-            <div class="col-md-4"><div class="small text-muted-2">Vendor</div><strong>@(data.Vendor?.Name ?? "-")</strong>@if (data.Vendor?.PanVatNumber is { } pan) { <div class="small">PAN/VAT: @pan</div> }</div>
-            <div class="col-md-2"><div class="small text-muted-2">Vendor's bill no.</div>@(bill.SupplierBillNumber ?? "-")</div>
+            <div class="col-md-4"><div class="small text-muted-2">Vendor</div><strong>@(data.Vendor?.Name ?? "-")</strong>@if (data.Vendor?.PanVatNumber is { } pan) { <div class="small">@(data.Vendor.Registration switch { VendorRegistration.Vat => "VAT", VendorRegistration.Pan => "PAN", _ => "PAN/VAT" }): @pan</div> }</div>
+            <div class="col-md-2"><div class="small text-muted-2">Vendor's bill no.</div>@(bill.SupplierBillNumber ?? "-")@if (bill.Type != PurchaseBillType.Unspecified) { <div class="small">@PurchaseLabels.Of(bill.Type)</div> }</div>
             <div class="col-md-2"><div class="small text-muted-2">Bill date</div>@Fmt.Date(bill.BillDate)</div>
             <div class="col-md-4"><div class="small text-muted-2">Recorded by</div>@(bill.RecordedByName ?? "-")<div class="small">@Fmt.DateTime(Clock.ToLocal(bill.CreatedAtUtc))@(data.BranchName is null ? "" : $" · {data.BranchName}")</div></div>
         </div>
@@ -36,13 +37,14 @@ else
                     @foreach (var l in data.Lines)
                     {
                         <tr><td>@l.ItemCode · @l.ItemName</td><td>@(l.LotNumber ?? "-")</td><td>@(l.ExpiryDate is { } e ? Fmt.Date(e) : "-")</td>
-                            <td class="text-end">@l.Quantity.ToString("0.###") @l.Unit</td><td class="text-end">@Fmt.Npr(l.UnitPrice)</td><td class="text-end">@Fmt.Npr(l.Total)</td></tr>
+                            <td class="text-end">@l.Quantity.ToString("0.###") @l.Unit</td><td class="text-end">@Fmt.Npr(l.UnitPrice)</td><td class="text-end">@Fmt.Npr(l.Total)@if (bill.VatRate is not null && !l.HasVat) { <div class="small text-muted-2">no VAT</div> }</td></tr>
                     }
                 </tbody>
                 <tfoot>
                     <tr><td colspan="5" class="text-end">Subtotal</td><td class="text-end">@Fmt.Npr(bill.SubTotal)</td></tr>
-                    @if (bill.Discount > 0) { <tr><td colspan="5" class="text-end">Discount</td><td class="text-end">- @Fmt.Npr(bill.Discount)</td></tr> }
-                    @if (bill.Vat > 0) { <tr><td colspan="5" class="text-end">VAT</td><td class="text-end">@Fmt.Npr(bill.Vat)</td></tr> }
+                    @if (bill.Discount > 0) { <tr><td colspan="5" class="text-end">Discount@(bill.DiscountPercent is { } dp ? $" ({dp:0.###}%)" : "")</td><td class="text-end">- @Fmt.Npr(bill.Discount)</td></tr> }
+                    @if (bill.VatRate is not null) { <tr><td colspan="5" class="text-end">Taxable amount</td><td class="text-end">@Fmt.Npr(bill.TaxableAmount)</td></tr> }
+                    @if (bill.Vat > 0) { <tr><td colspan="5" class="text-end">VAT@(bill.VatRate is { } vr ? $" ({vr * 100:0.##}%)" : "")</td><td class="text-end">@Fmt.Npr(bill.Vat)</td></tr> }
                     <tr class="fw-bold"><td colspan="5" class="text-end">Total</td><td class="text-end">@Fmt.Npr(bill.GrandTotal)</td></tr>
                 </tfoot>
             </table>
@@ -62,7 +64,6 @@ else
 
 @code {
     [Parameter] public Guid Id { get; set; }
-    [SupplyParameterFromQuery] public bool Saved { get; set; }
 
     private PurchaseBillDto? data;
     private bool loaded;
@@ -75,10 +76,6 @@ else
         loaded = true;
     }
 
-    private async Task VoidBill()
-    {
-        if (!await Attempt(() => Run.Do((PurchaseService s) => s.VoidAsync(Id, reason ?? "")), "Bill voided.")) return;
-        voiding = false;
-        data = await Run.Do((PurchaseService s) => s.GetAsync(Id));
-    }
+    private Task VoidBill() => AttemptThenOpen("admin/inventory?tab=purchase", () => Run.Do((PurchaseService s) => s.VoidAsync(Id, reason ?? "")),
+        $"Bill {data!.Bill.Code} voided and its items taken out of stock.");
 }
