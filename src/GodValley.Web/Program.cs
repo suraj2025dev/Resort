@@ -56,6 +56,7 @@ builder.Services.AddScoped<IEmailSender<ApplicationUser>, IdentityEmailSender>()
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddScoped<ServiceRunner>();
+builder.Services.AddScoped<PageNotice>();
 builder.Services.AddHostedService<EveryMinuteWorker>();
 builder.Services.AddScoped<RecentBookings>();
 builder.Services.AddSingleton<IBookingLinks, BookingLinks>();

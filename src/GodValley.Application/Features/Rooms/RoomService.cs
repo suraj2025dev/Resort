@@ -76,7 +76,7 @@ public class RoomService(IAppDbContext db, IClock clock, ICurrentUser user, Bran
     /// Every physical room with what is happening in it (for the admin Rooms screen). A checked-in stay makes the room
     /// Occupied; a pending or confirmed booking from today on makes it Booked (the nearest one is shown).
     /// </summary>
-    public async Task<IReadOnlyList<RoomUnitRowDto>> ListUnitsAsync(string? filter, string? search, CancellationToken ct = default)
+    public async Task<IReadOnlyList<RoomUnitRowDto>> ListUnitsAsync(string? filter, string? search, Guid? branchId = null, CancellationToken ct = default)
     {
         var today = clock.Today;
         var stays = await db.Bookings.AsNoTracking()
@@ -90,7 +90,7 @@ public class RoomService(IAppDbContext db, IClock clock, ICurrentUser user, Bran
             .ToDictionary(g => g.Key, g => g.Select(x => x.Booking)
                 .OrderByDescending(b => b.Status == BookingStatus.CheckedIn).ThenBy(b => b.Stay.CheckIn).First());
 
-        var rooms = await db.Rooms.AsNoTracking().Include(r => r.Units).ToListAsync(ct);
+        var rooms = await db.Rooms.AsNoTracking().Include(r => r.Units.Where(u => branchId == null || u.BranchId == branchId)).ToListAsync(ct);
         var names = await db.Branches.AsNoTracking().ToDictionaryAsync(b => b.Id, b => b.Title, ct);
         string? BranchOf(RoomUnit u) => u.BranchId is { } id ? names.GetValueOrDefault(id) : null;
         var rows = rooms.SelectMany(r => r.Units.Select(u =>

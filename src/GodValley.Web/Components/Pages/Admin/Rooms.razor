@@ -16,7 +16,8 @@
             var k = key;
             <button class="cat-pill @(view == k ? "active" : "")" @onclick="() => SetView(k)">@label</button>
         }
-        <div class="ms-auto d-flex gap-2">
+        <div class="ms-auto d-flex flex-wrap gap-2">
+            <BranchFilter Class="flex-shrink-0" @bind-Value="branchId" @bind-Value:after="Load" />
             <input class="form-control" style="max-width:220px" placeholder="Search room, type or guest" @bind="search" @bind:event="oninput" @bind:after="Load" aria-label="Search rooms" />
             @if (canManage) { <button class="btn btn-accent text-nowrap" @onclick="() => OpenEditor(null)"><i class="bi bi-plus-lg"></i> Add New Room</button> }
         </div>
@@ -140,6 +141,7 @@
         [("all", "ALL ROOMS"), ("available", "AVAILABLE"), ("booked", "BOOKED"), ("occupied", "OCCUPIED"), ("housekeeping", "CLEANING / MAINTENANCE")];
     private string view = "all";
     private string? search;
+    private Guid? branchId;
     private IReadOnlyList<RoomUnitRowDto> units = [];
     private IReadOnlyList<RoomUnitRowDto> allUnits = [];
     private IReadOnlyList<RoomTypeDto> types = [];
@@ -167,7 +169,7 @@
 
     private Task SetView(string v) { view = v; return Load(); }
 
-    private async Task Load() => units = await Run.Do((RoomService s) => s.ListUnitsAsync(view, search));
+    private async Task Load() => units = await Run.Do((RoomService s) => s.ListUnitsAsync(view, search, branchId));
 
     private async Task OpenEditor(Guid? id)
     {
@@ -175,7 +177,7 @@
         types = await Run.Do((RoomService s) => s.ListTypesAsync());
         branches = await Run.Do((BranchService s) => s.ListMineAsync());
         allUnits = id is null ? await Run.Do((RoomService s) => s.ListUnitsAsync(null, null)) : [];
-        await Attempt(async () => editor = id is null ? new RoomInput() : await Run.Do((RoomService s) => s.GetRoomInputAsync(id.Value)));
+        await Attempt(async () => editor = id is null ? new RoomInput { BranchId = branchId } : await Run.Do((RoomService s) => s.GetRoomInputAsync(id.Value)));
     }
 
     /// <summary>Fills the form from an existing room, so similar rooms don't have to be typed again. Number and phone stay as typed.</summary>

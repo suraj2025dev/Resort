@@ -18,7 +18,7 @@ else
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
         <h1 class="admin-title">Order #@order.Code</h1>
         <div class="d-flex gap-2">
-            <a class="btn btn-ghost" href="@(order.Type == FoodOrderType.RoomService ? "admin/room-service" : "admin/restaurant/orders")"><i class="bi bi-arrow-left"></i> Back</a>
+            <a class="btn btn-ghost" href="@List"><i class="bi bi-arrow-left"></i> Back</a>
             @if (IsOpen)
             {
                 @if (canOrder) { <button class="btn btn-ghost" @onclick="() => adding = !adding"><i class="bi bi-plus-lg"></i> Add items</button> }
@@ -168,6 +168,7 @@ else
     private bool disposed;
 
     private bool IsOpen => order?.Status == FoodOrderStatus.Open;
+    private string List => order?.Type == FoodOrderType.RoomService ? "admin/room-service" : "admin/restaurant/orders";
     private int Qty(Guid id) => cart.GetValueOrDefault(id);
 
     protected override async Task OnParametersSetAsync()
@@ -226,27 +227,22 @@ else
     private async Task AddItems()
     {
         var items = cart.Where(c => c.Value > 0).Select(c => new OrderItemRequest(c.Key, c.Value)).ToList();
-        if (await Attempt(() => Run.Do((FoodOrderService s) => s.AddItemsAsync(Id, items)), "Items added and sent to the kitchen or bar."))
-        {
-            cart.Clear();
-            adding = false;
-            await Load();
-        }
+        await Finish(s => s.AddItemsAsync(Id, items), $"Items added to order {order!.Code} and sent to the kitchen or bar.");
     }
 
     private Task SetCustomer(CustomerDto? c) =>
         Change(s => s.SetCustomerAsync(Id, c?.UserId), c is null ? "Customer removed from this order." : $"This order is now in the name of {c.FullName}.");
 
-    private Task SaveNote() => Attempt(() => Run.Do((FoodOrderService s) => s.UpdateNoteAsync(Id, note)), "Note saved.");
+    /// <summary>For steps that finish the work here: goes back to the order list. Serving dishes stays on the order.</summary>
+    private Task Finish(Func<FoodOrderService, Task> action, string message) => AttemptThenOpen(List, () => Run.Do(action), message);
 
-    private async Task ChargeToRoom()
-    {
-        if (await Attempt(() => Run.Do((FoodOrderService s) => s.ChargeToRoomAsync(Id)), "Order added to the guest's room bill.")) await Load();
-    }
+    private Task SaveNote() => Finish(s => s.UpdateNoteAsync(Id, note), $"Note saved for order {order!.Code}.");
 
-    private async Task Cancel((string Reason, string? Remarks) r)
+    private Task ChargeToRoom() => Finish(s => s.ChargeToRoomAsync(Id), $"Order {order!.Code} added to the guest's room bill.");
+
+    private Task Cancel((string Reason, string? Remarks) r)
     {
         cancelling = false;
-        if (await Attempt(() => Run.Do((FoodOrderService s) => s.CancelAsync(Id, r.Reason, r.Remarks)), "Order cancelled.")) await Load();
+        return Finish(s => s.CancelAsync(Id, r.Reason, r.Remarks), $"Order {order!.Code} cancelled.");
     }
 }

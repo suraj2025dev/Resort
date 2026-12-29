@@ -15,6 +15,7 @@ public abstract class AppComponentBase : ComponentBase
 {
     [Inject] protected ServiceRunner Run { get; set; } = default!;
     [Inject] protected NavigationManager Nav { get; set; } = default!;
+    [Inject] private PageNotice Notice { get; set; } = default!;
     [Inject] protected IClock Clock { get; set; } = default!;
     [Inject] private IRoleAccess Access { get; set; } = default!;
     [CascadingParameter] protected Task<AuthenticationState>? AuthState { get; set; }
@@ -53,6 +54,21 @@ public abstract class AppComponentBase : ComponentBase
             Busy = false;
         }
         return false;
+    }
+
+    /// <summary>Runs an action that finishes the work on this page, then opens the list with the message on top. When it fails the page stays open and shows why.</summary>
+    protected async Task<bool> AttemptThenOpen(string list, Func<Task> action, string success)
+    {
+        if (!await Attempt(action)) return false;
+        GoTo(list, success);
+        return true;
+    }
+
+    /// <summary>Opens another admin page with a success message on top of it. The layout shows it, so that page needs nothing for it.</summary>
+    protected void GoTo(string url, string success)
+    {
+        Notice.ForNextPage(success);
+        Nav.NavigateTo(url);
     }
 
     /// <summary>Active branches for a staff form, starting with the signed-in person's own branch when they have one.</summary>

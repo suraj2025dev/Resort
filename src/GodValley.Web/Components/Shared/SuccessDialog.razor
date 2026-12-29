@@ -1,4 +1,4 @@
-<Modal Show="Show" ShowChanged="ShowChanged" Title="" Size="sm" Dark="false">
+<Modal Show="Show" ShowChanged="Ok" Title="" Size="sm" Dark="false">
     <div class="text-center py-2 text-dark">
         <div class="success-icon mb-3">&#10003;</div>
         @ChildContent
@@ -12,6 +12,7 @@
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public EventCallback OnOk { get; set; }
 
+    /// <summary>Closing the dialog any other way does the same as OK, so nobody is left on a form that was already sent.</summary>
     private async Task Ok()
     {
         await ShowChanged.InvokeAsync(false);
