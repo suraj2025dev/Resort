@@ -37,7 +37,7 @@ public sealed class ResortDatabase : IAsyncLifetime
         }).Build();
         services = new ServiceCollection().AddSingleton<IConfiguration>(config).AddLogging().AddApplication().AddInfrastructure(config)
             .AddIdentityStores().AddTokenProvider<EmailTokenProvider<Infrastructure.Identity.ApplicationUser>>(TokenOptions.DefaultProvider).Services
-            .AddScoped<ICurrentUser, Administrator>().AddSingleton<IBookingLinks, NoLinks>().BuildServiceProvider();
+            .AddScoped<ICurrentUser, TestUser>().AddSingleton<IBookingLinks, NoLinks>().BuildServiceProvider();
         await Do((DbSeeder s) => s.SeedAsync());
         await Do(async (AppDbContext db) =>
         {
@@ -66,6 +66,14 @@ public sealed class ResortDatabase : IAsyncLifetime
     {
         await using var scope = services.CreateAsyncScope();
         await work(scope.ServiceProvider.GetRequiredService<TService>());
+    }
+
+    /// <summary>The same for someone on the website who is not signed in.</summary>
+    public async Task<T> AsVisitor<TService, T>(Func<TService, Task<T>> work) where TService : notnull
+    {
+        await using var scope = services.CreateAsyncScope();
+        ((TestUser)scope.ServiceProvider.GetRequiredService<ICurrentUser>()).IsVisitor = true;
+        return await work(scope.ServiceProvider.GetRequiredService<TService>());
     }
 
     /// <summary>A room of its own type, so tests don't compete for rooms.</summary>
@@ -114,13 +122,15 @@ public sealed class ResortDatabase : IAsyncLifetime
     public Task<List<Invoice>> PaidInvoicesAsync(Guid sourceId) => Do((AppDbContext db) => db.Invoices.AsNoTracking()
         .Where(i => (i.BookingId == sourceId || i.FoodOrderId == sourceId) && i.Status == InvoiceStatus.Paid).ToListAsync());
 
-    private sealed class Administrator : ICurrentUser
+    /// <summary>The administrator, unless it is made a visitor.</summary>
+    private sealed class TestUser : ICurrentUser
     {
+        public bool IsVisitor { get; set; }
         public string? UserId => null;
-        public string? UserName => "admin";
-        public string? DisplayName => "Admin";
-        public bool IsInRole(string role) => role == Roles.Admin;
-        public bool Can(string permission) => true;
+        public string? UserName => IsVisitor ? null : "admin";
+        public string? DisplayName => IsVisitor ? null : "Admin";
+        public bool IsInRole(string role) => !IsVisitor && role == Roles.Admin;
+        public bool Can(string permission) => !IsVisitor;
         public bool IsBranchLimited => false;
         public Guid? BranchId => null;
     }

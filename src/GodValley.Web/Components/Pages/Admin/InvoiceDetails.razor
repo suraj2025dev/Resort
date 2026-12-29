@@ -21,6 +21,7 @@ else
         <div class="d-flex gap-2">
             <a class="btn btn-ghost" href="admin/invoices"><i class="bi bi-arrow-left"></i> Invoices</a>
             @if (invoice.BookingId is not null && Can(Permissions.BookingsView)) { <a class="btn btn-ghost" href="admin/bookings/@invoice.BookingId">Booking</a> }
+            @if (invoice.FoodOrderId is not null && (Can(Permissions.OrdersCreate) || Can(Permissions.BillingTake))) { <a class="btn btn-ghost" href="admin/restaurant/orders/@invoice.FoodOrderId">Order</a> }
             @if (invoice.Status == InvoiceStatus.Paid && Can(Permissions.InvoicesVoid)) { <button class="btn btn-outline-danger" @onclick="() => voiding = true">Void</button> }
             <button class="btn btn-accent" @onclick="Print"><i class="bi bi-printer"></i> Print</button>
         </div>
@@ -98,7 +99,7 @@ else
 
     <Modal Show="voiding" ShowChanged="v => voiding = v" Title="Void invoice">
         <ChildContent>
-            <p class="small">Voiding keeps the invoice on record but removes it from revenue. @(invoice.BookingId is not null ? "The stay and its room service can then be billed again; only the advance counts as paid." : "The order is not reopened.")</p>
+            <p class="small">Voiding keeps the invoice on record but removes it from revenue. @(invoice.BookingId is not null ? "The stay and its room service can then be billed again; only the advance counts as paid." : "The order is open again, so it can be corrected and billed again, or cancelled.")</p>
             <label class="form-label" for="vd-reason">Reason</label>
             <input id="vd-reason" class="form-control" @bind="voidReason" />
         </ChildContent>

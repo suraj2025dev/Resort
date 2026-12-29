@@ -24,6 +24,7 @@ public static class DependencyInjection
         services.AddScoped<RoomService>();
         services.AddScoped<AvailabilityService>();
         services.AddScoped<BookingService>();
+        services.AddSingleton<OnlineBookingLimiter>();
         services.AddScoped<GodValley.Application.Features.Audit.ActivityLogService>();
         services.AddScoped<PackageService>();
         services.AddScoped<MenuService>();

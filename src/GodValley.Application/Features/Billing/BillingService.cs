@@ -231,6 +231,7 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
             var invoice = await db.Invoices.FirstOrDefaultAsync(i => i.Id == id, ct) ?? throw new NotFoundException("Invoice");
             invoice.Void(reason);
             if (invoice.BookingId is { } bookingId) await ReopenResortBillAsync(invoice, bookingId, ct);
+            else if (invoice.FoodOrderId is { } orderId) await ReopenOrderAsync(invoice, orderId, ct);
             await db.SaveChangesAsync(ct);
             return true;
         }, ct);
@@ -246,6 +247,15 @@ public class BillingService(IAppDbContext db, SettingsService settings, ICodeGen
         // By booking and not by invoice, because an order settled twice only remembers the last invoice.
         foreach (var o in await db.FoodOrders.Where(o => o.BookingId == bookingId && o.Status == FoodOrderStatus.Paid && o.InvoiceId != null).ToListAsync(ct))
             if (!await db.Invoices.AnyAsync(i => i.FoodOrderId == o.Id && i.Status == InvoiceStatus.Paid, ct)) o.ReopenOnRoomBill();
+    }
+
+    /// <summary>Lets a restaurant order be corrected and billed again, or cancelled.</summary>
+    private async Task ReopenOrderAsync(Invoice invoice, Guid orderId, CancellationToken ct)
+    {
+        // As with stays, older data can hold two paid invoices for one order.
+        if (await db.Invoices.AnyAsync(i => i.FoodOrderId == orderId && i.Id != invoice.Id && i.Status == InvoiceStatus.Paid, ct)) return;
+        var order = await db.FoodOrders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == orderId, ct);
+        if (order?.Status == FoodOrderStatus.Paid) order.Reopen();
     }
 
     /// <summary>Revenue from paid invoices between two resort-local dates (inclusive).</summary>

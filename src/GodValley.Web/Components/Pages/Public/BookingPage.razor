@@ -282,6 +282,8 @@ else
     [SupplyParameterFromQuery(Name = "rooms")] public int? QRooms { get; set; }
     [SupplyParameterFromQuery(Name = "package")] public Guid? QPackage { get; set; }
 
+    [CascadingParameter(Name = "VisitorAddress")] private string? VisitorAddress { get; set; }
+
     private SitePage? cms;
     private IReadOnlyList<LocationDto> locations = [];
     private Guid? locationId;
@@ -496,6 +498,7 @@ else
     {
         Source = BookingSource.Online,
         CustomerUserId = userId,
+        VisitorAddress = VisitorAddress,
         BranchId = locationId,
         Guest = guest,
         CheckIn = checkIn,

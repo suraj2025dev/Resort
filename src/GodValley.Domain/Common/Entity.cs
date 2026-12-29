@@ -19,20 +19,4 @@ public abstract class AuditableEntity : Entity
 }
 
 /// <summary>Root of a consistency boundary. Only aggregate roots are loaded and saved directly.</summary>
-public abstract class AggregateRoot : AuditableEntity
-{
-    private readonly List<IDomainEvent> _domainEvents = [];
-    public IReadOnlyCollection<IDomainEvent> DomainEvents => _domainEvents;
-    protected void Raise(IDomainEvent domainEvent) => _domainEvents.Add(domainEvent);
-    public void ClearDomainEvents() => _domainEvents.Clear();
-}
-
-public interface IDomainEvent
-{
-    DateTime OccurredAtUtc { get; }
-}
-
-public abstract record DomainEvent : IDomainEvent
-{
-    public DateTime OccurredAtUtc { get; init; } = DateTime.UtcNow;
-}
+public abstract class AggregateRoot : AuditableEntity;

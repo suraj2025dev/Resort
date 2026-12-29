@@ -74,13 +74,14 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
     }
 
     /// <summary>
-    /// Settling a bill also writes the invoice's lines and closes every dish. Those follow from the payment, which is logged
+    /// Settling a bill also writes the invoice's lines and closes every dish, and voiding it opens the dishes again. Those follow from the payment or the voiding, which is logged
     /// itself; listing them would put the cashier's name on dishes that others took, cooked and served.
     /// </summary>
     private static bool IsSideEffect(EntityEntry<Entity> e) => e.Entity switch
     {
         InvoiceLine => e.State == EntityState.Added,
-        FoodOrderItem i => e.State == EntityState.Modified && i.Status == FoodItemStatus.Completed,
+        FoodOrderItem i => e.State == EntityState.Modified
+                           && (i.Status == FoodItemStatus.Completed || e.OriginalValues.GetValue<FoodItemStatus>(nameof(i.Status)) == FoodItemStatus.Completed),
         _ => false,
     };
 

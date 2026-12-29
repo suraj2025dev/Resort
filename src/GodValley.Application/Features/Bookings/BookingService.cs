@@ -11,6 +11,7 @@ using GodValley.Application.Features.Tasks;
 using GodValley.Domain.Billing;
 using GodValley.Domain.Bookings;
 using GodValley.Domain.Packages;
+using GodValley.Domain.Restaurant;
 using GodValley.Domain.Rooms;
 using GodValley.Domain.Common;
 using GodValley.Domain.Notifications;
@@ -32,6 +33,7 @@ public class BookingService(
     TaskService tasks,
     ICustomerDirectory customers,
     ICurrentUser user,
+    OnlineBookingLimiter limiter,
     ILogger<BookingService> logger)
 {
     public const string CodePrefix = "GVR";
@@ -73,9 +75,13 @@ public class BookingService(
     {
         var guest = cmd.Guest.ToContact();
         var customer = await customers.GetAsync(cmd.CustomerUserId, ct);
+        // Anyone can book on the website without paying, so those bookings are limited and only hold their rooms for a while.
+        var byGuest = !user.Can(Permissions.BookingsManage);
+        if (byGuest) limiter.EnsureAllowed(cmd.VisitorAddress, clock.UtcNow);
         var code = await codes.NextAsync(CodePrefix, 6, ct);
         var booking = await db.RunExclusiveAsync("room-allocation", async () =>
         {
+            if (byGuest) await EnsureFewOnHoldAsync(guest, cmd.CustomerUserId, ct);
             var busy = await availability.BusyUnitIdsAsync(cmd.CheckIn, cmd.CheckOut, null, ct);
             var problems = new List<string>();
             var b = await BuildAsync(cmd, code, busy, guest, problems, ct, tracked: true);
@@ -83,10 +89,12 @@ public class BookingService(
             b.EnsureHasRooms();
             if (customer is not null) b.LinkToCustomer(customer.UserId, customer.Code);
             if (cmd.AdvancePayment > 0) b.RecordPayment(cmd.AdvancePayment, cmd.AdvancePaymentMethod);
+            if (byGuest) b.HoldUntil(clock.UtcNow + OnlineBookingLimits.Hold);
             db.Bookings.Add(b);
             await db.SaveChangesAsync(ct);
             return b;
         }, ct);
+        if (byGuest) limiter.Record(cmd.VisitorAddress, clock.UtcNow);
 
         // Saved separately, after the room lock is released.
         await NotifyAsync(booking, "New booking", ct);
@@ -94,6 +102,55 @@ public class BookingService(
         await db.SaveChangesAsync(ct);
         await TrySendConfirmationAsync(booking.Id, ct);
         return (booking.Id, booking.Code);
+    }
+
+    private async Task EnsureFewOnHoldAsync(ContactDetails guest, string? customerUserId, CancellationToken ct)
+    {
+        var onHold = await db.Bookings.IgnoreQueryFilters().AsNoTracking()
+            .Where(b => b.Status == BookingStatus.Pending && b.HoldUntilUtc != null && b.AmountPaid <= 0)
+            .Select(b => new { b.Guest.Email, b.Guest.Phone, b.CustomerUserId }).ToListAsync(ct);
+        var (email, phone) = (guest.Email?.ToLowerInvariant(), PhoneKey(guest.Phone));
+        var mine = onHold.Count(b => (email is not null && b.Email?.ToLowerInvariant() == email) || (phone is not null && PhoneKey(b.Phone) == phone)
+                                     || (customerUserId is not null && b.CustomerUserId == customerUserId));
+        if (mine >= OnlineBookingLimits.OnHoldPerGuest)
+            throw new DomainException($"You already have {mine} bookings waiting to be confirmed. Please contact us to book more.");
+    }
+
+    /// <summary>The last ten digits, so a number is the same with and without its country code.</summary>
+    private static string? PhoneKey(string? phone)
+    {
+        var digits = new string((phone ?? "").Where(char.IsAsciiDigit).ToArray());
+        return digits.Length == 0 ? null : digits[^Math.Min(10, digits.Length)..];
+    }
+
+    /// <summary>
+    /// Cancels bookings made on the website that nobody confirmed in time, so their rooms can be booked again. Runs in the
+    /// background, without a signed-in user. Returns how many it released.
+    /// </summary>
+    public async Task<int> ReleaseExpiredAsync(CancellationToken ct = default)
+    {
+        var now = clock.UtcNow;
+        var expired = await db.Bookings.AsNoTracking()
+            .Where(b => b.Status == BookingStatus.Pending && b.HoldUntilUtc <= now && b.AmountPaid <= 0)
+            .OrderBy(b => b.HoldUntilUtc).Select(b => b.Id).Take(200).ToListAsync(ct);
+        var released = 0;
+        foreach (var id in expired)
+        {
+            var booking = await db.RunExclusiveAsync("room-allocation", async () =>
+            {
+                var b = await db.Bookings.Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services).FirstAsync(b => b.Id == id, ct);
+                if (!b.IsOnHold) return null; // confirmed a moment ago
+                b.Cancel("Not confirmed in time", null, now);
+                await NotifyAsync(b, "Booking released, not confirmed in time", ct);
+                await tasks.SyncBookingAsync(b, ct);
+                await db.SaveChangesAsync(ct);
+                return b;
+            }, ct);
+            if (booking is null) continue;
+            released++;
+            await TrySendReleasedAsync(booking, ct);
+        }
+        return released;
     }
 
     private async Task<Booking> BuildAsync(PlaceBookingCommand cmd, string code, HashSet<Guid> busy, ContactDetails guest,
@@ -126,6 +183,14 @@ public class BookingService(
                 foreach (var u in units) busy.Add(u.Id);
             }
             catch (DomainException ex) { problems.Add(ex.Message); }
+        }
+
+        if (!user.Can(Permissions.BookingsManage))
+        {
+            if (cmd.Rooms.Sum(r => Math.Max(0, r.Quantity)) > OnlineBookingLimits.Rooms)
+                problems.Add($"Up to {OnlineBookingLimits.Rooms} rooms can be booked online. Please contact us for a larger group.");
+            if (stay.Nights > OnlineBookingLimits.Nights)
+                problems.Add($"Up to {OnlineBookingLimits.Nights} nights can be booked online. Please contact us for a longer stay.");
         }
 
         await SetBranchAsync(booking, cmd, offers, problems, ct);
@@ -263,7 +328,17 @@ public class BookingService(
         b.PaymentStatus, b.GrandTotal, b.AmountPaid, b.Source, b.CreatedAtUtc,
         b.Rooms.Select(r => new BookingRoomLineDto(r.RoomName, r.Quantity, r.RoomNumbers, r.RatePerNight, r.LineTotal(b.Nights))).ToList()) { BranchName = b.BranchName, CustomerCode = b.CustomerCode };
 
-    public Task ConfirmAsync(Guid id, CancellationToken ct = default) => MutateAsync(id, b => b.Confirm(), ct);
+    // Locked, so a booking can't be confirmed and released at the same moment.
+    public Task ConfirmAsync(Guid id, CancellationToken ct = default)
+    {
+        user.Demand(Denied, Permissions.BookingsManage);
+        return db.RunExclusiveAsync("room-allocation", async () =>
+        {
+            await MutateAsync(id, b => b.Confirm(), ct);
+            return true;
+        }, ct);
+    }
+
     public Task CheckInAsync(Guid id, CancellationToken ct = default) => CheckInAsync(id, b => b.CheckIn(clock.UtcNow), ct);
 
     /// <summary>Checks the guests in with the number of adults and children who actually arrived.</summary>
@@ -305,6 +380,10 @@ public class BookingService(
             // An advance that covers the stay is not enough: without the final bill there is no invoice, and room service stays unpaid.
             if (booking.Status == BookingStatus.CheckedIn && !await BillingService.IsBilledAsync(db, id, ct))
                 throw new DomainException("Prepare the final bill before check-out, also when nothing is left to pay.");
+            // Only an order whose own invoice was voided after the final bill can still be open here.
+            var unpaid = await db.FoodOrders.Where(o => o.BookingId == id && o.Status == FoodOrderStatus.Open).Select(o => o.Code).FirstOrDefaultAsync(ct);
+            if (booking.Status == BookingStatus.CheckedIn && unpaid is not null)
+                throw new DomainException($"Room service order {unpaid} is not paid yet. Settle or cancel it before check-out.");
             booking.CheckOut(clock.UtcNow);
             var unitIds = booking.RoomUnitIds;
             var rooms = await db.Rooms.Include(r => r.Units).Where(r => r.Units.Any(u => unitIds.Contains(u.Id))).ToListAsync(ct);
@@ -503,9 +582,29 @@ public class BookingService(
 
     private const string Denied = "You don't have access to manage bookings.";
 
+    private async Task TrySendReleasedAsync(Booking b, CancellationToken ct)
+    {
+        if (b.Guest.Email is null) return;
+        try
+        {
+            var profile = await settings.GetProfileAsync(ct);
+            await email.SendAsync(b.Guest.Email, $"Booking released #{b.Code}", $"""
+                <p>Dear {WebUtility.HtmlEncode(b.Guest.FullName)}, your booking <strong>#{b.Code}</strong> at {WebUtility.HtmlEncode(profile.Name)}
+                for {b.Stay.CheckIn:dd MMM yyyy} to {b.Stay.CheckOut:dd MMM yyyy} could not be confirmed in time, so its rooms were released.</p>
+                <p>If you still want to stay with us, please contact us or book again. We are sorry for the trouble.</p>
+                <p>{WebUtility.HtmlEncode(profile.Phones ?? "")}</p>
+                """, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not tell the guest that booking {BookingId} was released", b.Id);
+        }
+    }
+
     private Task NotifyAsync(Booking b, string what, CancellationToken ct) =>
         notifications.AddForPermissionAsync(Permissions.BookingsManage, b.BranchId, NotificationKind.Booking, $"{what}: {b.Guest.FullName}",
-            $"#{b.Code}, {b.Stay.CheckIn:dd MMM} to {b.Stay.CheckOut:dd MMM}{(b.BranchName is null ? "" : $", {b.BranchName}")}", $"admin/bookings/{b.Id}", ct: ct);
+            $"#{b.Code}, {b.Stay.CheckIn:dd MMM} to {b.Stay.CheckOut:dd MMM}{(b.BranchName is null ? "" : $", {b.BranchName}")}"
+            + (b is { IsOnHold: true, HoldUntilUtc: { } until } ? $". Confirm by {clock.ToLocal(until):dd MMM, h:mm tt} or its rooms are released" : ""), $"admin/bookings/{b.Id}", ct: ct);
 
     private async Task MutateAsync(Guid id, Action<Booking> action, CancellationToken ct, bool syncTasks = false)
     {
@@ -535,6 +634,7 @@ public class BookingService(
                 <table border="1" cellpadding="6" cellspacing="0"><tr><th>Room</th><th>Rooms</th><th>Guests</th></tr>{rows}</table>
                 {(b.PackageTitle is null ? "" : $"<p><strong>Package:</strong> {WebUtility.HtmlEncode(b.PackageTitle)}{(b.PackageContents.Length == 0 ? "" : ": " + WebUtility.HtmlEncode(b.PackageContents))}</p>")}
                 <p><strong>Grand total:</strong> NPR {b.GrandTotal:N2} (including service charge and VAT)</p>
+                {(b is { IsOnHold: true, HoldUntilUtc: { } until } ? $"<p>We are holding your rooms until <strong>{clock.ToLocal(until):dd MMM yyyy, h:mm tt}</strong> (Nepal time) while the resort confirms your booking. If it is not confirmed by then, the rooms are released.</p>" : "")}
                 <p>Payment is taken at the resort at check-in. Please show this email or your booking number on arrival.</p>
                 <p><a href="{WebUtility.HtmlEncode(links.ViewUrl(b.Code))}">View or manage your booking</a>. You can also open <em>My Booking</em> on our website and enter your booking number and this email address.</p>
                 <p>{WebUtility.HtmlEncode(branch?.Address ?? profile.Address ?? "")}<br/>{WebUtility.HtmlEncode(branch?.Phones ?? profile.Phones ?? "")}</p>

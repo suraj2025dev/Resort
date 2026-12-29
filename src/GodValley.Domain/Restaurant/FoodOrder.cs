@@ -26,6 +26,7 @@ public class FoodOrder : AggregateRoot, IBranchOwned
     public FoodOrderStatus Status { get; private set; } = FoodOrderStatus.Open;
     public string? CancellationReason { get; private set; }
     public string? CancellationRemarks { get; private set; }
+    /// <summary>The invoice that settled it. An open order keeps a voided one, which tells it apart from the order of the guests at the table now.</summary>
     public Guid? InvoiceId { get; private set; }
     /// <summary>Who took the order.</summary>
     public string? PlacedByUserId { get; private set; }
@@ -198,6 +199,14 @@ public class FoodOrder : AggregateRoot, IBranchOwned
         CompleteItems();
     }
 
+    /// <summary>Opens a paid order again, with its dishes served, because its invoice is voided. It can then be corrected and billed again, or cancelled.</summary>
+    public void Reopen()
+    {
+        if (Status != FoodOrderStatus.Paid) throw new DomainException($"Order {Code} is not paid.");
+        Status = FoodOrderStatus.Open;
+        foreach (var i in _items) i.Reopen();
+    }
+
     /// <summary>Puts a settled room-service order back on the room, because the final bill it was on is voided.</summary>
     public void ReopenOnRoomBill()
     {
@@ -299,6 +308,11 @@ public class FoodOrderItem : Entity
         ServedByUserId = null;
         ServedByName = null;
         ServedAtUtc = null;
+    }
+
+    internal void Reopen()
+    {
+        if (Status == FoodItemStatus.Completed) Status = FoodItemStatus.Served;
     }
 
     internal void SetStatus(FoodItemStatus status)
