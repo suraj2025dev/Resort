@@ -33,7 +33,7 @@
         </div>
         @if (Request is null)
         {
-            <StockLinesEditor Lines="lines" Items="items" ShowStock="true" />
+            <StockLinesEditor Lines="lines" Items="items" ShowStock="true" NoItems="There is nothing in stock at this branch." />
         }
         else
         {
@@ -100,7 +100,7 @@
     private async Task LoadBranchDataAsync()
     {
         receivers = await Run.Do((StockRequestService s) => s.ListReceiversAsync(input.BranchId));
-        if (Request is null) items = await Run.Do((InventoryService s) => s.ListOptionsAsync(input.BranchId));
+        if (Request is null) items = (await Run.Do((InventoryService s) => s.ListOptionsAsync(input.BranchId))).Where(i => i.QuantityOnHand > 0).ToList();
     }
 
     private async Task Save()

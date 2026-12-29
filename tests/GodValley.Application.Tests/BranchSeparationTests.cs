@@ -2,7 +2,6 @@ using GodValley.Application.Abstractions;
 using GodValley.Application.Features.Branches;
 using GodValley.Domain.Audit;
 using GodValley.Domain.Common;
-using GodValley.Domain.Inventory;
 using GodValley.Domain.Restaurant;
 using GodValley.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -61,10 +60,9 @@ public class BranchSeparationTests
     public async Task Staff_cannot_move_a_record_between_branches(bool toOwn)
     {
         await using var db = Context(new FakeUser(true, Dharan));
-        var item = new InventoryItem("RICE", "Rice", Guid.NewGuid(), null);
-        item.SetBranch(toOwn ? Pokhara : Dharan);
-        db.Attach(item);
-        item.SetBranch(toOwn ? Dharan : Pokhara);
+        var table = Table(toOwn ? Pokhara : Dharan);
+        db.Attach(table);
+        table.SetBranch(toOwn ? Dharan : Pokhara);
         await Assert.ThrowsAsync<DomainException>(() => db.SaveChangesAsync());
     }
 

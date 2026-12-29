@@ -116,7 +116,7 @@ Staff logins are created from **Staffs > Create Staff** (or later from the staff
 The role decides *what* someone can do, their branch decides *where*. Every staff member belongs to one branch and only sees and handles its bookings, table reservations, rooms, tables, orders, tickets, bills, revenue, stock, item requests, tasks, staff, activity log and notifications. Only the **Admin** role works across all branches; Admin pages have a branch filter. A changed branch applies right away, and the person's unfinished tasks move along, except tasks for a booking, which stay at the booking's branch and become unassigned.
 
 - Enforced in `AppDbContext`: a query filter on every `IBranchOwned` record, and a check on every save. New records that belong to a branch should implement `IBranchOwned`. Guests on the website and background work are not limited.
-- Room types, menu, packages, extra services, taxes, website content, vendors, customer accounts and roles are shared by the whole resort, so anyone whose role allows it can change them.
+- Room types, menu, packages, extra services, taxes, website content, inventory items, customer accounts and roles are shared by the whole resort, so anyone whose role allows it can change them.
 - Without an active branch the resort is one location and nobody is limited. The first active branch takes over all existing records and staff.
 
 Features are defined in `src/GodValley.Application/Abstractions/Permissions.cs`. Pages use the keys as authorization policies and the services check them again with `ICurrentUser.Demand`.
@@ -149,10 +149,13 @@ Features are defined in `src/GodValley.Application/Abstractions/Permissions.cs`.
 - Only roles with *Mark dishes served* (kitchen and waiters) can mark dishes served, and each dish keeps who served it. Putting a dish back to cooking and cancelling dishes or orders needs *Override cooking and served status* (Admin, Manager). An order can't be paid or charged to the room while a dish is still cooking.
 - Staff get **notifications** (the bell in the admin panel) for tasks assigned to them, item requests, new tickets, served or cancelled orders, new bookings and table reservations, rooms to clean and changes to their login, depending on their role.
 - Every create, change and delete is written to the **activity log** (Finance > Activity Log) with the user who did it. It can be searched and filtered by branch, staff member, department, record, action and date; the department is the one the person is in now. Invoice, order and booking pages show the whole history from the first dish or booking to the payment.
-- **Inventory**: items have a category (Inventory > Categories) and a unit, and are only the list of things that can be bought or asked for.
-  - *Purchases* are entered one supplier bill at a time, with all its items, discount and VAT. Every line gets a lot number (LOT000001). A bill can't be edited; a wrong one is voided with a reason, which takes its items out of stock again, unless they were already handed over. The same bill number of a vendor is refused within six months.
+- **Inventory**: items (Inventory > Items) are headings with a code, category and unit, shared by all branches. Stock, purchases, usage and requests belong to a branch; an item shows in a branch's stock from its first purchase on.
+  - *Vendors* serve one branch or all of them. Staff add vendors for their own branch; only the administrator can change which branch a vendor serves. Each vendor is registered for VAT, for PAN, or not registered.
+  - *Purchases* are entered one supplier bill at a time, with all its items. Every line gets a lot number (LOT000001). The vendor's registration suggests a VAT, PAN or estimated bill and rules out what the vendor can't give. An estimated bill is for the record only and may have no number.
+  - The discount is a percentage or an amount. VAT is only on VAT bills, can be left off, and is calculated after discount on the items ticked as taxed, at the rate in Settings > General. It can't be typed in; each bill keeps the rate it was recorded with.
+  - A bill can't be edited; a wrong one is voided with a reason, which takes its items out of stock again, unless they were already handed over. The same bill number of a vendor is refused within six months.
   - *Usage* is what the inventory manager hands over to a department, with the staff member who received it, the date and the time. Staff with *Request items* ask for items under **Inventory > Item Requests**; people with *Inventory* are notified and hand over all or part of it, or decline with a reason. Items can also be handed over without a request.
-  - Purchases from before bills became bills with one line. Older usage has no department or receiver.
+  - Purchases from before bills became bills with one line and no type. Older usage has no department or receiver.
 - Dates are shown in AD (Gregorian). Times use Nepal time (Asia/Kathmandu).
 
 ## Not in this release
