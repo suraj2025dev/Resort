@@ -34,6 +34,8 @@ public class StaffMember : AggregateRoot, IBranchOwned
     public string? UserName { get; private set; }
     /// <summary>Keys of features this person may use on top of their role.</summary>
     public List<string> ExtraPermissions { get; private set; } = [];
+    /// <summary>Keys of features this person may not use although their role includes them.</summary>
+    public List<string> RevokedPermissions { get; private set; } = [];
 
     public Branch? Branch { get; private set; }
     public Department? Department { get; private set; }
@@ -84,11 +86,14 @@ public class StaffMember : AggregateRoot, IBranchOwned
 
     public void SetPhoto(string? photo) => Photo = photo;
 
-    public void SetExtraPermissions(IEnumerable<string> permissions)
+    /// <summary>Sets what this person may do differently from their role: features on top of it, and features taken away from it.</summary>
+    public void SetPersonalAccess(IEnumerable<string> extra, IEnumerable<string> revoked)
     {
-        var next = permissions.Distinct().Order(StringComparer.Ordinal).ToList();
-        if (next.Count > 0 && UserId is null) throw new DomainException($"{FullName} has no login. Create one first.");
-        if (!next.SequenceEqual(ExtraPermissions)) ExtraPermissions = next;
+        var taken = revoked.Distinct().Order(StringComparer.Ordinal).ToList();
+        var given = extra.Distinct().Except(taken).Order(StringComparer.Ordinal).ToList();
+        if (given.Count + taken.Count > 0 && UserId is null) throw new DomainException($"{FullName} has no login. Create one first.");
+        if (!given.SequenceEqual(ExtraPermissions)) ExtraPermissions = given;
+        if (!taken.SequenceEqual(RevokedPermissions)) RevokedPermissions = taken;
     }
 
     public void LinkUser(string userId, string userName)

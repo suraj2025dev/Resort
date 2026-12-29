@@ -92,9 +92,10 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
         foreach (var p in entry.Properties.Where(p => p.IsModified && !Ignored.Contains(p.Metadata.Name) && !p.Metadata.IsShadowProperty()
                                                       && !(entry.Entity is PackageLine && p.Metadata.Name == nameof(PackageLine.DisplayOrder))))
         {
-            if (p.Metadata.Name is nameof(StaffRole.Permissions) or nameof(StaffMember.ExtraPermissions))
+            if (p.Metadata.Name is nameof(StaffRole.Permissions) or nameof(StaffMember.ExtraPermissions) or nameof(StaffMember.RevokedPermissions))
             {
-                if (AccessChange(p.OriginalValue as IEnumerable<string> ?? [], p.CurrentValue as IEnumerable<string> ?? []) is not { } change) continue;
+                if (AccessChange(p.OriginalValue as IEnumerable<string> ?? [], p.CurrentValue as IEnumerable<string> ?? [],
+                        p.Metadata.Name == nameof(StaffMember.RevokedPermissions)) is not { } change) continue;
                 if (sb.Length > 0) sb.Append("; ");
                 sb.Append(Friendly(p.Metadata.Name)).Append(": ").Append(change);
                 continue;
@@ -118,13 +119,13 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
     }
 
     /// <summary>Who may do what is spelled out in full: which features were given and which were taken away.</summary>
-    private static string? AccessChange(IEnumerable<string> before, IEnumerable<string> after)
+    private static string? AccessChange(IEnumerable<string> before, IEnumerable<string> after, bool revoked)
     {
         static string Labels(IEnumerable<string> keys) => string.Join(", ", keys.Select(k => Permissions.All.FirstOrDefault(p => p.Key == k)?.Label ?? k));
         var (old, now) = (before.ToHashSet(), after.ToHashSet());
         var (given, taken) = (now.Except(old).ToList(), old.Except(now).ToList());
         if (given.Count == 0 && taken.Count == 0) return null;
-        return string.Join("; ", new[] { given.Count > 0 ? "given " + Labels(given) : null, taken.Count > 0 ? "removed " + Labels(taken) : null }.OfType<string>());
+        return string.Join("; ", new[] { given.Count > 0 ? (revoked ? "revoked " : "given ") + Labels(given) : null, taken.Count > 0 ? (revoked ? "restored " : "removed ") + Labels(taken) : null }.OfType<string>());
     }
 
     /// <summary>A few headline values for a created or deleted record (status, amounts, quantities).</summary>

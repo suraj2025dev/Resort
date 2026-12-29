@@ -19,7 +19,8 @@ public class NotificationService(IAppDbContext db, IIdentityService identity, IR
     /// <summary>
     /// Notifies everyone who has the permission, from their role or personally, and who works at the branch the news is about; administrators hear about
     /// every branch. With <paramref name="skipRolesWith"/>, roles that also have that
-    /// permission are left out (managers can see the kitchen board without being told about each ticket). Someone given the permission personally is always told.
+    /// permission are left out (managers can see the kitchen board without being told about each ticket). Someone given the permission personally
+    /// is always told, and someone it was revoked from never.
     /// </summary>
     public async Task AddForPermissionAsync(string permission, Guid? branchId, NotificationKind kind, string title, string? message = null, string? link = null,
         string? skipRolesWith = null, CancellationToken ct = default)
@@ -29,6 +30,7 @@ public class NotificationService(IAppDbContext db, IIdentityService identity, IR
         var recipients = roles.Count == 0 ? [] : (await identity.ListUserIdsInRolesAsync(roles, ct)).ToHashSet();
         var extras = access.UsersWithExtra(permission);
         if (extras.Count > 0) recipients.UnionWith((await identity.ListUserIdsInRolesAsync(access.StaffRoles, ct)).Intersect(extras));
+        recipients.ExceptWith(access.UsersWithRevoked(permission));
         if (recipients.Count == 0) return;
         var admins = staffBranches.InUse ? (await identity.ListUserIdsInRolesAsync([Roles.Admin], ct)).ToHashSet() : [];
         foreach (var id in recipients)
