@@ -18,7 +18,7 @@
         }
         <div class="ms-auto d-flex flex-wrap gap-2">
             <BranchFilter Class="flex-shrink-0" @bind-Value="branchId" @bind-Value:after="Load" />
-            <input class="form-control" style="max-width:220px" placeholder="Search room, type or guest" @bind="search" @bind:event="oninput" @bind:after="Load" aria-label="Search rooms" />
+            <input class="form-control" style="width:220px" placeholder="Search room, type or guest" @bind="search" @bind:event="oninput" @bind:after="Load" aria-label="Search rooms" />
             @if (canManage) { <button class="btn btn-accent text-nowrap" @onclick="() => OpenEditor(null)"><i class="bi bi-plus-lg"></i> Add New Room</button> }
         </div>
     </div>
