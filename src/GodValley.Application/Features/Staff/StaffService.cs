@@ -8,30 +8,25 @@ using GodValley.Domain.Notifications;
 using GodValley.Domain.Staff;
 using GodValley.Domain.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace GodValley.Application.Features.Staff;
 
 public sealed record StaffRowDto(Guid Id, string Code, string FullName, string? Photo, string? Department, string? Designation, string? Branch,
-    string Email, string Phone, string? AlternatePhone, DateOnly JoinDate, EmploymentStatus Status, string? UserName);
+    string Email, string Phone, string? AlternatePhone, DateOnly JoinDate, EmploymentStatus Status, string? UserName)
+{
+    /// <summary>Back-office role of the login; empty for staff who have none.</summary>
+    public string? Role { get; init; }
+    public string? UserId { get; init; }
+}
 
+/// <summary>What the resort keeps about a staff member. The person fills in the rest (<see cref="StaffProfileInput"/>).</summary>
 public class StaffInput
 {
     public Guid? Id { get; set; }
     [Required(ErrorMessage = "Full name is mandatory"), StringLength(150)] public string FullName { get; set; } = "";
     [Required, EmailAddress] public string Email { get; set; } = "";
     [Required(ErrorMessage = "Contact is mandatory"), StringLength(30)] public string Phone { get; set; } = "";
-    public string? AlternatePhone { get; set; }
-    public Gender Gender { get; set; }
-    public MaritalStatus MaritalStatus { get; set; }
-    public string? BloodGroup { get; set; }
-    public DateOnly? DateOfBirth { get; set; }
-    public string? CitizenshipNumber { get; set; }
-    public string? PassportNumber { get; set; }
-    public string? DrivingLicenceNumber { get; set; }
-    public string? CurrentAddress { get; set; }
-    public string? PermanentAddress { get; set; }
-    public string? Bio { get; set; }
-    public string? Photo { get; set; }
     public Guid? BranchId { get; set; }
     public Guid? DepartmentId { get; set; }
     public Guid? DesignationId { get; set; }
@@ -44,7 +39,9 @@ public class StaffInput
     public bool CreateLogin { get; set; }
     /// <summary>True when the staff member already has a login (set when loading; not used when saving).</summary>
     public bool HasLogin { get; set; }
+    /// <summary>The email is used when this is empty.</summary>
     public string? UserName { get; set; }
+    /// <summary>Usually empty: the person then chooses their own through a password link.</summary>
     public string? Password { get; set; }
     public string? ConfirmPassword { get; set; }
     /// <summary>Back-office role of the login (one of the roles under Settings &gt; Roles).</summary>
@@ -53,7 +50,51 @@ public class StaffInput
     public IReadOnlyList<string> ExtraPermissions { get; set; } = [];
 }
 
-public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityService identity, StaffRoleService roles, IRoleAccess access,
+/// <summary>The part of the staff record that belongs to the person themselves.</summary>
+public class StaffProfileInput
+{
+    public string? Photo { get; set; }
+    public string? AlternatePhone { get; set; }
+    public Gender Gender { get; set; }
+    public MaritalStatus MaritalStatus { get; set; }
+    public string? BloodGroup { get; set; }
+    public DateOnly? DateOfBirth { get; set; }
+    public string? CitizenshipNumber { get; set; }
+    public string? PassportNumber { get; set; }
+    public string? DrivingLicenceNumber { get; set; }
+    public string? CurrentAddress { get; set; }
+    public string? PermanentAddress { get; set; }
+    public string? Bio { get; set; }
+    public List<ExperienceLine> Experience { get; set; } = [];
+    public List<EducationLine> Education { get; set; } = [];
+
+    public class ExperienceLine
+    {
+        public DateOnly? From { get; set; }
+        public DateOnly? To { get; set; }
+        public string? Designation { get; set; }
+        public string? Company { get; set; }
+        public string? Details { get; set; }
+        public bool IsEmpty => From is null && To is null && string.IsNullOrWhiteSpace(Designation + Company + Details);
+    }
+
+    public class EducationLine
+    {
+        public DateOnly? From { get; set; }
+        public DateOnly? To { get; set; }
+        public string? Course { get; set; }
+        public string? College { get; set; }
+        public bool IsEmpty => From is null && To is null && string.IsNullOrWhiteSpace(Course + College);
+    }
+}
+
+/// <summary>Everything the page about one staff member shows.</summary>
+public sealed record StaffDetailsDto(StaffMember Staff, string? Role, string? Supervisor);
+
+/// <summary>A link where a staff member chooses their password, and whether it was also emailed to them.</summary>
+public sealed record PasswordLinkDto(string Url, string Email, bool Emailed);
+
+public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityService identity, IEmailService email, ILogger<StaffService> logger, StaffRoleService roles, IRoleAccess access,
     NotificationService notifications, BranchService branches, IStaffBranches staffBranches, ICurrentUser user)
 {
     public async Task<PagedResult<StaffRowDto>> ListAsync(string? search, EmploymentStatus? status, Guid? departmentId, int page, int pageSize,
@@ -71,8 +112,10 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
         var total = await q.CountAsync(ct);
         var rows = await q.OrderBy(x => x.FullName).Page(page, pageSize)
             .Select(x => new StaffRowDto(x.Id, x.Code, x.FullName, x.Photo, x.Department!.Title, x.Designation!.Title, x.Branch!.Title, x.Email,
-                x.Phone, x.AlternatePhone, x.JoinDate, x.EmploymentStatus, x.UserName))
+                x.Phone, x.AlternatePhone, x.JoinDate, x.EmploymentStatus, x.UserName) { UserId = x.UserId })
             .ToListAsync(ct);
+        var given = await identity.GetStaffRolesAsync(rows.Select(r => r.UserId).OfType<string>().ToList(), ct);
+        rows = rows.ConvertAll(r => r with { Role = r.UserId is null ? null : given.GetValueOrDefault(r.UserId) });
         return new PagedResult<StaffRowDto>(rows, total, page, pageSize);
     }
 
@@ -87,16 +130,83 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
         db.StaffMembers.AsNoTracking().Include(s => s.Branch).Include(s => s.Department).Include(s => s.Designation)
             .FirstOrDefaultAsync(s => s.UserId == userId, ct);
 
+    public async Task<StaffDetailsDto?> GetDetailsAsync(Guid id, CancellationToken ct = default) => await DetailsAsync(await GetAsync(id, ct), ct);
+
+    /// <summary>The signed-in person's own record; empty for a login that isn't linked to a staff member.</summary>
+    public async Task<StaffDetailsDto?> GetMineAsync(CancellationToken ct = default) => user.UserId is not { } id ? null
+        : await DetailsAsync(await db.StaffMembers.IgnoreQueryFilters().AsNoTracking().Include(s => s.Branch).Include(s => s.Department)
+            .Include(s => s.Designation).FirstOrDefaultAsync(s => s.UserId == id, ct), ct);
+
+    public async Task<string?> GetMyPhotoAsync(CancellationToken ct = default) => user.UserId is not { } id ? null
+        : await db.StaffMembers.IgnoreQueryFilters().Where(s => s.UserId == id).Select(s => s.Photo).FirstOrDefaultAsync(ct);
+
+    private async Task<StaffDetailsDto?> DetailsAsync(StaffMember? staff, CancellationToken ct)
+    {
+        if (staff is null) return null;
+        // The supervisor can work at another branch.
+        var supervisor = staff.SupervisorId is not { } s ? null
+            : await db.StaffMembers.IgnoreQueryFilters().Where(x => x.Id == s).Select(x => x.FullName).FirstOrDefaultAsync(ct);
+        return new StaffDetailsDto(staff, staff.UserId is null ? null : await identity.GetStaffRoleAsync(staff.UserId), supervisor);
+    }
+
+    /// <summary>Saves what the signed-in person filled in about themselves. It never touches their name, email, contact or official details.</summary>
+    public async Task SaveMyProfileAsync(StaffProfileInput input, CancellationToken ct = default)
+    {
+        var id = user.UserId ?? throw new DomainException("Sign in first.");
+        var staff = await db.StaffMembers.IgnoreQueryFilters().FirstOrDefaultAsync(s => s.UserId == id, ct)
+            ?? throw new DomainException("Your login isn't linked to a staff record. Ask an administrator to create one.");
+        if (input.DateOfBirth > DateOnly.FromDateTime(DateTime.UtcNow)) throw new DomainException("Date of birth can't be in the future.");
+        staff.UpdateProfile(input.AlternatePhone, input.Gender, input.MaritalStatus, input.BloodGroup, input.DateOfBirth, input.CitizenshipNumber,
+            input.PassportNumber, input.DrivingLicenceNumber, input.CurrentAddress, input.PermanentAddress, input.Bio,
+            input.Experience.Where(e => !e.IsEmpty).Select(e => new StaffExperience(
+                e.From ?? throw new DomainException("Choose when each job in your experience started."), e.To, e.Designation ?? "", e.Company ?? "", e.Details)),
+            input.Education.Where(e => !e.IsEmpty).Select(e => new StaffEducation(
+                e.From ?? throw new DomainException("Choose when each course in your education started."), e.To, e.Course ?? "", e.College ?? "")));
+        staff.SetPhoto(input.Photo);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Makes a link where the person chooses their own password, and emails it when a mail server is set up. The link is also returned,
+    /// so it can be handed over another way.
+    /// </summary>
+    public async Task<PasswordLinkDto> SendPasswordLinkAsync(Guid staffId, string siteUrl, CancellationToken ct = default)
+    {
+        user.Demand(Denied, Permissions.StaffManage);
+        var staff = await db.StaffMembers.AsNoTracking().FirstOrDefaultAsync(s => s.Id == staffId, ct) ?? throw new NotFoundException("Staff member");
+        if (staff.UserId is null) throw new DomainException("This staff member has no login.");
+        if (staff.EmploymentStatus == EmploymentStatus.Resigned) throw new DomainException("Resigned staff can't sign in.");
+        EnsureCanManage(await identity.GetStaffRoleAsync(staff.UserId), staff);
+        // The page asks for the email of the login, which can differ from the staff record for older logins.
+        var address = (await identity.GetProfileAsync(staff.UserId))?.Email is { Length: > 0 } login ? login : staff.Email;
+        var url = $"{siteUrl.TrimEnd('/')}/Account/ResetPassword?email={Uri.EscapeDataString(address)}&code={await identity.CreatePasswordCodeAsync(staff.UserId)}";
+        if (!email.IsConfigured) return new PasswordLinkDto(url, address, false);
+        try
+        {
+            var name = System.Net.WebUtility.HtmlEncode(staff.FullName);
+            await email.SendAsync(address, "Your God Valley Resort staff login", $"""
+                <p>Hello {name},</p>
+                <p>You have a staff login at God Valley Resort. <a href="{System.Net.WebUtility.HtmlEncode(url)}">Choose your password</a> to start.
+                The link works for one day.</p>
+                <p>Sign in with this email address, then complete your profile and add your picture.</p>
+                """, ct);
+            return new PasswordLinkDto(url, address, true);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The login exists either way; the link can still be handed over.
+            logger.LogWarning(ex, "The password link for staff {Code} could not be emailed", staff.Code);
+            return new PasswordLinkDto(url, address, false);
+        }
+    }
+
     public async Task<StaffInput> GetInputAsync(Guid id, CancellationToken ct = default)
     {
         var s = await db.StaffMembers.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Staff member");
         var role = s.UserId is null ? null : await identity.GetStaffRoleAsync(s.UserId);
         return new StaffInput
         {
-            Id = s.Id, FullName = s.FullName, Email = s.Email, Phone = s.Phone, AlternatePhone = s.AlternatePhone, Gender = s.Gender,
-            MaritalStatus = s.MaritalStatus, BloodGroup = s.BloodGroup, DateOfBirth = s.DateOfBirth, CitizenshipNumber = s.CitizenshipNumber,
-            PassportNumber = s.PassportNumber, DrivingLicenceNumber = s.DrivingLicenceNumber, CurrentAddress = s.CurrentAddress,
-            PermanentAddress = s.PermanentAddress, Bio = s.Bio, Photo = s.Photo, BranchId = s.BranchId, DepartmentId = s.DepartmentId,
+            Id = s.Id, FullName = s.FullName, Email = s.Email, Phone = s.Phone, BranchId = s.BranchId, DepartmentId = s.DepartmentId,
             DesignationId = s.DesignationId, SupervisorId = s.SupervisorId, JoinDate = s.JoinDate, EmploymentStatus = s.EmploymentStatus,
             MonthlySalary = s.MonthlySalary, UserName = s.UserName, HasLogin = s.UserId is not null, Role = role ?? Roles.Staff,
             ExtraPermissions = s.ExtraPermissions,
@@ -112,9 +222,11 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
         if (!(user.IsInRole(Roles.Admin) && input.Role == Roles.Admin && (input.HasLogin || input.CreateLogin)) || input.BranchId is not null)
             input.BranchId = await branches.RequireAsync(input.BranchId, "this staff member", ct);
         StaffMember staff;
+        var newEmail = input.Email.Trim();
+        if (await db.StaffMembers.IgnoreQueryFilters().AnyAsync(s => s.Id != input.Id && s.Email.ToLower() == newEmail.ToLower(), ct))
+            throw new DomainException("A staff member with this email already exists.");
         if (input.Id is null)
         {
-            if (await db.StaffMembers.IgnoreQueryFilters().AnyAsync(s => s.Email == input.Email.Trim(), ct)) throw new DomainException("A staff member with this email already exists.");
             staff = new StaffMember(await codes.NextAsync("S", 5, ct), input.FullName, input.Email, input.Phone, input.JoinDate);
             db.StaffMembers.Add(staff);
         }
@@ -129,26 +241,36 @@ public class StaffService(IAppDbContext db, ICodeGenerator codes, IIdentityServi
             EnsureCanManage(await identity.GetStaffRoleAsync(staff.UserId), staff);
         }
 
-        staff.UpdatePersonal(input.FullName, input.Email, input.Phone, input.AlternatePhone, input.Gender, input.MaritalStatus, input.BloodGroup,
-            input.DateOfBirth, input.CitizenshipNumber, input.PassportNumber, input.DrivingLicenceNumber, input.CurrentAddress,
-            input.PermanentAddress, input.Bio);
+        // People sign in and get their password link with the email, so changing it needs the same access as managing the login.
+        var contactChanged = (staff.FullName, staff.Email, staff.Phone) != (input.FullName.Trim(), newEmail, input.Phone.Trim());
+        if (staff.UserId is not null && staff.Email != newEmail) EnsureCanManage(await identity.GetStaffRoleAsync(staff.UserId), staff);
+        var oldEmail = staff.Email;
+        staff.UpdateContact(input.FullName, input.Email, input.Phone);
         staff.UpdateOfficial(input.BranchId, input.DepartmentId, input.DesignationId, input.SupervisorId, input.JoinDate, input.EmploymentStatus,
             input.MonthlySalary);
-        staff.SetPhoto(input.Photo);
 
         if (input.CreateLogin && staff.UserId is null)
         {
             EnsureCanAssign(input.Role);
-            if (string.IsNullOrWhiteSpace(input.UserName)) throw new DomainException("Username is required to create a login.");
-            if (string.IsNullOrWhiteSpace(input.Password) || input.Password != input.ConfirmPassword)
-                throw new DomainException("Password and confirm password must match.");
-            var result = await identity.CreateUserAsync(input.UserName.Trim(), input.Email.Trim(), input.Password, input.FullName, input.Phone,
-                input.Role, ct);
+            var userName = string.IsNullOrWhiteSpace(input.UserName) ? staff.Email : input.UserName.Trim();
+            var password = string.IsNullOrWhiteSpace(input.Password) ? null : input.Password;
+            if (password is not null && password != input.ConfirmPassword) throw new DomainException("Password and confirm password must match.");
+            var result = await identity.CreateUserAsync(userName, staff.Email, password, staff.FullName, staff.Phone, input.Role, ct);
             if (!result.Succeeded) throw new DomainException(string.Join(" ", result.Errors));
-            staff.LinkUser(result.UserId!, input.UserName.Trim());
+            staff.LinkUser(result.UserId!, userName);
+            notifications.AddForUser(staff.UserId, NotificationKind.Account, "Welcome to the team",
+                "Please complete your profile and add your picture.", "admin/profile/edit");
         }
         else if (staff.UserId is not null && input.Id is not null)
         {
+            if (contactChanged)
+            {
+                // A username that was the email follows it.
+                var userName = staff.UserName == oldEmail ? staff.Email : staff.UserName!;
+                var updated = await identity.UpdateLoginAsync(staff.UserId, userName, staff.Email == oldEmail ? null : staff.Email, staff.FullName, staff.Phone);
+                if (!updated.Succeeded) throw new DomainException(string.Join(" ", updated.Errors));
+                staff.LinkUser(staff.UserId, userName);
+            }
             // Existing login: keep its role in step with the form.
             var current = await identity.GetStaffRoleAsync(staff.UserId);
             if (current != input.Role)

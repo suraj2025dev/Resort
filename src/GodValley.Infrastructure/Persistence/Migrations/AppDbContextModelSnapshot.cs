@@ -2241,6 +2241,12 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("Education")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -2248,6 +2254,12 @@ namespace GodValley.Infrastructure.Persistence.Migrations
 
                     b.Property<int>("EmploymentStatus")
                         .HasColumnType("integer");
+
+                    b.Property<string>("Experience")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
 
                     b.PrimitiveCollection<List<string>>("ExtraPermissions")
                         .IsRequired()

@@ -231,6 +231,49 @@ h1:focus { outline: none; }
 .cal-event.cat-resort { background: #2c8a57; }
 .cal-event.done { opacity: .55; text-decoration: line-through; }
 
+/* Staff profile (Figma: DASHBOARD PROFILE ADMIN) --------------------------- */
+.staff-thumb { width: 42px; height: 42px; flex-shrink: 0; border-radius: 8px; object-fit: cover; background: var(--ad-panel-2); color: var(--ad-text); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: .85rem; }
+.sp-welcome { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0 1.6rem; text-align: center; margin: .2rem 0 1.4rem; line-height: 1.25; }
+.sp-hello, .sp-glad { font-family: 'Caveat', cursive; font-size: 1.6rem; }
+.sp-to, .sp-resort { font-family: 'Carattere', cursive; }
+.sp-to { font-size: 2rem; } .sp-resort { font-size: clamp(2rem, 3.4vw, 3rem); }
+.sp-glad { flex-basis: 100%; }
+.staff-profile { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 1.4rem; align-items: start; font-family: 'Overlock', 'Lato', sans-serif; }
+.sp-person, .sp-about { background: var(--ad-panel); border: 1px solid var(--ad-border); border-radius: 10px; }
+.sp-person { text-align: center; padding-bottom: 1.4rem; overflow: hidden; }
+.sp-head { background: #3a4256; padding: 1.4rem 1rem 5.6rem; }
+.sp-name { font-family: 'Charmonman', cursive; font-weight: 700; font-size: 1.75rem; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
+.sp-role { font-weight: 700; font-size: 1.25rem; }
+.sp-photo { display: block; width: 160px; height: 160px; margin: -4.6rem auto 1.2rem; border-radius: 20px; object-fit: cover; background: #273045; }
+.sp-initials { display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 3rem; color: var(--ad-muted); }
+.sp-contact { list-style: none; margin: 0; padding: 0 1rem; font-weight: 700; letter-spacing: .04em; line-height: 2; overflow-wrap: anywhere; }
+.admin-shell .sp-contact a { color: inherit; text-decoration: none; }
+.admin-shell .sp-contact a:hover { text-decoration: underline; }
+.sp-code { color: var(--ad-muted); font-size: .9rem; margin-top: .5rem; }
+.sp-about { padding: 1rem 1.6rem 1.8rem; }
+.sp-about-head { position: relative; border-bottom: 1px solid #b4b4b4; padding: 0 2.5rem .5rem; text-align: center; }
+.sp-about-head h2 { font-weight: 700; font-size: 1.35rem; margin: 0; }
+.admin-shell .sp-edit { position: absolute; right: 0; top: 0; color: #fff; font-size: 1.35rem; line-height: 1; }
+.admin-shell .sp-edit:hover { color: var(--ad-accent); }
+.sp-login { display: flex; flex-wrap: wrap; gap: .3rem 1.5rem; padding: .8rem 0 .2rem; overflow-wrap: anywhere; }
+.sp-link { background: none; border: 0; padding: 0; color: #fff; font-weight: 700; letter-spacing: .06em; text-decoration: underline; }
+.sp-link:hover { color: var(--ad-accent); }
+.sp-facts { display: flex; flex-wrap: wrap; gap: .8rem 1.7rem; margin: 0; padding: .8rem 0; }
+.sp-facts > div { min-width: 80px; max-width: 200px; } .sp-facts dt { font-weight: 700; } .sp-facts dd { margin: .1rem 0 0; font-size: .92rem; color: #d5d9e2; overflow-wrap: anywhere; }
+.sp-facts + .sp-facts, .sp-block { border-top: 1px dotted #8b93a7; }
+.sp-block { padding: .9rem 0 .5rem; }
+.sp-block h3 { font-weight: 700; font-size: 1.02rem; margin: 0 0 .3rem; }
+.sp-block ul { margin: 0; padding-left: 1.3rem; font-size: .92rem; line-height: 1.6; }
+.sp-bio { white-space: pre-line; font-size: .92rem; line-height: 1.5; overflow-wrap: anywhere; }
+.sp-none { color: var(--ad-muted); font-size: .92rem; margin: 0; }
+.staff-form h2 { font-size: 1rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; margin: 1.6rem 0 .7rem; padding-top: 1rem; border-top: 1px solid var(--ad-border); }
+.staff-form .image-upload { width: 180px; } .staff-form .thumb { width: 140px; height: 140px; }
+.staff-line { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-end; margin-bottom: .7rem; }
+.staff-line label { flex: 1 1 140px; min-width: 0; } .staff-line label.wide { flex-basis: 200px; }
+.staff-line .form-label { display: block; }
+.admin-shell .form-text { color: var(--ad-muted); }
+@media (max-width: 1100px) { .staff-profile { grid-template-columns: 1fr; } }
+
 /* Website CMS -------------------------------------------------------------- */
 .cms-editor { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 1.5rem; align-items: start; font-family: 'Overlock', 'Lato', sans-serif; }
 .cms-preview { position: sticky; top: 1rem; height: calc(100vh - 2rem); min-height: 480px; overflow: hidden; background: #1a202e; border-radius: 10px; }

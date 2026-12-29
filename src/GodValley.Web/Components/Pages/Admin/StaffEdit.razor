@@ -17,23 +17,13 @@
     <div class="row g-3">
         <div class="col-xl-8">
             <div class="panel">
-                <h2 class="h6 mb-3">Personal information</h2>
+                <h2 class="h6 mb-3">Contact</h2>
                 <div class="row g-2">
-                    <div class="col-md-6"><label class="form-label" for="st-name">Full name *</label><InputText id="st-name" class="form-control" @bind-Value="input.FullName" /><ValidationMessage For="() => input.FullName" /></div>
-                    <div class="col-md-6"><label class="form-label" for="st-email">Email *</label><InputText id="st-email" class="form-control" @bind-Value="input.Email" /><ValidationMessage For="() => input.Email" /></div>
+                    <div class="col-md-4"><label class="form-label" for="st-name">Full name *</label><InputText id="st-name" class="form-control" @bind-Value="input.FullName" /><ValidationMessage For="() => input.FullName" /></div>
+                    <div class="col-md-4"><label class="form-label" for="st-email">Email *</label><InputText id="st-email" class="form-control" @bind-Value="input.Email" /><ValidationMessage For="() => input.Email" /></div>
                     <div class="col-md-4"><label class="form-label" for="st-ph">Contact *</label><InputText id="st-ph" class="form-control" @bind-Value="input.Phone" /><ValidationMessage For="() => input.Phone" /></div>
-                    <div class="col-md-4"><label class="form-label" for="st-ph2">Alternate contact</label><InputText id="st-ph2" class="form-control" @bind-Value="input.AlternatePhone" /></div>
-                    <div class="col-md-4"><label class="form-label" for="st-dob">Date of birth</label><InputDate id="st-dob" class="form-control" @bind-Value="input.DateOfBirth" /></div>
-                    <div class="col-md-4"><label class="form-label" for="st-gen">Gender</label><InputSelect id="st-gen" class="form-select" @bind-Value="input.Gender">@foreach (var g in Enum.GetValues<Gender>()) { <option value="@g">@g</option> }</InputSelect></div>
-                    <div class="col-md-4"><label class="form-label" for="st-mar">Marital status</label><InputSelect id="st-mar" class="form-select" @bind-Value="input.MaritalStatus">@foreach (var m in Enum.GetValues<MaritalStatus>()) { <option value="@m">@m</option> }</InputSelect></div>
-                    <div class="col-md-4"><label class="form-label" for="st-bg">Blood group</label><InputText id="st-bg" class="form-control" @bind-Value="input.BloodGroup" /></div>
-                    <div class="col-md-4"><label class="form-label" for="st-cit">Citizenship no.</label><InputText id="st-cit" class="form-control" @bind-Value="input.CitizenshipNumber" /></div>
-                    <div class="col-md-4"><label class="form-label" for="st-pp">Passport no.</label><InputText id="st-pp" class="form-control" @bind-Value="input.PassportNumber" /></div>
-                    <div class="col-md-4"><label class="form-label" for="st-dl">Driving licence no.</label><InputText id="st-dl" class="form-control" @bind-Value="input.DrivingLicenceNumber" /></div>
-                    <div class="col-md-6"><label class="form-label" for="st-ca">Current address</label><InputText id="st-ca" class="form-control" @bind-Value="input.CurrentAddress" /></div>
-                    <div class="col-md-6"><label class="form-label" for="st-pa">Permanent address</label><InputText id="st-pa" class="form-control" @bind-Value="input.PermanentAddress" /></div>
-                    <div class="col-12"><label class="form-label" for="st-bio">Bio</label><InputTextArea id="st-bio" class="form-control" rows="3" @bind-Value="input.Bio" /></div>
                 </div>
+                <div class="form-text">They sign in with this email. Their picture and the rest of their profile are filled in by the staff member after signing in.</div>
             </div>
             <div class="panel mt-3">
                 <h2 class="h6 mb-3">Official information</h2>
@@ -50,11 +40,7 @@
         </div>
         <div class="col-xl-4">
             <div class="panel">
-                <h2 class="h6 mb-3">Photo</h2>
-                <ImageUpload Images="photos" ImagesChanged="v => { photos = v; input.Photo = v.FirstOrDefault(); }" Max="1" Folder="staff" />
-            </div>
-            <div class="panel mt-3">
-                <h2 class="h6 mb-3">Back-office login</h2>
+                <h2 class="h6 mb-3">Role and login</h2>
                 @if (input.HasLogin && Id is not null)
                 {
                     <p class="small">Username: <strong>@input.UserName</strong></p>
@@ -68,24 +54,36 @@
                         <div class="mb-3">
                             <div class="form-label mb-1">Extra access</div>
                             <div class="small">@(input.ExtraPermissions.Count == 0 ? "None. Only what the role includes." : string.Join(", ", Permissions.All.Where(p => input.ExtraPermissions.Contains(p.Key)).Select(p => p.Label)))</div>
-                            @if (Can(Permissions.RolesManage)) { <a class="small" href="admin/settings/roles?staff=@Id">Change extra access</a> }
+                            @if (Can(Permissions.RolesManage)) { <a class="small text-accent" href="admin/settings/roles?staff=@Id">Change extra access</a> }
                         </div>
                     }
-                    <label class="form-label" for="st-np">Reset password</label>
-                    <div class="d-flex gap-2"><input id="st-np" type="password" class="form-control" @bind="newPassword" autocomplete="new-password" /><button type="button" class="btn btn-ghost" @onclick="ResetPassword">Reset</button></div>
+                    @if (input.EmploymentStatus != EmploymentStatus.Resigned)
+                    {
+                        <div class="mb-3">
+                            <div class="form-label mb-1">Password link</div>
+                            @if (link is null)
+                            {
+                                <button type="button" class="btn btn-sm btn-ghost" disabled="@Busy" @onclick="CreateLink"><i class="bi bi-link-45deg"></i> Create a link to choose a password</button>
+                            }
+                            else
+                            {
+                                <input class="form-control form-control-sm" readonly value="@link.Url" aria-label="Password link" />
+                                <div class="form-text">@(link.Emailed ? $"Also emailed to {link.Email}." : "It could not be emailed, so copy it and send it to them.") It works once, for one day. Only share it with @input.FullName.</div>
+                            }
+                        </div>
+                    }
+                    <label class="form-label" for="st-np">Or set a password for them</label>
+                    <div class="d-flex gap-2"><input id="st-np" type="password" class="form-control" @bind="newPassword" autocomplete="new-password" /><button type="button" class="btn btn-ghost" disabled="@Busy" @onclick="ResetPassword">Reset</button></div>
                 }
                 else
                 {
-                    <label class="form-check mb-2"><InputCheckbox class="form-check-input" @bind-Value="input.CreateLogin" /> Create a login for this staff member</label>
+                    @if (Id is not null) { <label class="form-check mb-2"><InputCheckbox class="form-check-input" @bind-Value="input.CreateLogin" /> Create a login for this staff member</label> }
                     @if (input.CreateLogin)
                     {
-                        <div class="mb-2"><label class="form-label" for="st-un">Username</label><InputText id="st-un" class="form-control" @bind-Value="input.UserName" autocomplete="off" /></div>
-                        <div class="mb-2"><label class="form-label" for="st-pw">Password</label><InputText id="st-pw" type="password" class="form-control" @bind-Value="input.Password" autocomplete="new-password" /></div>
-                        <div class="mb-2"><label class="form-label" for="st-cpw">Confirm password</label><InputText id="st-cpw" type="password" class="form-control" @bind-Value="input.ConfirmPassword" autocomplete="new-password" /></div>
                         <label class="form-label" for="st-role-new">Role</label>
                         <InputSelect id="st-role-new" class="form-select" @bind-Value="input.Role">@foreach (var r in RoleNames) { <option value="@r">@r</option> }</InputSelect>
-                        <div class="form-text">@RoleHelp @if (Can(Permissions.RolesManage)) { <a href="admin/settings/roles">Create or change roles</a> }</div>
-                        <div class="small text-muted-2 mt-1">Passwords need at least 8 characters with upper and lower case letters and a digit.</div>
+                        <div class="form-text">@RoleHelp @if (Can(Permissions.RolesManage)) { <a class="text-accent" href="admin/settings/roles">Create or change roles</a> }</div>
+                        <div class="form-text">Saving also makes a link where they choose their own password. If it can't be emailed, the staff list tells you and you can send it yourself.</div>
                     }
                 }
             </div>
@@ -96,20 +94,16 @@
         </div>
     </div>
 </EditForm>
-<SuccessDialog Show="created" ShowChanged="v => created = v" OnOk='() => Nav.NavigateTo("admin/staff")'>Staff @createdName created successfully.</SuccessDialog>
-
 @code {
     [Parameter] public Guid? Id { get; set; }
 
     private StaffInput input = new();
-    private List<string> photos = [];
     private List<Branch> branches = [];
     private List<Department> departments = [];
     private List<Designation> designations = [];
     private List<StaffMember> supervisors = [];
     private IReadOnlyList<StaffRoleDto> roles = [];
-    private bool created;
-    private string? createdName;
+    private PasswordLinkDto? link;
     private string? newPassword;
 
     /// <summary>Roles this user may give, plus the one the staff member already has.</summary>
@@ -118,6 +112,7 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        link = null;
         roles = await Run.Do((StaffRoleService s) => s.ListAssignableAsync());
         branches = await Run.Do((GodValley.Application.Features.Branches.BranchService s) => s.ListMineAsync());
         departments = await Run.Do((StaffService s) => s.ListDepartmentsAsync());
@@ -127,25 +122,31 @@
         {
             var id = Id.Value;
             input = await Run.Do((StaffService s) => s.GetInputAsync(id));
-            photos = input.Photo is null ? [] : [input.Photo];
         }
-        else input = new StaffInput { JoinDate = Clock.Today, BranchId = branches.Count == 1 ? branches[0].Id : null };
+        else input = new StaffInput { CreateLogin = true, JoinDate = Clock.Today, BranchId = branches.Count == 1 ? branches[0].Id : null };
     }
 
     private async Task Save()
     {
-        (Guid Id, string Name) r = default;
-        if (await Attempt(async () => r = await Run.Do((StaffService s) => s.SaveAsync(input)), Id is null ? null : "Staff details saved."))
+        var newLogin = input.CreateLogin && !input.HasLogin;
+        (Guid Id, string Name) saved = default;
+        if (!await Attempt(async () => saved = await Run.Do((StaffService s) => s.SaveAsync(input)))) return;
+        var message = $"{saved.Name} was {(Id is null ? "added" : "saved")}.";
+        if (newLogin && input.EmploymentStatus != EmploymentStatus.Resigned)
         {
-            if (Id is null) { createdName = r.Name; created = true; }
-            else if (input.CreateLogin)
-            {
-                // A login was just added: reload so the panel switches to the reset-password view.
-                var id = Id.Value;
-                input = await Run.Do((StaffService s) => s.GetInputAsync(id));
-                SuccessMessage = "Staff details saved and login created.";
-            }
+            // The person is saved by now, so a problem with the link must not keep the form open: it would add them twice.
+            PasswordLinkDto? sent = null;
+            await Attempt(async () => sent = await Run.Do((StaffService s) => s.SendPasswordLinkAsync(saved.Id, Nav.BaseUri)));
+            message += sent is { Emailed: true } ? $" A link to choose their password was emailed to {sent.Email}."
+                : " The email with their password link could not be sent. Open Edit on their row to create a link and send it to them yourself.";
         }
+        GoTo("admin/staff", message);
+    }
+
+    private async Task CreateLink()
+    {
+        var id = Id!.Value;
+        await Attempt(async () => link = await Run.Do((StaffService s) => s.SendPasswordLinkAsync(id, Nav.BaseUri)));
     }
 
     private async Task ResetPassword()

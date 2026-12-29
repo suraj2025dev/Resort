@@ -1,0 +1,112 @@
+@using GodValley.Domain.Staff
+
+@* The profile of the Figma design ("DASHBOARD PROFILE ADMIN"): the person on the left, everything about them on the right. *@
+<div class="staff-profile">
+    <section class="sp-person" aria-label="@name">
+        <div class="sp-head">
+            <h1 class="sp-name">@name</h1>
+            <div class="sp-role">@(Staff?.Designation?.Title ?? Role ?? "Staff")</div>
+        </div>
+        @if (Staff?.Photo is { } photo) { <img class="sp-photo" src="@photo" alt="Picture of @name" /> }
+        else { <div class="sp-photo sp-initials" aria-hidden="true">@Fmt.Initials(name)</div> }
+        <ul class="sp-contact">
+            @if (Staff?.CurrentAddress is { } address) { <li>@address</li> }
+            @if (Phone is { Length: > 0 }) { <li><a href="tel:@Phone">@Phone</a></li> }
+            @if (Staff?.AlternatePhone is { } other) { <li><a href="tel:@other">@other</a></li> }
+            @if (Email is { Length: > 0 }) { <li><a href="mailto:@Email">@Email</a></li> }
+            @if (Staff?.BloodGroup is { } blood) { <li>Blood Group: @blood</li> }
+            @if (Staff is not null) { <li>Join Date: @Fmt.Date(Staff.JoinDate)</li> }
+        </ul>
+        @if (Staff is not null) { <div class="sp-code">@Staff.Code</div> }
+    </section>
+
+    <section class="sp-about">
+        <div class="sp-about-head">
+            <h2><i class="bi bi-person" aria-hidden="true"></i> About Me</h2>
+            @if (EditUrl is not null) { <a class="sp-edit" href="@EditUrl" title="@EditTitle" aria-label="@EditTitle"><i class="bi bi-pencil-square"></i></a> }
+        </div>
+        <div class="sp-login">
+            <span><strong>Username:</strong> @(UserName ?? "No login")</span>
+            @if (Role is not null) { <span><strong>Role:</strong> @Role</span> }
+            <span class="ms-auto">@Actions</span>
+        </div>
+        <dl class="sp-facts">
+            @Fact("Full Name", name)
+            @Fact("Contact", Phone)
+            @Fact("Email", Email)
+            @if (Staff is not null)
+            {
+                @Fact("Blood Group", Staff.BloodGroup)
+                @Fact("Citizen No.", Staff.CitizenshipNumber)
+                @Fact("Current Address", Staff.CurrentAddress)
+            }
+        </dl>
+        @if (Staff is not null)
+        {
+            <dl class="sp-facts">
+                @Fact("Branch", Staff.Branch?.Title)
+                @Fact("Department", Staff.Department?.Title)
+                @Fact("Designation", Staff.Designation?.Title)
+                @Fact("Join Date", Fmt.Date(Staff.JoinDate))
+                @Fact("Supervisor", Supervisor)
+                <div><dt>Status</dt><dd><StatusBadge Text="@Fmt.Words(Staff.EmploymentStatus)" /></dd></div>
+                @if (ShowSalary) { @Fact("Monthly Salary", Staff.MonthlySalary is { } salary ? Fmt.Npr(salary) : null) }
+            </dl>
+            <dl class="sp-facts">
+                @Fact("Date of Birth", Staff.DateOfBirth is { } born ? Fmt.Date(born) : null)
+                @Fact("Gender", Staff.Gender == Gender.Unspecified ? null : Staff.Gender.ToString())
+                @Fact("Marital Status", Staff.MaritalStatus == MaritalStatus.Unspecified ? null : Staff.MaritalStatus.ToString())
+                @Fact("Passport No.", Staff.PassportNumber)
+                @Fact("Driving Licence No.", Staff.DrivingLicenceNumber)
+                @Fact("Permanent Address", Staff.PermanentAddress)
+            </dl>
+            <div class="sp-block sp-bio">@(Staff.Bio ?? "Nothing written yet.")</div>
+            <div class="sp-block">
+                <h3>Experience</h3>
+                @if (Staff.Experience.Count == 0) { <p class="sp-none">None added yet.</p> }
+                else
+                {
+                    <ul>
+                        @foreach (var e in Staff.Experience)
+                        {
+                            <li>@e.Designation at @e.Company, @Period(e.From, e.To)@(e.Details is null ? "" : $". {e.Details}")</li>
+                        }
+                    </ul>
+                }
+            </div>
+            <div class="sp-block">
+                <h3>Education</h3>
+                @if (Staff.Education.Count == 0) { <p class="sp-none">None added yet.</p> }
+                else
+                {
+                    <ul>
+                        @foreach (var e in Staff.Education) { <li>@e.Course, @e.College, @Period(e.From, e.To)</li> }
+                    </ul>
+                }
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    /// <summary>Empty for a login that isn't linked to a staff record, such as the first administrator.</summary>
+    [Parameter] public StaffMember? Staff { get; set; }
+    [Parameter] public UserProfileDto? Login { get; set; }
+    [Parameter] public string? Role { get; set; }
+    [Parameter] public string? Supervisor { get; set; }
+    [Parameter] public bool ShowSalary { get; set; }
+    [Parameter] public string? EditUrl { get; set; }
+    [Parameter] public string EditTitle { get; set; } = "Edit";
+    [Parameter] public RenderFragment? Actions { get; set; }
+
+    private string name => Staff?.FullName ?? Login?.FullName ?? "";
+    private string? Phone => Staff?.Phone ?? Login?.Phone;
+    private string? Email => Staff?.Email ?? Login?.Email;
+    private string? UserName => Staff?.UserName ?? Login?.UserName;
+
+    private static string Period(DateOnly from, DateOnly? to) =>
+        $"{from.ToString("MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)} to {(to is { } t ? t.ToString("MMM yyyy", System.Globalization.CultureInfo.InvariantCulture) : "now")}";
+
+    private static RenderFragment Fact(string label, string? value) =>
+        @<div><dt>@label</dt><dd>@(string.IsNullOrWhiteSpace(value) ? "–" : value)</dd></div>;
+}

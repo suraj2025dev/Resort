@@ -1,49 +1,48 @@
 @page "/admin/profile"
 @using GodValley.Application.Features.Staff
-@using GodValley.Domain.Staff
 
 <PageTitle>Profile | God Valley Admin</PageTitle>
 
-<h1 class="admin-title">My Profile</h1>
-<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
-<div class="row g-3">
-    <div class="col-lg-5">
-        <div class="panel text-center">
-            @if (staff?.Photo is not null) { <img src="@staff.Photo" alt="" style="width:120px;height:120px;border-radius:50%;object-fit:cover" /> }
-            else { <div class="avatar mx-auto" style="width:120px;height:120px;font-size:2.4rem">@Fmt.Initials(profile?.FullName)</div> }
-            <h2 class="h5 mt-3 mb-0">@profile?.FullName</h2>
-            <div class="text-muted-2">@(staff?.Designation?.Title ?? role)</div>
-            <dl class="kv text-start mt-3">
-                <dt>Username</dt><dd>@profile?.UserName</dd>
-                <dt>Role</dt><dd>@role</dd>
-                <dt>Email</dt><dd>@profile?.Email</dd>
-                <dt>Phone</dt><dd>@(profile?.Phone ?? "-")</dd>
-                @if (staff is not null)
-                {
-                    <dt>Staff code</dt><dd>@staff.Code</dd>
-                    <dt>Department</dt><dd>@(staff.Department?.Title ?? "-")</dd>
-                    <dt>Branch</dt><dd>@(staff.Branch?.Title ?? "-")</dd>
-                    <dt>Joined</dt><dd>@Fmt.Date(staff.JoinDate)</dd>
-                }
-            </dl>
-        </div>
-    </div>
-    <div class="col-lg-7">
-        <div class="panel">
-            <h2 class="h6 mb-3">Change password</h2>
-            <div class="mb-2"><label class="form-label" for="pf-cur">Current password</label><input id="pf-cur" type="password" class="form-control" @bind="current" autocomplete="current-password" /></div>
-            <div class="mb-2"><label class="form-label" for="pf-new">New password</label><input id="pf-new" type="password" class="form-control" @bind="next" autocomplete="new-password" /></div>
-            <div class="mb-3"><label class="form-label" for="pf-conf">Confirm new password</label><input id="pf-conf" type="password" class="form-control" @bind="confirm" autocomplete="new-password" /></div>
-            <button class="btn btn-accent" disabled="@Busy" @onclick="ChangePassword">Update password</button>
-        </div>
-    </div>
+<div class="sp-welcome" aria-hidden="true">
+    <span class="sp-hello">Hello There,</span>
+    <span class="sp-to">Welcome to</span>
+    <span class="sp-resort">God Valley Resort &amp; Restaurant</span>
+    <span class="sp-glad">Glad you are on the Team.</span>
 </div>
+@if (!loaded) { <p class="text-muted-2">Loading…</p> }
+else
+{
+    @if (missing.Count > 0)
+    {
+        <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2">
+            <span>Your profile is not complete. Still to add: @string.Join(", ", missing).</span>
+            <a class="btn btn-sm btn-accent ms-auto" href="admin/profile/edit">Complete my profile</a>
+        </div>
+    }
+    <StaffProfileCard Staff="mine?.Staff" Login="login" Role="@role" Supervisor="@mine?.Supervisor"
+                      EditUrl="@(mine is null ? null : "admin/profile/edit")" EditTitle="Edit my profile">
+        <Actions><button type="button" class="sp-link" @onclick="OpenPassword">Update Password</button></Actions>
+    </StaffProfileCard>
+}
+
+<Alerts Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<Modal Show="changing" ShowChanged="v => changing = v" Title="Update password" Size="sm">
+    <ChildContent>
+        <Alerts Error="@ErrorMessage" />
+        <div class="mb-2"><label class="form-label" for="pf-cur">Current password</label><input id="pf-cur" type="password" class="form-control" @bind="current" autocomplete="current-password" /></div>
+        <div class="mb-2"><label class="form-label" for="pf-new">New password</label><input id="pf-new" type="password" class="form-control" @bind="next" autocomplete="new-password" /></div>
+        <div class="mb-3"><label class="form-label" for="pf-conf">Confirm new password</label><input id="pf-conf" type="password" class="form-control" @bind="confirm" autocomplete="new-password" /></div>
+        <button class="btn btn-accent w-100" disabled="@Busy" @onclick="ChangePassword">Update password</button>
+    </ChildContent>
+</Modal>
 
 @code {
-    private UserProfileDto? profile;
-    private StaffMember? staff;
+    private StaffDetailsDto? mine;
+    private UserProfileDto? login;
+    private IReadOnlyList<string> missing = [];
     private string? role;
     private string? userId;
+    private bool loaded, changing;
     private string? current, next, confirm;
 
     protected override async Task OnInitializedAsync()
@@ -53,8 +52,17 @@
         role = string.Join(", ", user.FindAll(System.Security.Claims.ClaimTypes.Role).Select(c => c.Value));
         if (userId is null) return;
         var id = userId;
-        profile = await Run.Do((IIdentityService s) => s.GetProfileAsync(id));
-        staff = await Run.Do((StaffService s) => s.GetByUserIdAsync(id));
+        login = await Run.Do((IIdentityService s) => s.GetProfileAsync(id));
+        mine = await Run.Do((StaffService s) => s.GetMineAsync());
+        missing = mine?.Staff.MissingProfileDetails() ?? [];
+        loaded = true;
+    }
+
+    private void OpenPassword()
+    {
+        ClearMessages();
+        current = next = confirm = null;
+        changing = true;
     }
 
     private async Task ChangePassword()
@@ -66,8 +74,8 @@
         if (await Attempt(async () => r = await Run.Do((IIdentityService s) => s.ChangePasswordAsync(id, cur, nw))))
         {
             if (r is { Succeeded: false }) { ErrorMessage = string.Join(" ", r.Errors); return; }
+            changing = false;
             SuccessMessage = "Password updated. Use it the next time you are asked to sign in.";
-            current = next = confirm = null;
         }
     }
 }

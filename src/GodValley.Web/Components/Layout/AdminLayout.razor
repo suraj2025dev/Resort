@@ -102,7 +102,8 @@
                             <div class="fw-bold fs-6">@(context.User.FindFirst("full_name")?.Value ?? context.User.Identity?.Name)</div>
                             <small class="text-muted-2">@RoleName@(branchName is null ? "" : $" · {branchName}")</small>
                         </div>
-                        <div class="avatar">@Fmt.Initials(context.User.FindFirst("full_name")?.Value ?? context.User.Identity?.Name)</div>
+                        @if (photo is not null) { <img class="avatar" style="object-fit:cover" src="@photo" alt="" /> }
+                        else { <div class="avatar">@Fmt.Initials(context.User.FindFirst("full_name")?.Value ?? context.User.Identity?.Name)</div> }
                         @if (userMenu)
                         {
                             <div class="user-menu" @onclick:stopPropagation="true">
@@ -142,6 +143,8 @@
     /// <summary>What was just saved on the page before this one.</summary>
     private string? notice;
     private string? branchName;
+    /// <summary>The signed-in person's own picture.</summary>
+    private string? photo;
     private System.Security.Claims.ClaimsPrincipal? user;
 
     private bool Can(string permission) => Access.Allows(user, permission);
@@ -153,6 +156,7 @@
     protected override async Task OnParametersSetAsync()
     {
         if (AuthState is not null) user = (await AuthState).User;
+        await LoadPhotoAsync();
         if (!StaffBranches.InUse) return;
         if (user?.IsInRole(Roles.Admin) == true) { branchName = "All branches"; return; }
         var id = StaffBranches.BranchOf(user?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value);
@@ -164,8 +168,16 @@
     {
         userMenu = false;
         notice = Notice.Take();
-        InvokeAsync(StateHasChanged);
+        InvokeAsync(async () =>
+        {
+            // The profile page opens after someone saved their profile, maybe with a new picture.
+            if (Nav.ToBaseRelativePath(e.Location) == "admin/profile") await LoadPhotoAsync();
+            StateHasChanged();
+        });
     }
+
+    private async Task LoadPhotoAsync() =>
+        photo = await Run.Do((GodValley.Application.Features.Staff.StaffService s) => s.GetMyPhotoAsync());
 
     public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
 }
