@@ -216,7 +216,7 @@
     }
 </Modal>
 
-<SuccessDialog @bind-Show="showDone" OnOk="@(() => Nav.NavigateTo($"admin/bookings/{createdId}"))">
+<SuccessDialog @bind-Show="showDone" OnOk="@(() => Nav.NavigateTo("admin/bookings"))">
     <h4>@(PackageMode ? $"Your order for package {custom?.Title} has been completed" : "Your Booking Has Been Completed")</h4>
     <p class="mb-0">Booking #@createdCode. Thank you for your booking.</p>
 </SuccessDialog>
@@ -249,7 +249,6 @@
     private BookingQuoteDto? quote;
     private bool showReview;
     private bool showDone;
-    private Guid createdId;
     private string? createdCode;
 
     protected override async Task OnInitializedAsync()
@@ -408,7 +407,7 @@
 
     private async Task Place()
     {
-        if (await Attempt(async () => (createdId, createdCode) = await Run.Do((BookingService s) => s.PlaceAsync(Command()))))
+        if (await Attempt(async () => (_, createdCode) = await Run.Do((BookingService s) => s.PlaceAsync(Command()))))
         {
             showReview = false;
             showDone = true;

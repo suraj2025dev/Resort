@@ -181,10 +181,6 @@ else
     {
         voiding = false;
         var reason = voidReason!;
-        if (await Attempt(() => Run.Do((BillingService s) => s.VoidAsync(Id, reason)), "Invoice voided."))
-        {
-            invoice = await Run.Do((BillingService s) => s.GetAsync(Id));
-            await LoadHistory();
-        }
+        await AttemptThenOpen("admin/invoices", () => Run.Do((BillingService s) => s.VoidAsync(Id, reason)), $"Invoice {invoice!.InvoiceNumber} voided.");
     }
 }

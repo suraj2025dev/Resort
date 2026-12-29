@@ -203,11 +203,10 @@ else
     private bool showPayment;
     private bool showPackage;
 
-    private async Task PackageSaved()
+    private void PackageSaved()
     {
         showPackage = false;
-        SuccessMessage = "Package changed for this booking.";
-        await Load();
+        GoTo(List, $"Package changed for booking {booking!.Code}.");
     }
 
     private decimal paymentAmount;
@@ -238,29 +237,32 @@ else
         loaded = true;
     }
 
-    private async Task Do(Func<BookingService, Task> action, string message)
-    {
-        if (await Attempt(() => Run.Do(action), message)) await Load();
-    }
+    private const string List = "admin/bookings";
 
-    private Task ConfirmBooking() => Do(s => s.ConfirmAsync(Id), "Booking confirmed.");
+    /// <summary>For steps that finish the work here: goes back to the booking list.</summary>
+    private Task Finish(Func<BookingService, Task> action, string message) => AttemptThenOpen(List, () => Run.Do(action), message);
+
+    private Task ConfirmBooking() => Finish(s => s.ConfirmAsync(Id), $"Booking {booking!.Code} confirmed.");
     private async Task CheckIn()
     {
         var (a, c) = (arrivedAdults, arrivedChildren);
         showCheckIn = false;
-        await Do(s => s.CheckInAsync(Id, a, c), $"Checked in: {a} adults, {c} children.");
+        await Finish(s => s.CheckInAsync(Id, a, c), $"{booking!.Guest.FullName} checked in: {a} adults, {c} children.");
     }
-    private Task CheckOut() => Do(s => s.CheckOutAsync(Id), "Guest checked out.");
-    private Task CancelBooking((string Reason, string? Remarks) r) => Do(s => s.CancelAsync(Id, r.Reason, r.Remarks), "Booking cancelled.");
+    private Task CheckOut() => Finish(s => s.CheckOutAsync(Id), $"{booking!.Guest.FullName} checked out.");
+    private Task CancelBooking((string Reason, string? Remarks) r) => Finish(s => s.CancelAsync(Id, r.Reason, r.Remarks), $"Booking {booking!.Code} cancelled.");
 
-    private Task SetCustomer(CustomerDto? c) =>
-        Do(s => s.SetCustomerAsync(Id, c?.UserId), c is null ? "Booking removed from the customer's account." : $"Booking added to the account of {c.FullName}.");
+    private async Task SetCustomer(CustomerDto? c)
+    {
+        var message = c is null ? "Booking removed from the customer's account." : $"Booking added to the account of {c.FullName}.";
+        if (await Attempt(() => Run.Do((BookingService s) => s.SetCustomerAsync(Id, c?.UserId)), message)) await Load();
+    }
 
-    private Task SaveNote() => Do(s => s.SetNoteAsync(Id, note), "Note saved.");
+    private Task SaveNote() => Finish(s => s.SetNoteAsync(Id, note), $"Note saved for booking {booking!.Code}.");
 
     private async Task RecordPayment()
     {
         showPayment = false;
-        await Do(s => s.RecordPaymentAsync(Id, paymentAmount, paymentMethod), $"Payment of {Fmt.Npr(paymentAmount)} recorded.");
+        await Finish(s => s.RecordPaymentAsync(Id, paymentAmount, paymentMethod), $"Payment of {Fmt.Npr(paymentAmount)} recorded for booking {booking!.Code}.");
     }
 }
