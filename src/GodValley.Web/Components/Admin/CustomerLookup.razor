@@ -1,7 +1,7 @@
 @inherits AppComponentBase
 @using GodValley.Application.Features.Customers
 
-@* Finds a registered website customer by code or phone. Keep it outside forms: Enter searches. *@
+@* Finds a registered website customer by code, email or phone. Keep it outside forms: Enter searches. *@
 <div class="customer-lookup">
     @if (Value is not null)
     {
@@ -19,17 +19,18 @@
     {
         <label class="form-label" for="@inputId">Registered customer</label>
         <div class="input-group">
-            <input id="@inputId" class="form-control" placeholder="Customer code or contact number" autocomplete="off" maxlength="40"
+            <input id="@inputId" class="form-control" placeholder="Customer code, email or contact number" autocomplete="off" maxlength="200"
                    @bind="text" @bind:event="oninput" @onkeydown="KeyDown" />
             <button type="button" class="btn btn-accent" disabled="@(Busy || string.IsNullOrWhiteSpace(text))" @onclick="Find">Find</button>
         </div>
         <div aria-live="polite">
             @if (ErrorMessage is not null) { <div class="small text-danger mt-1">@ErrorMessage</div> }
-            else if (found is { Count: 0 }) { <div class="small text-muted-2 mt-1">No registered customer has this code or number. You can go on without an account.</div> }
-            else if (found is not null)
+            else if (found is { Count: 0 }) { <div class="small text-muted-2 mt-1">No registered customer has this code, email or number. You can go on without an account.</div> }
+            else if ((found ?? suggested) is { Count: > 0 } list)
             {
-                <div class="small text-muted-2 mt-2">Ask the guest for their name or email before you select the account.</div>
-                @foreach (var c in found)
+                @if (found is null) { <div class="small fw-bold mt-2">This email or contact number belongs to a registered customer. Select the account to show this visit in it.</div> }
+                <div class="small text-muted-2 mt-2">Ask the guest for their name before you select the account.</div>
+                @foreach (var c in list)
                 {
                     var customer = c;
                     <div class="panel-2 d-flex justify-content-between align-items-center gap-2 mt-2">
@@ -48,6 +49,20 @@
     [Parameter] public EventCallback<CustomerDto?> ValueChanged { get; set; }
     /// <summary>Only shows the customer.</summary>
     [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>The contact details being typed in the form. When an account has them, it is offered, so the visit isn't lost to it.</summary>
+    [Parameter] public string? Email { get; set; }
+    [Parameter] public string? Phone { get; set; }
+
+    private (string?, string?) checkedContact;
+    private IReadOnlyList<CustomerDto>? suggested;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Value is not null || Disabled || (Email, Phone) == checkedContact) return;
+        checkedContact = (Email, Phone);
+        suggested = await Run.Do((ICustomerDirectory d) => d.FindByContactAsync(Email, Phone));
+    }
 
     private readonly string inputId = "cl-" + Guid.NewGuid().ToString("N")[..8];
     private string? text;

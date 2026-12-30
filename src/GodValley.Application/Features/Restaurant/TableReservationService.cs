@@ -121,15 +121,6 @@ public class TableReservationService(IAppDbContext db, SettingsService settings,
         return new PagedResult<TableReservationRowDto>(rows.Select(ToRow).ToList(), total, page, pageSize);
     }
 
-    /// <summary>Table reservations made while signed in. Not matched on email alone, since registration does not verify it.</summary>
-    public async Task<IReadOnlyList<TableReservationRowDto>> ListForCustomerAsync(string userId, CancellationToken ct = default)
-    {
-        var rows = await db.TableReservations.AsNoTracking()
-            .Where(r => r.CustomerUserId == userId)
-            .OrderByDescending(r => r.Date).Take(30).ToListAsync(ct);
-        return rows.Select(ToRow).ToList();
-    }
-
     public Task<TableReservation?> GetAsync(Guid id, CancellationToken ct = default) =>
         db.TableReservations.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
 

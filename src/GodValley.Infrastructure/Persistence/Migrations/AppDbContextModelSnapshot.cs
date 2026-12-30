@@ -518,6 +518,31 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                     b.ToTable("BookingPackageItem");
                 });
 
+            modelBuilder.Entity("GodValley.Domain.Bookings.BookingPayment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Method")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("PaidAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId");
+
+                    b.ToTable("BookingPayment");
+                });
+
             modelBuilder.Entity("GodValley.Domain.Bookings.BookingRoom", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2847,6 +2872,15 @@ namespace GodValley.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GodValley.Domain.Bookings.BookingPayment", b =>
+                {
+                    b.HasOne("GodValley.Domain.Bookings.Booking", null)
+                        .WithMany("Payments")
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("GodValley.Domain.Bookings.BookingRoom", b =>
                 {
                     b.HasOne("GodValley.Domain.Bookings.Booking", null)
@@ -3218,6 +3252,8 @@ namespace GodValley.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("GodValley.Domain.Bookings.Booking", b =>
                 {
                     b.Navigation("PackageItems");
+
+                    b.Navigation("Payments");
 
                     b.Navigation("Rooms");
 

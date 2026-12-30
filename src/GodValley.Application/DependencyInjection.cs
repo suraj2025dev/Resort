@@ -41,6 +41,7 @@ public static class DependencyInjection
         services.AddScoped<StockRequestService>();
         services.AddScoped<CmsService>();
         services.AddScoped<DashboardService>();
+        services.AddScoped<GodValley.Application.Features.Customers.CustomerHistoryService>();
         return services;
     }
 }

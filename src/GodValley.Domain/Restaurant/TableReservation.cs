@@ -56,6 +56,15 @@ public class TableReservation : AggregateRoot, IBranchOwned
 
     public void SetCustomerCode(string? code) => CustomerCode = Guard.Optional(code, "Customer code", 30);
 
+    /// <summary>Shows the reservation in a customer's account, or takes it out again (null).</summary>
+    public void SetAccount(string? userId, string? code)
+    {
+        if (userId is not null && CustomerUserId is not null && CustomerUserId != userId)
+            throw new DomainException("This reservation already belongs to another account.");
+        CustomerUserId = userId;
+        SetCustomerCode(code);
+    }
+
     public void SetBranch(Guid branchId, string branchName)
     {
         BranchId = branchId;

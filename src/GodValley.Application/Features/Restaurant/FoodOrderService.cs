@@ -274,6 +274,24 @@ public class FoodOrderService(IAppDbContext db, ICodeGenerator codes, IClock clo
         return o is null ? null : ToRow(o);
     }
 
+    /// <summary>
+    /// The registered customer who reserved this table and was marked as arrived, so their order goes into their account too.
+    /// Null once they have paid, because the next guests at the table are someone else.
+    /// </summary>
+    public async Task<string?> GetSeatedCustomerAsync(Guid tableId, CancellationToken ct = default)
+    {
+        var now = clock.LocalNow;
+        var (from, to) = (now.AddHours(-4), now.AddHours(1));
+        var days = new[] { DateOnly.FromDateTime(from), DateOnly.FromDateTime(to) };
+        var arrived = await db.TableReservations.AsNoTracking()
+            .Where(r => r.TableId == tableId && r.Status == TableReservationStatus.Arrived && days.Contains(r.Date)).ToListAsync(ct);
+        var latest = arrived.Where(r => r.Date.ToDateTime(r.Time) >= from && r.Date.ToDateTime(r.Time) <= to).MaxBy(r => r.Date.ToDateTime(r.Time));
+        if (latest?.CustomerUserId is not { } customerUserId) return null;
+        var since = clock.UtcNow.AddHours(-6);
+        return await db.FoodOrders.AnyAsync(o => o.TableId == tableId && o.CustomerUserId == customerUserId && o.Status == FoodOrderStatus.Paid && o.CreatedAtUtc >= since, ct)
+            ? null : customerUserId;
+    }
+
     public async Task<PagedResult<FoodOrderRowDto>> ListAsync(FoodOrderType? type, FoodOrderStatus? status, string? search, int page,
         int pageSize, Guid? branchId = null, CancellationToken ct = default)
     {

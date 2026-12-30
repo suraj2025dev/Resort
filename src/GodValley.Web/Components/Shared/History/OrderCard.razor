@@ -1,0 +1,42 @@
+@inject IClock Clock
+
+<details class="visit">
+    <summary>
+        <span class="visit-icon"><i class="bi @(Order.BookingId is null ? "bi-cup-hot" : "bi-bell")"></i></span>
+        <span class="visit-main">
+            <b>@Fmt.DateTime(Clock.ToLocal(Order.CreatedAtUtc))</b>
+            <span>#@Order.Code · @(Order.BookingId is null ? $"Restaurant, {Order.TableTitle}" : $"Room {Order.RoomNumber}, stay #{Order.BookingCode}")@(Order.BranchName is null ? "" : " · " + Order.BranchName)</span>
+            <span>@string.Join(", ", Order.Items.Where(i => i.Status != FoodItemStatus.Cancelled).Select(i => $"{i.Quantity} x {i.Title}"))</span>
+        </span>
+        <span class="visit-end"><b>@Fmt.Npr(Bill?.GrandTotal ?? Order.Total)</b><StatusBadge Text="@Order.Stage" /></span>
+    </summary>
+    <div class="visit-body">
+        <dl class="visit-facts">
+            @if (Reservation is { } r) { <dt>Reservation</dt><dd>#@r.Code, @Fmt.Time(r.Time), @r.Guests guest(s)</dd> }
+            @if (Order.Note is not null) { <dt>Note</dt><dd>@Order.Note</dd> }
+            @if (Staff && Order.PlacedByName is not null) { <dt>Order taken by</dt><dd>@Order.PlacedByName</dd> }
+            @if (Order.Status == FoodOrderStatus.Cancelled) { <dt>Cancelled</dt><dd>@Order.CancellationReason</dd> }
+        </dl>
+        <h3>What was ordered</h3>
+        <OrderLines Order="Order" />
+        @if (Order.BookingId is null || Bills.Any(b => b.FoodOrderId == Order.Id))
+        {
+            @foreach (var bill in Bills) { <BillSummary Bill="bill" Staff="Staff" /> }
+        }
+        else { <p class="visit-sub">This is on the bill of stay #@Order.BookingCode.</p> }
+        @if (Bill is { } paid && paid.FoodOrderId is not null) { <p class="visit-sub">Paid by @Fmt.Words(paid.PaymentMethod).</p> }
+        @if (ChildContent is not null) { <div class="visit-actions">@ChildContent</div> }
+    </div>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public FoodOrder Order { get; set; } = default!;
+    [Parameter, EditorRequired] public CustomerHistory History { get; set; } = default!;
+    [Parameter] public bool Staff { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private IReadOnlyList<Invoice> Bills => History.BillsOf(Order);
+    // Room service settled with the stay has no bill of its own, so the amount shown is what was ordered.
+    private Invoice? Bill => Bills.FirstOrDefault(i => i.Status == InvoiceStatus.Paid && i.FoodOrderId == Order.Id);
+    private TableReservation? Reservation => History.ReservationOf(Order, Clock.ToLocal);
+}

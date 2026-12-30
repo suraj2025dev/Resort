@@ -2,11 +2,13 @@
 @using System.Security.Claims
 @using GodValley.Application.Features.Bookings
 @using GodValley.Application.Features.Cms
+@using GodValley.Application.Features.Customers
 @using GodValley.Application.Features.Packages
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Bookings
 @using GodValley.Domain.Packages
 @using GodValley.Domain.Restaurant
+@using GodValley.Web.Components.Shared.History
 @inject AuthenticationStateProvider Auth
 @implements IDisposable
 
@@ -17,7 +19,7 @@
         @foreach (var (key, label, icon) in tabs)
         {
             var k = key;
-            <button type="button" class="@(tab == k ? "on" : "")" @onclick="() => OpenTab(k)"><img src="images/design/dash-@(icon).png" alt="" />@label</button>
+            <button type="button" class="@(tab == k ? "on" : "")" @onclick="() => OpenTab(k)">@if (icon.StartsWith("bi-")) { <i class="bi @icon"></i> } else { <img src="images/design/dash-@(icon).png" alt="" /> }@label</button>
         }
         <form action="Account/Logout" method="post">
             <AntiforgeryToken />
@@ -35,8 +37,8 @@
                 <p class="dash-greeting">Good @(Clock.LocalNow.Hour < 12 ? "Morning" : Clock.LocalNow.Hour < 17 ? "Afternoon" : "Evening"), @(profile?.FullName.Split(' ')[0])</p>
                 @if (profile?.CustomerCode is not null) { <p>Your customer code is <strong>@profile.CustomerCode</strong>. Give it to our staff when you call or visit.</p> }
                 <div class="dash-stats">
-                    <div><img src="images/design/stat-contribution.png" alt="" /><span>Contribution<b>@Fmt.Npr(bookings.Where(b => b.Status != BookingStatus.Cancelled).Sum(b => b.AmountPaid))</b></span></div>
-                    <div><img src="images/design/stat-orders.png" alt="" /><span>Your Orders<b>@orders.Count</b></span></div>
+                    <div><img src="images/design/stat-contribution.png" alt="" /><span>Contribution<b>@Fmt.Npr(history.TotalPaid)</b></span></div>
+                    <div><img src="images/design/stat-orders.png" alt="" /><span>Your Orders<b>@history.Orders.Count(o => o.Status != FoodOrderStatus.Cancelled)</b></span></div>
                     <div><span>Room No.<b>@(RoomNumbers ?? "-")</b></span></div>
                 </div>
                 <div class="dash-panels">
@@ -62,65 +64,34 @@
             else if (tab == "bookings")
             {
                 <h1 class="h4 fw-bold">My Reservations</h1>
-                @if (bookings.Count == 0) { <p class="text-muted">No bookings yet. <a href="booking">Book a room</a></p> }
-                @foreach (var b in bookings)
-                {
-                    var item = b;
-                    <div class="cust-card mb-3">
-                        <div class="d-flex justify-content-between flex-wrap gap-2">
-                            <div>
-                                <strong>#@item.Code</strong> · @Fmt.Date(item.CheckIn) to @Fmt.Date(item.CheckOut) (@item.Nights night@(item.Nights == 1 ? "" : "s"))
-                                @if (item.BranchName is not null) { <div class="small">Location: @item.BranchName</div> }
-                                <div class="small">@item.RoomSummary @(item.PackageTitle is null ? "" : " · " + item.PackageTitle)</div>
-                                <div class="small">@item.Adults Adult, @item.Children Child · @Fmt.Npr(item.GrandTotal)</div>
-                            </div>
-                            <div class="text-end">
-                                <StatusBadge Text="@Fmt.Words(item.Status)" /><br />
-                                <span class="small">Payment: @Fmt.Words(item.PaymentStatus)</span>
-                                <div><a class="btn btn-sm btn-outline-dark mt-2" href="my-booking?code=@item.Code">View details</a></div>
-                                @if (item.Status is BookingStatus.Pending or BookingStatus.Confirmed && item.CheckIn > Clock.Today)
-                                {
-                                    <div><button class="btn btn-sm btn-outline-danger mt-2" @onclick="() => cancelId = item.Id">Cancel booking</button></div>
-                                }
-                            </div>
-                        </div>
-                    </div>
-                }
+                <p class="text-muted">Open a booking to see its rooms, services, food and payments.</p>
+                @if (history.Stays.Count == 0) { <p class="text-muted">No bookings yet. <a href="booking">Book a room</a></p> }
+                @if (upcomingStays.Count > 0) { <h2 class="h6 fw-bold mt-3 mb-2">Upcoming and current</h2> }
+                @foreach (var b in upcomingStays) { @StayDetails(b) }
+                @if (pastStays.Count > 0) { <h2 class="h6 fw-bold mt-4 mb-2">Past and cancelled</h2> }
+                @foreach (var b in pastStays) { @StayDetails(b) }
+                <p class="small text-muted mt-3">Is a booking missing? <a href="my-booking">Add it with its number and email</a>, or ask our staff to add it to customer code @profile?.CustomerCode.</p>
             }
             else if (tab == "orders")
             {
-                <h1 class="h4 fw-bold">My Food Orders</h1>
-                @if (orders.Count == 0) { <p class="text-muted">Food ordered to your room during a stay shows here.</p> }
-                @foreach (var o in orders)
+                <h1 class="h4 fw-bold mb-2">My Food Orders</h1>
+                @if (history.Orders.Count == 0) { <p class="text-muted">Food you order in our restaurant or to your room shows here. Give our staff your customer code, email or contact number when you order.</p> }
+                @foreach (var o in history.Orders) { <OrderCard @key="o.Id" Order="o" History="history" /> }
+                <h1 class="h4 fw-bold mt-4 mb-2">My Table Reservations</h1>
+                @if (history.Tables.Count == 0) { <p class="text-muted">No table reservations yet. <a href="restaurant/reserve">Reserve a table</a></p> }
+                @foreach (var t in upcomingTables.Concat(history.Tables.Except(upcomingTables)))
                 {
-                    <div class="cust-card mb-3 d-flex justify-content-between flex-wrap gap-2">
-                        <div>
-                            <strong>#@o.Code</strong> · @Fmt.Date(Clock.ToLocal(o.CreatedAtUtc)) · @o.Where
-                            <div class="small">@string.Join(", ", o.Items.Select(x => $"{x.Quantity} x {x.Title}"))</div>
-                        </div>
-                        <div class="text-end"><strong>@Fmt.Npr(o.Total)</strong><div class="small">@o.Stage</div></div>
-                    </div>
+                    var table = t;
+                    <TableCard @key="table.Id" Table="table" History="history">
+                        @if (CanCancelTable(table)) { <button class="btn btn-sm btn-outline-danger" @onclick="() => cancelTableId = table.Id">Cancel reservation</button> }
+                    </TableCard>
                 }
-                <h1 class="h4 fw-bold mt-4">My Table Reservations</h1>
-                @if (tables.Count == 0) { <p class="text-muted">No table reservations yet. <a href="restaurant/reserve">Reserve a table</a></p> }
-                @if (tables.Count > 0)
-                {
-                    <div class="table-responsive">
-                        <table class="table align-middle">
-                            <thead><tr><th>Reservation</th><th>Date and time</th><th>Guests</th><th>Table</th><th>Status</th><th></th></tr></thead>
-                            <tbody>
-                                @foreach (var t in tables)
-                                {
-                                    var row = t;
-                                    <tr><td>#@row.Code</td><td>@Fmt.Date(row.Date) @Fmt.Time(row.Time)</td><td>@row.Guests</td>
-                                        <td class="fw-bold">@(row.TableTitle is null ? "To be assigned" : "Table " + row.TableTitle)@(row.BranchName is null ? "" : $", {row.BranchName}")</td>
-                                        <td><StatusBadge Text="@Fmt.Words(row.Status)" /></td>
-                                        <td class="text-end">@if (CanCancelTable(row)) { <button class="btn btn-sm btn-outline-danger" @onclick="() => cancelTableId = row.Id">Cancel</button> }</td></tr>
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                }
+            }
+            else if (tab == "transactions")
+            {
+                <h1 class="h4 fw-bold">My Transactions</h1>
+                <p>You have paid <strong>@Fmt.Npr(history.TotalPaid)</strong> in total. Open a bill to read or print it.</p>
+                <TransactionTable Items="history.Transactions" />
             }
             else if (tab == "messages")
             {
@@ -159,11 +130,12 @@
             <aside class="dash-summary">
                 <h2>Your Reservation Summary</h2>
                 <h3>UPCOMING</h3>
-                @if (Upcoming.Count == 0) { <p>You have no upcoming stays.</p> }
-                @foreach (var b in Upcoming) { @Stay(b) }
+                @if (upcomingStays.Count + upcomingTables.Count == 0) { <p>You have no upcoming visits.</p> }
+                @foreach (var visit in upcomingStays.Select(b => (At: b.Stay.CheckIn.ToDateTime(TimeOnly.MinValue), Card: Stay(b)))
+                             .Concat(upcomingTables.Select(t => (At: t.Date.ToDateTime(t.Time), Card: TableSummary(t)))).OrderBy(v => v.At)) { @visit.Card }
                 <h3>HISTORY</h3>
-                @if (History.Count == 0) { <p>Your past stays will show here.</p> }
-                @foreach (var b in History.Take(3)) { @Stay(b) }
+                @if (recent.Count == 0) { <p>Your past visits will show here.</p> }
+                @foreach (var visit in recent) { @visit }
             </aside>
         }
     </div>
@@ -177,15 +149,19 @@
 
 @code {
     private readonly (string Key, string Label, string Icon)[] tabs =
-        [("home", "Dashboard", "home"), ("bookings", "Reservation", "reservation"), ("orders", "Orders", "orders"), ("messages", "Messages", "messages"), ("account", "Account", "account")];
+        [("home", "Dashboard", "home"), ("bookings", "Reservation", "reservation"), ("orders", "Orders", "orders"), ("transactions", "Transactions", "bi-receipt"), ("messages", "Messages", "messages"), ("account", "Account", "account")];
+    [SupplyParameterFromQuery(Name = "tab")] public string? QTab { get; set; }
     private string tab = "home";
     private string? userId;
     private UserProfileDto? profile;
-    private IReadOnlyList<BookingListItemDto> bookings = [];
-    private IReadOnlyList<TableReservationRowDto> tables = [];
+    private CustomerHistory history = CustomerHistory.Empty;
+    private IReadOnlyList<Booking> upcomingStays = [];
+    private IReadOnlyList<Booking> pastStays = [];
+    private IReadOnlyList<TableReservation> upcomingTables = [];
+    /// <summary>The last few stays and restaurant visits, for the summary on the first tab.</summary>
+    private List<RenderFragment> recent = [];
     private List<Package> packages = [];
     private List<DishDto> specials = [];
-    private List<FoodOrderRowDto> orders = [];
     private string? message;
     private Guid? cancelId;
     private Guid? cancelTableId;
@@ -195,6 +171,7 @@
     {
         userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (userId is null) return;
+        if (tabs.Any(t => t.Key == QTab)) tab = QTab!;
         profile = await Run.Do((IIdentityService s) => s.GetProfileAsync(userId));
         (profileName, profilePhone, profileAddress, profileCountry, profileCity, profileZip) =
             (profile?.FullName, profile?.Phone, profile?.Address, profile?.Country, profile?.City, profile?.ZipCode);
@@ -236,27 +213,47 @@
 
     private async Task LoadAsync()
     {
-        bookings = await Run.Do((BookingService s) => s.ListForCustomerAsync(userId!));
-        tables = await Run.Do((TableReservationService s) => s.ListForCustomerAsync(userId!));
-        var found = new List<FoodOrderRowDto>();
-        foreach (var b in bookings) found.AddRange(await Run.Do((FoodOrderService s) => s.ListForBookingAsync(b.Id)));
-        orders = found.OrderByDescending(o => o.CreatedAtUtc).ToList();
+        history = await Run.Do((CustomerHistoryService s) => s.GetMineAsync());
+        upcomingStays = history.UpcomingStays(Clock.Today);
+        pastStays = history.PastStays(Clock.Today);
+        upcomingTables = history.UpcomingTables(Clock.LocalNow);
+        recent = pastStays.Where(b => b.Status == BookingStatus.CheckedOut).Select(b => (At: b.Stay.CheckIn.ToDateTime(TimeOnly.MinValue), Card: Stay(b)))
+            .Concat(history.RestaurantOrders.Where(o => o.Status == FoodOrderStatus.Paid).Select(o => (At: Clock.ToLocal(o.CreatedAtUtc), Card: OrderSummary(o))))
+            .OrderByDescending(x => x.At).Take(3).Select(x => x.Card).ToList();
     }
 
-    private List<BookingListItemDto> Upcoming => bookings.Where(b => b.CheckOut >= Clock.Today && b.Status is not (BookingStatus.Cancelled or BookingStatus.CheckedOut))
-        .OrderBy(b => b.CheckIn).ToList();
-
-    private List<BookingListItemDto> History => bookings.Where(b => b.Status == BookingStatus.CheckedOut).OrderByDescending(b => b.CheckIn).ToList();
-
     /// <summary>The rooms of the current stay, once the guest has checked in.</summary>
-    private string? RoomNumbers => bookings.Where(b => b.Status == BookingStatus.CheckedIn)
-        .Select(b => string.Join(", ", b.RoomLines.Select(r => r.RoomNumbers).Where(n => n.Length > 0))).FirstOrDefault(n => n.Length > 0);
+    private string? RoomNumbers => history.Stays.Where(b => b.Status == BookingStatus.CheckedIn)
+        .Select(b => string.Join(", ", b.Rooms.Select(r => r.RoomNumbers).Where(n => n.Length > 0))).FirstOrDefault(n => n.Length > 0);
 
-    private RenderFragment Stay(BookingListItemDto b) =>
+    private RenderFragment StayDetails(Booking b) =>
+        @<StayCard @key="b.Id" Stay="b" History="history">
+            @if (b.Status is BookingStatus.Pending or BookingStatus.Confirmed && b.Stay.CheckIn > Clock.Today)
+            {
+                <button class="btn btn-sm btn-outline-danger" @onclick="() => cancelId = b.Id">Cancel booking</button>
+            }
+        </StayCard>;
+
+    private RenderFragment TableSummary(TableReservation t) =>
+        @<button type="button" class="dash-stay" @onclick='() => OpenTab("orders")'>
+            <b>Date:</b><span>@Fmt.Date(t.Date), @Fmt.Time(t.Time)</span>
+            @if (t.BranchName is not null) { <b>Location:</b><span>@t.BranchName</span> }
+            <b>Details:</b><span>Restaurant table for @t.Guests</span>
+            <b>Status:</b><span>@Fmt.Words(t.Status)</span>
+        </button>;
+
+    private RenderFragment OrderSummary(FoodOrder o) =>
+        @<button type="button" class="dash-stay" @onclick='() => OpenTab("orders")'>
+            <b>Date:</b><span>@Fmt.Date(Clock.ToLocal(o.CreatedAtUtc))</span>
+            <b>Details:</b><span>Restaurant: @string.Join(", ", o.Items.Where(i => i.Status != FoodItemStatus.Cancelled).Select(i => $"{i.Quantity} x {i.Title}"))</span>
+            <b>Status:</b><span>@o.Stage</span>
+        </button>;
+
+    private RenderFragment Stay(Booking b) =>
         @<a class="dash-stay" href="my-booking?code=@b.Code">
-            <b>Date:</b><span>@Fmt.Date(b.CheckIn) to @Fmt.Date(b.CheckOut)</span>
+            <b>Date:</b><span>@Fmt.Date(b.Stay.CheckIn) to @Fmt.Date(b.Stay.CheckOut)</span>
             @if (b.BranchName is not null) { <b>Location:</b><span>@b.BranchName</span> }
-            <b>Details:</b><span>@(b.PackageTitle is null ? "" : b.PackageTitle + ", ")@b.RoomSummary<br />@b.Adults Adult @b.Children Child</span>
+            <b>Details:</b><span>@(b.PackageTitle is null ? "" : b.PackageTitle + ", ")@string.Join(", ", b.Rooms.Select(r => $"{r.Quantity} x {r.RoomName}"))<br />@b.TotalAdults Adult @b.TotalChildren Child</span>
             <b>Status:</b><span>@Fmt.Words(b.Status)</span>
         </a>;
 
@@ -277,7 +274,7 @@
             await LoadAsync();
     }
 
-    private bool CanCancelTable(TableReservationRowDto t) =>
+    private bool CanCancelTable(TableReservation t) =>
         t.Status is TableReservationStatus.Pending or TableReservationStatus.Confirmed && t.Date.ToDateTime(t.Time) > Clock.LocalNow;
 
     private async Task CancelTable()

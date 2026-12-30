@@ -1,0 +1,78 @@
+@using GodValley.Domain.Billing
+@using GodValley.Domain.Bookings
+@using GodValley.Domain.Settings
+@inject IClock Clock
+
+@* The bill as it is printed, for staff and for the customer it belongs to. *@
+<div class="invoice-sheet">
+    @if (Invoice.Status == InvoiceStatus.Void) { <div class="alert alert-danger text-center fw-bold">VOID: @Invoice.VoidReason</div> }
+    <div class="text-center mb-3">
+        <img src="images/site/logo.png" alt="" style="height:64px" />
+        <h2 class="h4 mb-0">@Profile?.Name</h2>
+        <div class="small">@Profile?.Address</div>
+        <div class="small">@Profile?.Phones @if (Profile?.InfoEmail is not null) { <span> · @Profile.InfoEmail</span> }</div>
+        @if (Profile?.PanVatNumber is not null) { <div class="small">PAN/VAT No.: @Profile.PanVatNumber</div> }
+        <div class="fw-bold mt-2">TAX INVOICE</div>
+    </div>
+    <div class="d-flex justify-content-between small mb-3 flex-wrap gap-2">
+        <div>
+            <div><strong>Bill to:</strong> @Invoice.BillTo.FullName</div>
+            @if (Invoice.BillTo.Address is not null) { <div>@Invoice.BillTo.Address</div> }
+            @if (Invoice.BillTo.Phone is not null) { <div>Phone: @Invoice.BillTo.Phone</div> }
+            @if (Invoice.BillTo.PanVatNumber is not null) { <div>PAN/VAT: @Invoice.BillTo.PanVatNumber</div> }
+        </div>
+        <div class="text-end">
+            <div><strong>Invoice No.:</strong> @Invoice.InvoiceNumber</div>
+            <div><strong>Date:</strong> @Fmt.DateTime(Clock.ToLocal(Invoice.IssuedAtUtc))</div>
+            <div><strong>Reference:</strong> @Invoice.Reference</div>
+            <div><strong>Payment:</strong> @Fmt.Words(Invoice.PaymentMethod)</div>
+        </div>
+    </div>
+    <table class="w-100 mb-3">
+        <thead><tr><th>S.N.</th><th>Particulars</th><th class="text-end">Qty</th><th class="text-end">Rate</th><th class="text-end">Amount</th></tr></thead>
+        <tbody>
+            @{ var n = 1; }
+            @foreach (var grp in Invoice.Lines.GroupBy(l => l.Section))
+            {
+                <tr><td colspan="5" class="fw-bold">@grp.Key</td></tr>
+                @foreach (var l in grp)
+                {
+                    <tr><td>@(n++)</td><td>@l.Particular</td><td class="text-end">@l.Quantity.ToString("0.##")</td><td class="text-end">@l.Rate.ToString("N2")</td><td class="text-end">@l.Total.ToString("N2")</td></tr>
+                }
+            }
+            @foreach (var c in Invoice.Charges)
+            {
+                <tr><td>@(n++)</td><td>@c.Description</td><td></td><td></td><td class="text-end">@c.Amount.ToString("N2")</td></tr>
+            }
+        </tbody>
+    </table>
+    <div class="row">
+        <div class="col-sm-6 small">
+            <div><strong>In words:</strong> @NumberToWords.Rupees(Invoice.GrandTotal)</div>
+            @if (Invoice.Remarks is not null) { <div class="mt-2"><strong>Remarks:</strong> @Invoice.Remarks</div> }
+            <div class="mt-4">Issued by: @Invoice.IssuedBy</div>
+        </div>
+        <div class="col-sm-6">
+            <table class="w-100">
+                <tr><td>Subtotal</td><td class="text-end">@((Invoice.Subtotal + Invoice.AdditionalChargesTotal).ToString("N2"))</td></tr>
+                @if (Invoice.Discount > 0) { <tr><td>Discount (@Invoice.DiscountPercent.ToString("0.##")%)</td><td class="text-end">-@Invoice.Discount.ToString("N2")</td></tr> }
+                <tr><td>Service charge (@((Invoice.ServiceChargeRate * 100).ToString("0.##"))%)</td><td class="text-end">@Invoice.ServiceCharge.ToString("N2")</td></tr>
+                <tr><td>VAT (@((Invoice.VatRate * 100).ToString("0.##"))%)</td><td class="text-end">@Invoice.Vat.ToString("N2")</td></tr>
+                <tr class="fw-bold"><td>Grand total</td><td class="text-end">@Invoice.GrandTotal.ToString("N2")</td></tr>
+                @if (Invoice.AdvancePaid > 0) { <tr><td>Advance paid</td><td class="text-end">-@Invoice.AdvancePaid.ToString("N2")</td></tr> }
+                <tr class="fw-bold"><td>Amount paid</td><td class="text-end">@Invoice.AmountDue.ToString("N2")</td></tr>
+                @if (Invoice.PaymentMethod == PaymentMethod.Cash)
+                {
+                    <tr><td>Cash received</td><td class="text-end">@Invoice.AmountTendered.ToString("N2")</td></tr>
+                    <tr><td>Change returned</td><td class="text-end">@Invoice.ChangeReturned.ToString("N2")</td></tr>
+                }
+            </table>
+        </div>
+    </div>
+    <div class="text-center small mt-4">Thank you for staying with us.</div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Invoice Invoice { get; set; } = default!;
+    [Parameter] public ResortProfile? Profile { get; set; }
+}

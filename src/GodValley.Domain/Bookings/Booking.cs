@@ -13,6 +13,7 @@ public class Booking : AggregateRoot, IBranchOwned
     private readonly List<BookingRoom> _rooms = [];
     private readonly List<BookingServiceLine> _services = [];
     private readonly List<BookingPackageItem> _packageItems = [];
+    private readonly List<BookingPayment> _payments = [];
 
     public string Code { get; private set; } = "";
     public BookingSource Source { get; private set; }
@@ -58,6 +59,10 @@ public class Booking : AggregateRoot, IBranchOwned
     public IReadOnlyCollection<BookingServiceLine> Services => _services;
     /// <summary>What the package holds for this guest. A copy, so it can differ from the catalogue package.</summary>
     public IReadOnlyCollection<BookingPackageItem> PackageItems => _packageItems;
+    /// <summary>
+    /// Every payment taken before the final bill, with its date. Bookings from before this was kept can have paid more than these add up to.
+    /// </summary>
+    public IReadOnlyCollection<BookingPayment> Payments => _payments;
     public bool HasPackage => PackageTitle is not null;
 
     public int Nights => Stay.Nights;
@@ -265,11 +270,12 @@ public class Booking : AggregateRoot, IBranchOwned
         Status = BookingStatus.Cancelled;
     }
 
-    public void RecordPayment(decimal amount, PaymentMethod method)
+    public void RecordPayment(decimal amount, PaymentMethod method, DateTime? paidAtUtc = null)
     {
         if (amount <= 0) throw new DomainException("Payment amount must be greater than zero.");
         if (Status == BookingStatus.Cancelled) throw new DomainException("Cannot take payment for a cancelled booking.");
         AmountPaid += amount;
+        _payments.Add(new BookingPayment(Id, amount, method, paidAtUtc ?? DateTime.UtcNow));
         PaymentMethod = method;
         RefreshPaymentStatus();
     }
@@ -297,6 +303,25 @@ public class Booking : AggregateRoot, IBranchOwned
     {
         if (Status is not (BookingStatus.Pending or BookingStatus.Confirmed))
             throw new DomainException("This booking can no longer be changed.");
+    }
+}
+
+/// <summary>An advance, or any other payment taken before the final bill.</summary>
+public class BookingPayment : Entity
+{
+    public Guid BookingId { get; private set; }
+    public decimal Amount { get; private set; }
+    public PaymentMethod Method { get; private set; }
+    public DateTime PaidAtUtc { get; private set; }
+
+    private BookingPayment() { }
+
+    internal BookingPayment(Guid bookingId, decimal amount, PaymentMethod method, DateTime paidAtUtc)
+    {
+        BookingId = bookingId;
+        Amount = amount;
+        Method = method;
+        PaidAtUtc = paidAtUtc;
     }
 }
 

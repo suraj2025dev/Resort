@@ -1,0 +1,15 @@
+<div class="table-responsive"><table>
+    <tbody>
+        @foreach (var i in Order.Items.OrderBy(i => i.Title))
+        {
+            <tr class="@(i.Status == FoodItemStatus.Cancelled ? "struck" : "")">
+                <td>@i.Title<small>@i.Quantity x @Fmt.Npr(i.Rate)@(i.Remarks is null ? "" : ", " + i.Remarks)@(i.Status == FoodItemStatus.Cancelled ? ", cancelled" : "")</small></td><td>@Fmt.Npr(i.LineTotal)</td>
+            </tr>
+        }
+        <tr class="total"><td>Food total, before service charge and VAT</td><td>@Fmt.Npr(Order.Total)</td></tr>
+    </tbody>
+</table></div>
+
+@code {
+    [Parameter, EditorRequired] public FoodOrder Order { get; set; } = default!;
+}

@@ -24,7 +24,12 @@ public class CustomerSearchTests
     public void Reads_a_phone_number_however_it_is_written(string text, string ending) =>
         Assert.Equal(new CustomerSearch(null, ending), CustomerSearch.Parse(text));
 
+    [Fact]
+    public void Reads_an_email_address() => Assert.Equal(new CustomerSearch(null, null, "RAM.12@EXAMPLE.COM"), CustomerSearch.Parse(" ram.12@example.com "));
+
     [Theory]
+    [InlineData("@example.com")]
+    [InlineData("ram@")]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("GVC")]
