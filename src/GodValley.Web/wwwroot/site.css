@@ -487,3 +487,28 @@ html:has(.site-header) { scroll-padding-top: 90px; }
 /* Pencils in the preview of the Website CMS ------------------------------- */
 #cms-pencils button { position: absolute; z-index: 500; width: 76px; height: 76px; border-radius: 50%; border: 4px solid #fff; background: #3f51b5; color: #fff; font-size: 34px; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
 #cms-pencils button:hover, #cms-pencils button.on { background: #00611a; }
+
+/* Review panel at the bottom right of every page --------------------------- */
+.review-us { position: fixed; z-index: 30; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); font-family: 'Lato', sans-serif; font-size: 15px; line-height: 1.45; }
+.review-us summary { display: flex; align-items: center; width: fit-content; margin-left: auto; height: 52px; padding: 0 16px; border-radius: 26px; background: var(--green); color: #fff; font-weight: 700; cursor: pointer; list-style: none; box-shadow: 0 6px 20px rgba(0,0,0,.3); transition: background .2s, transform .2s; }
+.review-us summary::-webkit-details-marker { display: none; }
+.review-us summary:hover { background: #004a14; transform: translateY(-2px); }
+.review-us summary:focus-visible { outline: 3px solid #ff8c04; outline-offset: 2px; }
+.review-us summary i { font-size: 20px; line-height: 1; } .review-us summary .bi-star-fill { color: #ffc107; }
+.review-us summary .bi-x-lg, .review-us[open] summary .bi-star-fill { display: none; } .review-us[open] summary .bi-x-lg { display: block; }
+.review-us summary span { max-width: 0; overflow: hidden; white-space: nowrap; transition: max-width .3s, margin .3s; }
+.review-us:not([open]) summary:hover span, .review-us:not([open]) summary:focus-visible span { max-width: 90px; margin-left: 10px; }
+.review-card { position: absolute; right: 0; bottom: 64px; width: min(340px, calc(100vw - 32px)); max-height: calc(100dvh - 180px); overflow-y: auto; padding: 20px; border-radius: 14px; background: #fff; box-shadow: 0 12px 40px rgba(0,0,0,.35); animation: review-in .2s ease-out; }
+@keyframes review-in { from { opacity: 0; transform: translateY(12px); } }
+.site .review-card h2 { font-family: 'Philosopher', sans-serif; font-size: 24px; margin-bottom: 8px; }
+.review-card .green-btn { width: 100%; min-height: 42px; margin-top: 12px; border-radius: 6px; font-size: 15px; }
+.review-card form > label, .review-stars legend { font-size: 14px; font-weight: 700; margin: 0 0 2px; float: none; }
+.review-stars { display: flex; flex-direction: row-reverse; justify-content: flex-end; flex-wrap: wrap; border: 0; margin: 0 0 10px; padding: 0; }
+.review-stars input { position: absolute; opacity: 0; pointer-events: none; }
+.review-stars label { padding: 2px 8px 2px 0; font-size: 28px; line-height: 1; color: #cfd6d1; cursor: pointer; transition: color .15s, transform .15s; }
+.review-stars label:hover { transform: scale(1.15); }
+.review-stars input:checked ~ label, .review-stars:hover label:hover, .review-stars:hover label:hover ~ label { color: #ff8c04; }
+.review-stars input:focus-visible + label { outline: 2px solid var(--green); border-radius: 4px; }
+.review-card textarea { width: 100%; border: 1px solid #9aa79f; border-radius: 6px; padding: 8px 10px; font: inherit; resize: vertical; }
+.site .review-card .review-error { color: #b3261e; margin-top: 6px; } .site .review-card .review-note { margin-top: 10px; font-size: 13px; color: #555; } .review-card p a { text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) { .review-us *, .review-card { transition: none !important; animation: none !important; } }

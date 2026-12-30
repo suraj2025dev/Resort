@@ -450,7 +450,7 @@ public class ContentBlockConfig : IEntityTypeConfiguration<ContentBlock>
     }
 }
 
-public class TestimonialConfig : IEntityTypeConfiguration<Testimonial> { public void Configure(EntityTypeBuilder<Testimonial> b) { b.Property(x => x.Quote).HasMaxLength(1500); } }
+public class TestimonialConfig : IEntityTypeConfiguration<Testimonial> { public void Configure(EntityTypeBuilder<Testimonial> b) { b.Property(x => x.Quote).HasMaxLength(Testimonial.MaxLength); b.Property(x => x.CustomerUserId).HasMaxLength(450); b.HasIndex(x => x.CustomerUserId); } }
 public class SubscriberConfig : IEntityTypeConfiguration<NewsletterSubscriber> { public void Configure(EntityTypeBuilder<NewsletterSubscriber> b) { b.HasIndex(x => x.Email).IsUnique(); } }
 public class InquiryConfig : IEntityTypeConfiguration<Inquiry> { public void Configure(EntityTypeBuilder<Inquiry> b) { b.Property(x => x.Message).HasMaxLength(4000); b.Property(x => x.ResponseNote).HasMaxLength(2000); } }
 
