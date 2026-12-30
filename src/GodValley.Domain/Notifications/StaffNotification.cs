@@ -31,4 +31,4 @@ public class StaffNotification : Entity
     private static string? Trim(string? s, int max) => string.IsNullOrWhiteSpace(s) ? null : s.Length <= max ? s : s[..(max - 1)] + "…";
 }
 
-public enum NotificationKind { General = 0, Task = 1, Ticket = 2, Order = 3, Booking = 4, TableReservation = 5, Room = 6, Account = 7, Stock = 8 }
+public enum NotificationKind { General = 0, Task = 1, Ticket = 2, Order = 3, Booking = 4, TableReservation = 5, Room = 6, Account = 7, Stock = 8, Review = 9 }

@@ -40,6 +40,7 @@ public static class DependencyInjection
         services.AddScoped<PurchaseService>();
         services.AddScoped<StockRequestService>();
         services.AddScoped<CmsService>();
+        services.AddScoped<ReviewService>();
         services.AddScoped<DashboardService>();
         return services;
     }
