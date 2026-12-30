@@ -1,0 +1,16 @@
+@using GodValley.Domain.Cms
+
+@* The guest reviews on the home page, one at a time. *@
+<Carousel Class="review-slides" Label="Guest reviews" Auto="8000">
+    @foreach (var r in Reviews)
+    {
+        <div class="review" @key="r.Id">
+            <blockquote>@r.Quote</blockquote>
+            <p class="review-by"><span class="stars" role="img" aria-label="@r.Rating out of 5 stars">@(new string('★', r.Rating))</span> <strong>@r.AuthorName</strong></p>
+        </div>
+    }
+</Carousel>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Testimonial> Reviews { get; set; } = [];
+}

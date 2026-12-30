@@ -15,19 +15,22 @@
         @if (dishes.Count > 0)
         {
             <div class="tab-row menu-tabs" role="group" aria-label="Kinds of dishes">
-                <button type="button" class="@(category is null ? "on" : "")" @onclick="() => category = null">ALL</button>
+                <button type="button" class="@(category is null ? "on" : "")" @onclick="() => Show(null)">ALL</button>
                 @foreach (var c in categories.Where(c => dishes.Any(d => d.CategoryId == c.Id)))
                 {
                     var id = c.Id;
-                    <button type="button" class="@(category == id ? "on" : "")" @onclick="() => category = id">@c.Title</button>
+                    <button type="button" class="@(category == id ? "on" : "")" @onclick="() => Show(id)">@c.Title</button>
                 }
             </div>
         }
         @if (dishes.Count == 0) { <p class="empty-note">Our menu is being updated. Please ask our team what is cooking today.</p> }
-        <div class="dishes">
-            @foreach (var d in dishes.Where(d => category is null || d.CategoryId == category))
+        @{ var shown = dishes.Where(d => category is null || d.CategoryId == category).ToList(); }
+        <div class="dishes @(switched ? "switched" : "")" @key="@(category?.ToString() ?? "all")" data-viewer="@DishPhotos.Json(shown)">
+            @for (var i = 0; i < shown.Count; i++)
             {
+                var d = shown[i];
                 <article class="dish" @key="d.Id">
+                    <button type="button" class="card-open" data-view="@i" aria-haspopup="dialog" aria-label="Look closer at @d.Title"></button>
                     <img src="@(d.Image ?? "images/food/platter.jpg")" alt="" loading="lazy" />
                     <div><h2>@d.Title</h2>@if (!string.IsNullOrWhiteSpace(d.Description)) { <p>@d.Description</p> }<strong>@Fmt.Npr(d.Rate)</strong></div>
                 </article>
@@ -55,6 +58,9 @@
     private List<FoodCategory> categories = [];
     private IReadOnlyList<DishDto> dishes = [];
     private Guid? category;
+    private bool switched;
+
+    private void Show(Guid? kind) => (category, switched) = (kind, true);
 
     protected override async Task OnInitializedAsync()
     {

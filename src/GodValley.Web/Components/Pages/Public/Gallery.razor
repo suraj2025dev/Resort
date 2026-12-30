@@ -24,7 +24,9 @@
             </div>
         }
         @if (images.Count == 0) { <p class="empty-note">Photos are coming soon.</p> }
-        <MasonryGallery Photos="@Shown.Take(limit).ToList()" />
+        <div class="@(switched ? "switched" : "")" @key="@(category ?? "all")">
+            <MasonryGallery Photos="@Shown.Take(limit).ToList()" All="@Shown" />
+        </div>
         @if (Shown.Count > limit) { <button type="button" class="view-more" @onclick="() => limit += MasonryGallery.PageSize">View More</button> }
     </section>
 
@@ -51,6 +53,7 @@
     private ResortProfile? profile;
     private List<GalleryImage> images = [];
     private string? category;
+    private bool switched;
     private int limit = MasonryGallery.PageSize;
 
     private List<GalleryImage> Shown => images.Where(i => category is null || i.Category.Equals(category, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -65,6 +68,7 @@
     private void Show(string? cat)
     {
         category = cat;
+        switched = true;
         limit = MasonryGallery.PageSize;
     }
 }

@@ -53,16 +53,17 @@
         <section class="rest-specials" data-cms="@sp.Path">
             <p class="kicker-line">@sp.Subtitle</p>
             <h2>@sp.Title</h2>
-            <div class="special-cards">
-                @foreach (var d in specials)
+            <Carousel Class="special-cards" Label="@(sp.Title ?? "Our dishes")" Viewer="@DishPhotos.Json(specials)">
+                @foreach (var (d, index) in specials.Select((d, index) => (d, index)))
                 {
                     <article>
+                        <button type="button" class="card-open" data-view="@index" aria-haspopup="dialog" aria-label="Look closer at @d.Title"></button>
                         <img src="@(d.Image ?? "images/food/platter.jpg")" alt="@d.Title" loading="lazy" />
                         <h3>@d.Title</h3>
                         <p>@d.Description</p>
                     </article>
                 }
-            </div>
+            </Carousel>
         </section>
     }
 
@@ -101,7 +102,7 @@
     protected override async Task OnInitializedAsync()
     {
         var dishes = await Run.Do((MenuService s) => s.ListDishesAsync(availableOnly: true));
-        specials = dishes.OrderByDescending(d => d.IsChefSpecial).ThenByDescending(d => d.Image is not null).Take(4).ToList();
+        specials = dishes.OrderByDescending(d => d.IsChefSpecial).ThenByDescending(d => d.Image is not null).Take(8).ToList();
         highlights = dishes.GroupBy(d => d.Category).Take(3).ToList();
         profile = await Run.Do((SettingsService s) => s.GetProfileAsync());
         cms = await Run.Do((CmsService s) => s.GetPageAsync("RESTAURANT"));

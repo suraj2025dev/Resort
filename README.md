@@ -59,6 +59,10 @@ Resort name, address, phones, PAN/VAT number, service charge, VAT and opening ho
 
 Uploaded pictures are stored in `src/GodValley.Web/wwwroot/uploads` unless `Storage:UploadsPath` is set. Back this folder up together with the database.
 
+## Website effects
+
+`wwwroot/js/site.js` runs the sliding rows, the fading top picture of the home page, the sections that rise into view and the full-screen photo viewer. It works from `data-` attributes, so pages only need the components `Carousel`, `PhotoSlider`, `MasonryGallery` or a `data-viewer` list (see `ViewerPhoto`). Visitors who set their device to reduced motion get the same functions without movement. The pictures the home page fades to are chosen in **Website CMS > Pages > Home > Top picture**, and photo captions under **Gallery & Reviews**.
+
 ## Deploying
 
 ```bash
