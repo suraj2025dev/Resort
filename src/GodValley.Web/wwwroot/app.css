@@ -42,6 +42,29 @@ h1:focus { outline: none; }
 .stepper-value { min-width: 2.2rem; text-align: center; font-weight: 700; padding: 0 .3rem; white-space: nowrap; }
 .cust-card { background: #f3f5f4; border-radius: 6px; padding: 1.2rem; }
 
+/* A customer's stays, orders and reservations, in their dashboard and in the admin. Colours follow the page they are on. */
+.visit { --line: #d5ddd8; background: #f3f5f4; border-radius: 10px; margin-bottom: .75rem; }
+.admin-shell .visit { --line: var(--ad-border); background: var(--ad-panel-2); }
+.visit summary { display: flex; gap: 1rem; align-items: center; padding: .9rem 1.1rem; cursor: pointer; list-style: none; border-radius: 10px; }
+.visit summary::-webkit-details-marker { display: none; }
+.visit summary::after { content: "\F282"; font-family: "bootstrap-icons"; transition: transform .15s; }
+.visit[open] summary::after { transform: rotate(180deg); }
+.visit-icon { font-size: 1.4rem; line-height: 1; }
+.visit-main { flex: 1; min-width: 0; } .visit-main > * { display: block; overflow-wrap: anywhere; } .visit-main span { font-size: .85rem; opacity: .8; }
+.visit-end { text-align: right; } .visit-end > * { display: block; white-space: nowrap; }
+.visit-body { border-top: 1px solid var(--line); padding: 1rem 1.1rem; font-size: .9rem; }
+.visit .visit-body h3 { font-size: .95rem; font-weight: 700; margin: 1.3rem 0 .3rem; }
+.visit-facts { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1.2rem; margin: 0; } .visit-facts dt { font-weight: 400; opacity: .75; } .visit-facts dd { margin: 0; overflow-wrap: anywhere; }
+.visit-body table, table.transactions { width: 100%; font-size: .9rem; }
+.visit-body td, .transactions td, .transactions th { padding: .35rem .5rem .35rem 0; border-bottom: 1px solid var(--line, var(--bs-border-color)); vertical-align: top; }
+.admin-shell .transactions td, .admin-shell .transactions th { border-color: var(--ad-border); }
+.visit-body td:last-child, .transactions th:last-child, .transactions td:last-child { text-align: right; padding-right: 0; white-space: nowrap; }
+.visit-body small, .transactions small { display: block; opacity: .75; } .visit-body .total td { font-weight: 700; }
+.visit-body .struck td, .transactions .struck td { opacity: .6; } .struck td:last-child { text-decoration: line-through; }
+.visit-sub { font-size: .85rem; margin: .5rem 0; } .visit-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+.admin-shell .visit a:not(.btn), .admin-shell .transactions a { color: var(--ad-accent); } .site .visit a:not(.btn), .site .transactions a { color: var(--gv-green); }
+@media (max-width: 575px) { .visit summary { flex-wrap: wrap; gap: .6rem; } .visit-end { flex-basis: 100%; order: 3; display: flex; justify-content: space-between; } }
+
 /* Status badges ---------------------------------------------------------- */
 .status-badge { font-weight: 700; font-size: .82rem; }
 .status-ok { color: #2fbf5b; }
@@ -201,7 +224,7 @@ h1:focus { outline: none; }
 .ticket-sheet td, .ticket-sheet th { padding: .15rem .25rem; }
 
 @media print {
-    .admin-sidebar, .admin-topbar, .admin-skyline, .notify-toast, .no-print, #blazor-error-ui { display: none !important; }
+    .admin-sidebar, .admin-topbar, .admin-skyline, .site-header, .site-footer, .skyline, .notify-toast, .no-print, #blazor-error-ui { display: none !important; }
     .admin-shell, .admin-content { background: #fff !important; padding: 0 !important; color: #000; }
     .invoice-sheet { box-shadow: none; padding: 0; }
     .ticket-sheet { width: 72mm; padding: 0; margin: 0; }

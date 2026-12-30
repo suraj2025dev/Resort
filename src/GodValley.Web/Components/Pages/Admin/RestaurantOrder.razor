@@ -148,7 +148,7 @@
     private string? roomNumber;
     private string? customer;
     private CustomerDto? account;
-    /// <summary>The customer shown came with the table's open order, so it goes when another table is picked.</summary>
+    /// <summary>The customer shown came with the table's open order or reservation, so it goes when another table is picked.</summary>
     private bool accountFromOrder;
     private string? note;
     private bool showTables;
@@ -189,9 +189,16 @@
         showTables = false;
         existing = await Run.Do((FoodOrderService s) => s.GetOpenForTableAsync(tile.Id));
         // An order already in a customer's name keeps it. Otherwise a customer found before picking the table stays chosen.
+        string? seated = null;
         if (existing?.CustomerUserId is { } id) account = await Run.Do((ICustomerDirectory d) => d.GetAsync(id));
-        else if (accountFromOrder) account = null;
-        accountFromOrder = existing?.CustomerUserId is not null;
+        else
+        {
+            if (accountFromOrder) account = null;
+            // Someone who reserved this table and has arrived. Staff see the name before they order and can remove it.
+            seated = account is null && existing is null ? await Run.Do((FoodOrderService s) => s.GetSeatedCustomerAsync(tile.Id)) : null;
+            if (seated is not null) account = await Run.Do((ICustomerDirectory d) => d.GetAsync(seated));
+        }
+        accountFromOrder = existing?.CustomerUserId is not null || seated is not null;
         customer = existing?.CustomerName;
     }
 

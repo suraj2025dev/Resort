@@ -1,0 +1,27 @@
+@inject IClock Clock
+
+@if (Items.Count == 0) { <p class="visit-sub">@EmptyText</p> }
+else
+{
+    <div class="table-responsive"><table class="transactions">
+        <thead><tr><th>Date</th><th>For</th><th>Paid by</th><th>Amount</th></tr></thead>
+        <tbody>
+            @foreach (var t in Items)
+            {
+                <tr class="@(t.IsVoid ? "struck" : "")">
+                    <td>@(t.AtUtc is { } at ? Fmt.DateTime(Clock.ToLocal(at)) : "Date not recorded")</td>
+                    <td>@(t.Title + " ")@if (t.InvoiceId is { } id) { <a href="@BillSummary.Href(id, Staff)">@t.Reference</a> } else { <span>#@t.Reference</span> }
+                        @if (t.Note is not null || t.BranchName is not null) { <small>@string.Join(" · ", new[] { t.Note, t.BranchName }.OfType<string>())</small> }</td>
+                    <td>@(t.Method is { } m ? Fmt.Words(m) : "Not recorded")</td>
+                    <td class="amount">@Fmt.Npr(t.Amount)</td>
+                </tr>
+            }
+        </tbody>
+    </table></div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<CustomerTransaction> Items { get; set; } = [];
+    [Parameter] public bool Staff { get; set; }
+    [Parameter] public string EmptyText { get; set; } = "No payments yet.";
+}

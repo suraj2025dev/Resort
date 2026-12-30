@@ -1,0 +1,35 @@
+@inject IClock Clock
+
+<details class="visit">
+    <summary>
+        <span class="visit-icon"><i class="bi bi-calendar2-week"></i></span>
+        <span class="visit-main">
+            <b>@Fmt.Date(Table.Date), @Fmt.Time(Table.Time)</b>
+            <span>#@Table.Code · Table reservation, @(Table.TableTitle ?? "table to be assigned")@(Table.BranchName is null ? "" : " · " + Table.BranchName)</span>
+            <span>@Table.Guests guest(s)</span>
+        </span>
+        <span class="visit-end"><StatusBadge Text="@Fmt.Words(Table.Status)" /></span>
+    </summary>
+    <div class="visit-body">
+        <dl class="visit-facts">
+            <dt>Reserved</dt><dd>@Fmt.DateTime(Clock.ToLocal(Table.CreatedAtUtc))</dd>
+            <dt>Reserved for</dt><dd>@(Staff ? string.Join(" · ", new[] { Table.Guest.FullName, Table.Guest.Phone, Table.Guest.Email }.Where(x => !string.IsNullOrWhiteSpace(x))) : Table.Guest.FullName)</dd>
+            <dt>Guests</dt><dd>@Table.Guests</dd>
+            @if (Table.SpecialRequest is not null) { <dt>Special request</dt><dd>@Table.SpecialRequest</dd> }
+            @if (Table.Status == TableReservationStatus.Cancelled) { <dt>Cancelled</dt><dd>@Table.CancellationReason</dd> }
+        </dl>
+        @foreach (var o in History.RestaurantOrders.Where(o => History.ReservationOf(o, Clock.ToLocal)?.Id == Table.Id))
+        {
+            <h3>Ordered during this visit, #@o.Code</h3>
+            <OrderLines Order="o" />
+        }
+        @if (ChildContent is not null) { <div class="visit-actions">@ChildContent</div> }
+    </div>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public TableReservation Table { get; set; } = default!;
+    [Parameter, EditorRequired] public CustomerHistory History { get; set; } = default!;
+    [Parameter] public bool Staff { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

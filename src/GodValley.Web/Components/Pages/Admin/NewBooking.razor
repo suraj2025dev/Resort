@@ -151,7 +151,7 @@
 
         <div class="panel mb-3">
             <h2 class="h6 fw-bold">Guest Details</h2>
-            <div class="mb-3" style="max-width:520px"><CustomerLookup Value="customer" ValueChanged="CustomerChanged" /></div>
+            <div class="mb-3" style="max-width:520px"><CustomerLookup Value="customer" ValueChanged="CustomerChanged" Email="@guest.Email" Phone="@guest.Phone" /></div>
             <EditForm Model="guest" OnValidSubmit="Review" FormName="admin-booking">
                 <DataAnnotationsValidator />
                 <div class="row g-3">

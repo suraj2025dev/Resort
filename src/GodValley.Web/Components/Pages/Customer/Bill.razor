@@ -1,0 +1,37 @@
+@page "/account/bills/{Id:guid}"
+@using GodValley.Application.Features.Customers
+@using GodValley.Application.Features.Settings
+@using GodValley.Domain.Billing
+@using GodValley.Domain.Settings
+@inject IJSRuntime JS
+
+<PageTitle>Bill @invoice?.InvoiceNumber | God Valley Resort</PageTitle>
+
+<div class="container py-4" style="max-width:960px">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 no-print">
+        <h1 class="h4 fw-bold">@(invoice is null ? "Bill" : $"Bill {invoice.InvoiceNumber}")</h1>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-dark" href="account/dashboard?tab=transactions">Back to my dashboard</a>
+            @if (invoice is not null) { <button class="btn btn-gv" @onclick="Print"><i class="bi bi-printer"></i> Print</button> }
+        </div>
+    </div>
+    @if (invoice is not null) { <InvoiceSheet Invoice="invoice" Profile="profile" /> }
+    else if (loaded) { <p>We couldn't find this bill in your account.</p> }
+</div>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private Invoice? invoice;
+    private ResortProfile? profile;
+    private bool loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        profile = await Run.Do((SettingsService s) => s.GetProfileAsync());
+        invoice = await Run.Do((CustomerHistoryService s) => s.GetMyInvoiceAsync(Id));
+        loaded = true;
+    }
+
+    private async Task Print() => await JS.InvokeVoidAsync("gv.print");
+}
