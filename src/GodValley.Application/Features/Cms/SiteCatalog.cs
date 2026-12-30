@@ -22,7 +22,8 @@ public static class SiteCatalog
     [
         new("HOME", "Home", "", [
             new("HOME", "hero", "Top picture", new("Heading", "Line under the heading", Image: "Background picture", Link: true),
-                new("A Place to Make Unforgettable Memories.", "Disappear into the Lap of Nature", null, "/images/site/hero.jpg", "CREATE YOUR MEMORY", "booking")),
+                new("A Place to Make Unforgettable Memories.", "Disappear into the Lap of Nature", null, "/images/site/hero.jpg", "CREATE YOUR MEMORY", "booking"),
+                new("picture to fade to", new(Image: "Picture"), [new(Image: "/images/site/valley.jpg"), new(Image: "/images/site/winter-lodge.jpg")], 5)),
             new("HOME", "features", "Three highlight cards", new(), new(),
                 new("card", new("Heading", Body: "Text", Image: "Picture"),
                 [

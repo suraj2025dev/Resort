@@ -13,12 +13,20 @@
     var features = cms["features"];
     var nature = cms["nature"];
     <section class="hero" data-cms="@hero.Path" style="background-image:url('@hero.Image')">
+        @if (hero.Items.Any(i => i.Image is not null))
+        {
+            @* The background is the first picture. The others are loaded by site.js, which fades from one to the next. *@
+            <div class="hero-slides" data-fade="7000" aria-hidden="true">
+                @foreach (var slide in hero.Items.Where(i => i.Image is not null)) { <img data-src="@slide.Image" alt="" /> }
+            </div>
+        }
         @if (!hero.IsHidden)
         {
             <h1>@hero.Title</h1>
             <p class="hero-sub">@hero.Subtitle</p>
             @if (hero.HasLink) { <a href="@hero.Href" class="hero-btn">@hero.LinkText</a> }
         }
+        @if (hero.Items.Any(i => i.Image is not null)) { <PauseButton /> }
     </section>
 
     <section class="heritage @(heritage.IsHidden ? "plain" : "")">
@@ -69,8 +77,8 @@
     {
         <section class="room-tiles" data-cms="@roomsHead.Path">
             <h2 class="script">@roomsHead.Title</h2>
-            <div class="tiles">
-                @foreach (var room in rooms.Take(4))
+            <Carousel Class="tiles" Label="Our rooms">
+                @foreach (var room in rooms.Take(12))
                 {
                     <a class="room-tile" href="rooms/@room.Id">
                         <img src="@room.CoverImage" alt="@room.Name" loading="lazy" />
@@ -88,7 +96,7 @@
                         </span>
                     </a>
                 }
-            </div>
+            </Carousel>
         </section>
     }
 
@@ -114,22 +122,10 @@
 
     @if (testimonials.Count > 0 && cms["reviews"] is { IsHidden: false } reviews)
     {
-        var t = testimonials[testimonialIndex % testimonials.Count];
         <section class="reviews" data-cms="@reviews.Path">
             <p class="kicker">@reviews.Subtitle</p>
             <h2>@reviews.Title</h2>
-            <blockquote>@t.Quote</blockquote>
-            <p class="review-by"><span class="stars" aria-label="@t.Rating out of 5 stars">@(new string('★', t.Rating))</span> <strong>@t.AuthorName</strong></p>
-            @if (testimonials.Count > 1)
-            {
-                <div class="review-dots">
-                    @for (var i = 0; i < testimonials.Count; i++)
-                    {
-                        var n = i;
-                        <button type="button" class="@(n == testimonialIndex ? "on" : "")" aria-label="Show review @(n + 1)" @onclick="() => testimonialIndex = n"></button>
-                    }
-                </div>
-            }
+            <ReviewCarousel Reviews="testimonials" />
         </section>
     }
 
@@ -138,7 +134,7 @@
         <section class="home-gallery" data-cms="@galleryHead.Path">
             <h2>@galleryHead.Title</h2>
             <p class="memories-script">@galleryHead.Subtitle</p>
-            <MasonryGallery Photos="@gallery.Take(MasonryGallery.PageSize).ToList()" />
+            <MasonryGallery Photos="@gallery.Take(MasonryGallery.PageSize).ToList()" All="@gallery" />
             @if (galleryHead.HasLink) { <a href="@galleryHead.Href" class="view-more">@galleryHead.LinkText</a> }
         </section>
     }
@@ -149,7 +145,6 @@
     private IReadOnlyList<RoomCardDto> rooms = [];
     private List<Testimonial> testimonials = [];
     private List<GalleryImage> gallery = [];
-    private int testimonialIndex;
 
     protected override async Task OnInitializedAsync()
     {

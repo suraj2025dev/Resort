@@ -1,16 +1,14 @@
-@* A photo with arrows to step through the others. *@
-<div class="slider">
-    @if (Images.Count > 0) { <img src="@Images[index % Images.Count]" alt="@Alt" /> }
-    @if (Images.Count > 1)
+@* Photos to slide through. A click opens them in the full-screen viewer. *@
+<Carousel Class="slider" Label="@($"Photos of {Alt}")" Viewer="@ViewerPhoto.Json(Images.Select(i => new ViewerPhoto(i, Alt)))">
+    @for (var i = 0; i < Images.Count; i++)
     {
-        <button type="button" class="prev" aria-label="Previous photo" @onclick="() => Step(-1)"><i class="bi bi-chevron-left"></i></button>
-        <button type="button" class="next" aria-label="Next photo" @onclick="() => Step(1)"><i class="bi bi-chevron-right"></i></button>
+        <button type="button" class="slide" data-view="@i" aria-haspopup="dialog" aria-label="Open photo @(i + 1) of @Images.Count">
+            <img src="@Images[i]" alt="@Alt" loading="@(i == 0 ? "eager" : "lazy")" />
+        </button>
     }
-</div>
+</Carousel>
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<string> Images { get; set; } = [];
     [Parameter] public string? Alt { get; set; }
-    private int index;
-    private void Step(int by) => index = (index + by + Images.Count) % Images.Count;
 }

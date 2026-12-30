@@ -69,13 +69,18 @@
     {
         <section class="memories" data-cms="@memories.Path">
             <h2 class="memories-script">@memories.Title</h2>
-            <div class="memories-stage">
+            <div class="memories-stage" data-viewer="@ViewerPhoto.Json(Photos.Select(p => new ViewerPhoto(p.Image!, p.Title)))">
                 @foreach (var (photo, place) in Placed())
                 {
                     var p = place;
-                    <button type="button" @key="photo" class="memory @PlaceClass(p)" @onclick="() => first = Wrap(first + p)" aria-label="@photo.Title">
+                    <button type="button" @key="photo" class="memory @PlaceClass(p)" data-view="@(p == 0 ? first : null)" @onclick="() => first = Wrap(first + p)" aria-label="@(photo.Title ?? "Photo")">
                         <img src="@photo.Image" alt="@photo.Title" loading="lazy" />
                     </button>
+                }
+                @if (Photos.Count > 1)
+                {
+                    <button type="button" class="car-arrow prev" aria-label="Previous photo" @onclick="() => first = Wrap(first - 1)"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+                    <button type="button" class="car-arrow next" aria-label="Next photo" @onclick="() => first = Wrap(first + 1)"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
                 }
             </div>
         </section>

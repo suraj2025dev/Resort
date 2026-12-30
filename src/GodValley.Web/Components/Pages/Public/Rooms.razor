@@ -18,26 +18,26 @@
         @if (locations.Count > 1)
         {
             <div class="tab-row spaced" role="group" aria-label="Locations">
-                <button type="button" class="@(at is null ? "on" : "")" @onclick="() => at = null">ALL LOCATIONS</button>
+                <button type="button" class="@(at is null ? "on" : "")" @onclick="() => Show(only, null)">ALL LOCATIONS</button>
                 @foreach (var l in locations)
                 {
                     var id = l.Id;
-                    <button type="button" class="@(at == id ? "on" : "")" @onclick="() => at = id">@l.Name</button>
+                    <button type="button" class="@(at == id ? "on" : "")" @onclick="() => Show(only, id)">@l.Name</button>
                 }
             </div>
         }
         @if (kinds.Count > 1)
         {
             <div class="tab-row spaced" role="group" aria-label="Kinds of rooms">
-                <button type="button" class="@(only is null ? "on" : "")" @onclick="() => only = null">ALL</button>
+                <button type="button" class="@(only is null ? "on" : "")" @onclick="() => Show(null, at)">ALL</button>
                 @foreach (var kind in kinds)
                 {
-                    <button type="button" class="@(only == kind ? "on" : "")" @onclick="() => only = kind">@kind</button>
+                    <button type="button" class="@(only == kind ? "on" : "")" @onclick="() => Show(kind, at)">@kind</button>
                 }
             </div>
         }
         @if (rooms.Count == 0) { <p class="empty-note">Our rooms are being prepared for the website. Please contact us to book a stay.</p> }
-        <div class="room-cards">
+        <div class="room-cards @(switched ? "switched" : "")" @key="@($"{only}|{at}")">
             @{ var shown = rooms.Where(r => (only is null || r.Name == only) && (at is null || r.BranchId == at)).ToList(); }
             @if (shown.Count == 0 && rooms.Count > 0) { <p class="empty-note">This location has no rooms of this kind.</p> }
             @for (var i = 0; i < shown.Count; i++)
@@ -45,8 +45,9 @@
                 var room = shown[i];
                 // Two cards side by side, then one across the page. A card left alone in its row is wide as well.
                 var wide = i % 3 == 2 || (i % 3 == 0 && i == shown.Count - 1);
-                <article class="room-card @(wide ? "wide" : "") @(room.BranchName is null ? "" : "located")" @key="room.Id">
+                <article class="room-card @(wide ? "wide" : "") @(room.BranchName is null ? "" : "located")" @key="room.Id" data-viewer="@Photos(room)">
                     <img class="room-photo" src="@room.CoverImage" alt="@room.Name" loading="lazy" />
+                    <button type="button" class="room-peek" data-view="0" aria-haspopup="dialog" aria-label="Look inside @room.Name"><i class="bi bi-images" aria-hidden="true"></i> LOOK INSIDE</button>
                     <div class="room-info">
                         <h2>@room.Name</h2>
                         <p class="room-price">@Fmt.Npr(room.RatePerNight)</p>
@@ -89,6 +90,12 @@
     private IReadOnlyList<LocationDto> locations = [];
     private string? only;
     private Guid? at;
+    private bool switched;
+
+    private void Show(string? kind, Guid? location) => (only, at, switched) = (kind, location, true);
+
+    private static string Photos(RoomCardDto room) => ViewerPhoto.Json((room.Images.Count > 0 ? room.Images : [room.CoverImage]).Select(i =>
+        new ViewerPhoto(i, room.Name, room.Tagline, $"{Fmt.Npr(room.RatePerNight)} per night", $"rooms/{room.Id}", "SEE DETAILS")));
 
     protected override async Task OnInitializedAsync()
     {
