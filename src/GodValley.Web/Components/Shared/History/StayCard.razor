@@ -1,0 +1,77 @@
+@inject IClock Clock
+
+@* One stay with every detail. Used by the customer's dashboard and by the customer page for staff. *@
+<details class="visit">
+    <summary>
+        <span class="visit-icon"><i class="bi bi-door-open"></i></span>
+        <span class="visit-main">
+            <b>@Fmt.Date(Stay.Stay.CheckIn) to @Fmt.Date(Stay.Stay.CheckOut)</b>
+            <span>#@Stay.Code · @string.Join(", ", Stay.Rooms.Select(r => $"{r.Quantity} x {r.RoomName}"))@(Stay.PackageTitle is null ? "" : " · " + Stay.PackageTitle)</span>
+            <span>@Stay.TotalAdults adult(s), @Stay.TotalChildren child(ren) · @Stay.Nights night(s)@(Stay.BranchName is null ? "" : " · " + Stay.BranchName)</span>
+        </span>
+        <span class="visit-end"><b>@Fmt.Npr(Bill?.GrandTotal ?? Stay.GrandTotal)</b><StatusBadge Text="@Fmt.Words(Stay.Status)" /></span>
+    </summary>
+    <div class="visit-body">
+        <dl class="visit-facts">
+            <dt>Booked</dt><dd>@Fmt.DateTime(Clock.ToLocal(Stay.CreatedAtUtc)), @(Stay.Source == BookingSource.Online ? "on the website" : "at the resort")</dd>
+            @if (Staff) { <dt>Booked for</dt><dd>@string.Join(" · ", new[] { Stay.Guest.FullName, Stay.Guest.Phone, Stay.Guest.Email }.Where(x => !string.IsNullOrWhiteSpace(x)))</dd> }
+            else { <dt>Booked for</dt><dd>@Stay.Guest.FullName</dd> }
+            <dt>Guests booked</dt><dd>@Stay.TotalAdults adult(s), @Stay.TotalChildren child(ren)</dd>
+            @if (Stay.ArrivedAdults is not null) { <dt>Guests stayed</dt><dd>@Stay.ArrivedAdults adult(s), @Stay.ArrivedChildren child(ren)</dd> }
+            @if (Stay.CheckedInAtUtc is { } arrived) { <dt>Checked in</dt><dd>@Fmt.DateTime(Clock.ToLocal(arrived))</dd> }
+            @if (Stay.CheckedOutAtUtc is { } left) { <dt>Checked out</dt><dd>@Fmt.DateTime(Clock.ToLocal(left))</dd> }
+            @if (ShowRoomNumbers) { <dt>Room no.</dt><dd>@string.Join(", ", Stay.Rooms.Select(r => r.RoomNumbers).Where(n => n.Length > 0))</dd> }
+            @if (Stay.SpecialRequest is not null) { <dt>Special request</dt><dd>@Stay.SpecialRequest</dd> }
+            @if (Stay.Status == BookingStatus.Cancelled) { <dt>Cancelled</dt><dd>@(Stay.CancelledAtUtc is { } c ? Fmt.DateTime(Clock.ToLocal(c)) + ": " : "")@Stay.CancellationReason</dd> }
+            @if (Stay is { IsOnHold: true, HoldUntilUtc: { } until }) { <dt>Held until</dt><dd>@Fmt.DateTime(Clock.ToLocal(until)), unless the resort confirms it before</dd> }
+        </dl>
+
+        <h3>Booking</h3>
+        <div class="table-responsive"><table>
+            <tbody>
+                @foreach (var r in Stay.Rooms)
+                {
+                    <tr><td>@r.Quantity x @r.RoomName<small>@(r.ChargedQuantity == 0 ? "Included in the package" : $"{Fmt.Npr(r.RatePerNight)} a night x {Stay.Nights} night(s)" + (r.PackageQuantity > 0 ? $", {r.PackageQuantity} included in the package" : ""))</small></td><td>@Fmt.Npr(r.LineTotal(Stay.Nights))</td></tr>
+                }
+                @if (Stay.HasPackage) { <tr><td>Package: @Stay.PackageTitle, @Stay.PackageGuests guest(s)@if (Stay.PackageContents.Length > 0) { <small>Includes @Stay.PackageContents</small> }</td><td>@Fmt.Npr(Stay.PackageTotal)</td></tr> }
+                @foreach (var s in Stay.Services) { <tr><td>@s.Title<small>@s.BillableUnits x @Fmt.Npr(s.Rate)</small></td><td>@Fmt.Npr(s.LineTotal)</td></tr> }
+                <tr><td>Service charge</td><td>@Fmt.Npr(Stay.Price.ServiceCharge)</td></tr>
+                <tr><td>VAT</td><td>@Fmt.Npr(Stay.Price.Vat)</td></tr>
+                <tr class="total"><td>Booking total</td><td>@Fmt.Npr(Stay.GrandTotal)</td></tr>
+            </tbody>
+        </table></div>
+
+        @if (Orders.Count > 0)
+        {
+            <h3>Food ordered to the room</h3>
+            @foreach (var o in Orders)
+            {
+                <p class="visit-sub">#@o.Code · @Fmt.DateTime(Clock.ToLocal(o.CreatedAtUtc)) · Room @o.RoomNumber · @o.Stage</p>
+                <OrderLines Order="o" />
+            }
+        }
+
+        @foreach (var bill in History.BillsOf(Stay)) { <BillSummary Bill="bill" Staff="Staff" /> }
+
+        <h3>Payments</h3>
+        <TransactionTable Items="History.PaymentsFor(Stay)" Staff="Staff" EmptyText="Nothing paid yet." />
+        @if (Bill is null && Stay.Status != BookingStatus.Cancelled && History.BillsKnown)
+        {
+            <p class="visit-sub">Left to pay for the booking: <b>@Fmt.Npr(Stay.BalanceDue)</b>@(Orders.Count > 0 ? ". Food ordered to the room is added to the final bill." : "")</p>
+        }
+        @if (ChildContent is not null) { <div class="visit-actions">@ChildContent</div> }
+    </div>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public Booking Stay { get; set; } = default!;
+    [Parameter, EditorRequired] public CustomerHistory History { get; set; } = default!;
+    [Parameter] public bool Staff { get; set; }
+    /// <summary>Buttons for this stay.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private IReadOnlyList<FoodOrder> Orders => History.OrdersOf(Stay);
+    private Invoice? Bill => History.BillsOf(Stay).FirstOrDefault(i => i.Status == InvoiceStatus.Paid);
+    // Guests are told their room when they arrive, because it can still change before that.
+    private bool ShowRoomNumbers => Staff || Stay.Status is BookingStatus.CheckedIn or BookingStatus.CheckedOut;
+}

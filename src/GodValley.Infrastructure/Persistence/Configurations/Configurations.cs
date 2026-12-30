@@ -147,6 +147,8 @@ public class BookingConfig : IEntityTypeConfiguration<Booking>
         b.HasMany(x => x.Services).WithOne().HasForeignKey(s => s.BookingId).OnDelete(DeleteBehavior.Cascade);
         b.Navigation(x => x.Rooms).UsePropertyAccessMode(PropertyAccessMode.Field);
         b.Navigation(x => x.Services).UsePropertyAccessMode(PropertyAccessMode.Field);
+        b.HasMany(x => x.Payments).WithOne().HasForeignKey(p => p.BookingId).OnDelete(DeleteBehavior.Cascade);
+        b.Navigation(x => x.Payments).UsePropertyAccessMode(PropertyAccessMode.Field);
         // Totals depend on the package items, so they are always loaded with the booking.
         b.HasMany(x => x.PackageItems).WithOne().HasForeignKey(i => i.BookingId).OnDelete(DeleteBehavior.Cascade);
         b.Navigation(x => x.PackageItems).UsePropertyAccessMode(PropertyAccessMode.Field).AutoInclude();

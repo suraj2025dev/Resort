@@ -46,6 +46,7 @@ public static class DependencyInjection
         services.AddScoped<ChatService>();
         services.AddScoped<ReviewService>();
         services.AddScoped<DashboardService>();
+        services.AddScoped<GodValley.Application.Features.Customers.CustomerHistoryService>();
         return services;
     }
 }

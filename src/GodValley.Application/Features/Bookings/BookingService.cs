@@ -88,7 +88,7 @@ public class BookingService(
             if (problems.Count > 0) throw new DomainException(string.Join(" ", problems));
             b.EnsureHasRooms();
             if (customer is not null) b.LinkToCustomer(customer.UserId, customer.Code);
-            if (cmd.AdvancePayment > 0) b.RecordPayment(cmd.AdvancePayment, cmd.AdvancePaymentMethod);
+            if (cmd.AdvancePayment > 0) b.RecordPayment(cmd.AdvancePayment, cmd.AdvancePaymentMethod, clock.UtcNow);
             if (byGuest) b.HoldUntil(clock.UtcNow + OnlineBookingLimits.Hold);
             db.Bookings.Add(b);
             await db.SaveChangesAsync(ct);
@@ -287,20 +287,6 @@ public class BookingService(
         var items = await q.OrderByDescending(b => b.CreatedAtUtc).Page(filter.Page, filter.PageSize)
             .Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services).ToListAsync(ct);
         return new PagedResult<BookingListItemDto>(items.Select(ToListItem).ToList(), total, filter.Page, filter.PageSize);
-    }
-
-    /// <summary>
-    /// Bookings that belong to the customer's account: made while signed in, or linked after the customer proved
-    /// ownership with the booking number and email. Bookings are not matched on email alone, because registration
-    /// does not verify the email address.
-    /// </summary>
-    public async Task<IReadOnlyList<BookingListItemDto>> ListForCustomerAsync(string userId, CancellationToken ct = default)
-    {
-        var items = await db.Bookings.AsNoTracking()
-            .Where(b => b.CustomerUserId == userId)
-            .OrderByDescending(b => b.Stay.CheckIn)
-            .Include(b => b.Rooms).ThenInclude(r => r.Units).Include(b => b.Services).Take(50).ToListAsync(ct);
-        return items.Select(ToListItem).ToList();
     }
 
     /// <summary>Guests who have checked in and not yet checked out (for room service).</summary>
@@ -507,7 +493,7 @@ public class BookingService(
         return db.RunExclusiveAsync(BillingService.BillLock(id), async () =>
         {
             await EnsureNotBilledAsync(id, ct, "no advance can be added");
-            await MutateAsync(id, b => b.RecordPayment(amount, method), ct);
+            await MutateAsync(id, b => b.RecordPayment(amount, method, clock.UtcNow), ct);
             return true;
         }, ct);
     }

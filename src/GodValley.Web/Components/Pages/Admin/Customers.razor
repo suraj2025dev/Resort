@@ -19,7 +19,7 @@
                     var customer = c;
                     <tr>
                         <td>@customer.CustomerCode</td>
-                        <td>@customer.FullName</td>
+                        <td><a class="record-link" href="admin/customers/@customer.UserId">@customer.FullName</a></td>
                         <td>@customer.UserName</td>
                         <td>@customer.Email</td>
                         <td>@customer.Phone</td>
@@ -28,7 +28,7 @@
                         <td><StatusBadge Text="@(customer.IsLockedOut ? "Blocked" : "Active")" /></td>
                         <td class="text-end text-nowrap">
                             @if (Can(Permissions.MessagesReply)) { <button class="action-btn" title="Message" aria-label="@($"Message {customer.FullName}")" @onclick="() => OpenChat(customer)"><i class="bi bi-chat-dots"></i></button> }
-                            <a class="action-btn" title="Bookings" href="admin/bookings?search=@Uri.EscapeDataString(customer.Email)"><i class="bi bi-journal-text"></i></a>
+                            <a class="action-btn" title="Customer details" aria-label="Customer details" href="admin/customers/@customer.UserId"><i class="bi bi-journal-text"></i></a>
                                 <button class="action-btn @(customer.IsLockedOut ? "" : "danger")" title="@(customer.IsLockedOut ? "Unblock" : "Block")" @onclick="() => Toggle(customer)">
                                     <i class="bi @(customer.IsLockedOut ? "bi-unlock" : "bi-lock")"></i>
                                 </button>

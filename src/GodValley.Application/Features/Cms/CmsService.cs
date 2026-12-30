@@ -153,6 +153,14 @@ public class CmsService(IAppDbContext db)
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>Changes the text of a photo. Its place, and whether it is shown, stay as they are.</summary>
+    public async Task DescribeGalleryImageAsync(Guid id, string? caption, string category, CancellationToken ct = default)
+    {
+        var g = await db.GalleryImages.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Image");
+        g.Update(caption, category, g.DisplayOrder, g.IsActive);
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task<string?> DeleteGalleryImageAsync(Guid id, CancellationToken ct = default)
     {
         var g = await db.GalleryImages.FirstOrDefaultAsync(x => x.Id == id, ct);

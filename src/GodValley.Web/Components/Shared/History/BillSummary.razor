@@ -1,0 +1,22 @@
+@inject IClock Clock
+
+<h3>@(Bill.Status == InvoiceStatus.Void ? "Cancelled bill" : "Bill") @Bill.InvoiceNumber</h3>
+<div class="table-responsive @(Bill.Status == InvoiceStatus.Void ? "struck" : "")"><table>
+    <tbody>
+        <tr><td>Subtotal</td><td>@Fmt.Npr(Bill.Subtotal)</td></tr>
+        @foreach (var c in Bill.Charges) { <tr><td>@c.Description</td><td>@Fmt.Npr(c.Amount)</td></tr> }
+        @if (Bill.Discount > 0) { <tr><td>Discount (@Bill.DiscountPercent.ToString("0.##")%)</td><td>-@Fmt.Npr(Bill.Discount)</td></tr> }
+        <tr><td>Service charge (@((Bill.ServiceChargeRate * 100).ToString("0.##"))%)</td><td>@Fmt.Npr(Bill.ServiceCharge)</td></tr>
+        <tr><td>VAT (@((Bill.VatRate * 100).ToString("0.##"))%)</td><td>@Fmt.Npr(Bill.Vat)</td></tr>
+        <tr class="total"><td>Grand total</td><td>@Fmt.Npr(Bill.GrandTotal)</td></tr>
+        @if (Bill.AdvancePaid > 0) { <tr><td>Advance already paid</td><td>-@Fmt.Npr(Bill.AdvancePaid)</td></tr> }
+    </tbody>
+</table></div>
+<p class="visit-sub">@Fmt.DateTime(Clock.ToLocal(Bill.IssuedAtUtc)) · <a href="@Href(Bill.Id, Staff)">Open the full bill</a></p>
+
+@code {
+    [Parameter, EditorRequired] public Invoice Bill { get; set; } = default!;
+    [Parameter] public bool Staff { get; set; }
+
+    public static string Href(Guid invoiceId, bool staff) => (staff ? "admin/invoices/" : "account/bills/") + invoiceId;
+}

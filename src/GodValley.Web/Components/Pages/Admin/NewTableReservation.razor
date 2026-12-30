@@ -48,7 +48,7 @@
 </div>
 
 <div class="panel">
-    <div class="mb-3" style="max-width:520px"><CustomerLookup Value="customer" ValueChanged="CustomerChanged" /></div>
+    <div class="mb-3" style="max-width:520px"><CustomerLookup Value="customer" ValueChanged="CustomerChanged" Email="@guest.Email" Phone="@guest.Phone" /></div>
     <EditForm Model="guest" OnValidSubmit="Save" FormName="admin-table-res">
         <DataAnnotationsValidator />
         <div class="row g-3">

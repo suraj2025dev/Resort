@@ -1,0 +1,201 @@
+@page "/admin/customers/{UserId}"
+@attribute [Authorize(Policy = Permissions.CustomersManage)]
+@using GodValley.Application.Features.Customers
+@using GodValley.Domain.Bookings
+@using GodValley.Domain.Restaurant
+@using GodValley.Web.Components.Shared.History
+
+<PageTitle>@(file?.Customer.FullName ?? "Customer") | God Valley Admin</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h1 class="admin-title">Customer Details</h1>
+    <div class="d-flex gap-2">
+        @if (file is not null && Can(Permissions.MessagesReply)) { <button class="btn btn-ghost" disabled="@Busy" @onclick="OpenChat"><i class="bi bi-chat-dots"></i> Message</button> }
+        <a class="btn btn-ghost" href="admin/customers"><i class="bi bi-arrow-left"></i> Customers</a>
+    </div>
+</div>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+
+@if (file is null)
+{
+    <div class="panel text-center py-5">@(loaded ? "Customer not found." : "Loading…")</div>
+}
+else
+{
+    var c = file.Customer;
+    <div class="panel mb-3">
+        <div class="row g-3">
+            <div class="col-md-5">
+                <h2 class="h4 mb-1">@c.FullName</h2>
+                <div class="fs-5 fw-bold text-success">@c.Code</div>
+                <div class="small text-muted-2">Joined @Fmt.Date(Clock.ToLocal(file.JoinedAtUtc))</div>
+                <div class="mt-2"><StatusBadge Text="@(c.IsBlocked ? "Blocked" : "Active")" /></div>
+            </div>
+            <div class="col-md-7">
+                <dl class="kv">
+                    <dt>Contact</dt><dd>@(c.Phone ?? "-")</dd>
+                    <dt>Email</dt><dd>@c.Email</dd>
+                    <dt>Address</dt><dd>@(string.Join(", ", new[] { c.Address, c.City, c.ZipCode, c.Country }.Where(x => !string.IsNullOrWhiteSpace(x))) is { Length: > 0 } a ? a : "-")</dd>
+                </dl>
+            </div>
+        </div>
+    </div>
+
+    @if (file.Hidden.Count > 0) { <p class="small text-muted-2">Your access doesn't include @string.Join(", ", file.Hidden), so they are not shown here.</p> }
+    @if (file.OwnBranchOnly) { <p class="small text-muted-2">You see this customer's visits to your own branch.</p> }
+
+    <div class="row g-3 mb-3">
+        @foreach (var (icon, label, value) in Stats)
+        {
+            <div class="col-sm-6 col-xl-3"><div class="stat-card"><i class="bi @icon"></i><div><div class="label">@label</div><div class="value fs-5">@value</div></div></div></div>
+        }
+    </div>
+
+    @if (file.Unlinked.Count > 0)
+    {
+        <div class="panel mb-3">
+            <h2 class="h6 fw-bold">Visits that may belong to this customer</h2>
+            <p class="small text-muted-2">Made with the same email or contact number, but not in this account. Check the name first: the customer will see what you add in their dashboard.</p>
+            <div class="table-responsive">
+                <table class="table align-middle">
+                    <tbody>
+                        @foreach (var v in file.Unlinked)
+                        {
+                            var visit = v;
+                            <tr @key="visit.Id">
+                                <td class="text-nowrap">@Fmt.Date(visit.Date)</td>
+                                <td>#@visit.Code<div class="small text-muted-2">@visit.Summary</div></td>
+                                <td>@(visit.GuestName ?? "No name")<div class="small text-muted-2">@visit.Contact</div></td>
+                                <td class="text-end"><button class="btn btn-sm btn-accent" disabled="@Busy" @onclick="() => Add(visit)">Add to account</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    <div class="panel mb-3">
+        <h2 class="h6 fw-bold">Upcoming and current</h2>
+        @if (upcomingStays.Count + upcomingTables.Count == 0) { <p class="text-muted-2 mb-0">No upcoming visits.</p> }
+        @foreach (var item in upcomingStays.Select(b => (At: b.Stay.CheckIn.ToDateTime(TimeOnly.MinValue), Card: Stay(b)))
+                     .Concat(upcomingTables.Select(t => (At: t.Date.ToDateTime(t.Time), Card: Table(t)))).OrderBy(i => i.At)) { @item.Card }
+    </div>
+
+    <div class="panel mb-3">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <h2 class="h6 fw-bold mb-0">History</h2>
+            <div class="d-flex gap-2">
+                @foreach (var (key, label) in Filters)
+                {
+                    var k = key;
+                    <button class="cat-pill @(filter == k ? "active" : "")" @onclick="() => { filter = k; shown = PageSize; }">@label</button>
+                }
+            </div>
+        </div>
+        @if (past.Count == 0) { <p class="text-muted-2 mb-0">Nothing here yet.</p> }
+        @foreach (var item in past.Take(shown)) { @item.Card }
+        @if (past.Count > shown) { <button class="btn btn-ghost" @onclick="() => shown += PageSize">Show more (@(past.Count - shown))</button> }
+    </div>
+
+    <div class="panel">
+        <h2 class="h6 fw-bold">Transactions</h2>
+        <TransactionTable Items="file.History.Transactions" Staff="true" />
+    </div>
+}
+
+<ConfirmDialog Show="removing is not null" ShowChanged="v => { if (!v) removing = null; }" Title="Remove from this account?"
+               Message="@($"#{removing?.Code} will no longer show in the customer's dashboard. The record itself stays.")" ConfirmText="Remove" OnConfirm="Remove" />
+
+@code {
+    [Parameter] public string UserId { get; set; } = "";
+
+    private const int PageSize = 10;
+    private static readonly (string Key, string Label)[] Filters = [("all", "All"), ("stays", "Stays"), ("restaurant", "Restaurant")];
+
+    private CustomerFile? file;
+    private bool loaded;
+    private string filter = "all";
+    private int shown = PageSize;
+    private IReadOnlyList<Booking> upcomingStays = [];
+    private IReadOnlyList<TableReservation> upcomingTables = [];
+    private (VisitKind Kind, Guid Id, string Code)? removing;
+
+    private async Task OpenChat()
+    {
+        Guid id = default;
+        if (await Attempt(async () => id = await Run.Do((GodValley.Application.Features.Messaging.ChatService s) => s.OpenAsync(UserId)))) Nav.NavigateTo($"admin/messages/{id}");
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await Load();
+        loaded = true;
+    }
+
+    private async Task Load()
+    {
+        try { file = await Run.Do((CustomerHistoryService s) => s.GetForStaffAsync(UserId)); }
+        catch (NotFoundException) { file = null; return; }
+        upcomingStays = file.History.UpcomingStays(Clock.Today);
+        upcomingTables = file.History.UpcomingTables(Clock.LocalNow);
+    }
+
+    private IEnumerable<(string, string, string)> Stats
+    {
+        get
+        {
+            var h = file!.History;
+            yield return ("bi-door-open", "Stays", h.Stays.Count(b => b.Status is BookingStatus.CheckedIn or BookingStatus.CheckedOut).ToString());
+            yield return ("bi-cup-hot", "Restaurant orders", h.RestaurantOrders.Count(o => o.Status != FoodOrderStatus.Cancelled).ToString());
+            yield return ("bi-calendar-check", "Upcoming visits", (upcomingStays.Count + upcomingTables.Count).ToString());
+            if (h.BillsKnown) yield return ("bi-cash-stack", "Total paid", Fmt.Npr(h.TotalPaid));
+        }
+    }
+
+    private List<(DateTime At, RenderFragment Card)> past
+    {
+        get
+        {
+            var h = file!.History;
+            var items = new List<(DateTime At, RenderFragment Card)>();
+            if (filter != "restaurant") items.AddRange(h.Stays.Except(upcomingStays).Select(b => (b.Stay.CheckIn.ToDateTime(TimeOnly.MinValue), Stay(b))));
+            if (filter != "stays")
+            {
+                items.AddRange(h.Tables.Except(upcomingTables).Select(t => (t.Date.ToDateTime(t.Time), Table(t))));
+                items.AddRange(h.RestaurantOrders.Select(o => (Clock.ToLocal(o.CreatedAtUtc), Order(o))));
+            }
+            return items.OrderByDescending(i => i.At).ToList();
+        }
+    }
+
+    private RenderFragment Stay(Booking b) =>
+        @<StayCard @key="b.Id" Stay="b" History="file!.History" Staff="true">
+            <a class="btn btn-sm btn-accent" href="admin/bookings/@b.Id">Open booking</a>
+            <button class="btn btn-sm btn-ghost" @onclick="() => removing = (VisitKind.Stay, b.Id, b.Code)">Remove from account</button>
+        </StayCard>;
+
+    private RenderFragment Table(TableReservation t) =>
+        @<TableCard @key="t.Id" Table="t" History="file!.History" Staff="true">
+            <button class="btn btn-sm btn-ghost" @onclick="() => removing = (VisitKind.Table, t.Id, t.Code)">Remove from account</button>
+        </TableCard>;
+
+    private RenderFragment Order(FoodOrder o) =>
+        @<OrderCard @key="o.Id" Order="o" History="file!.History" Staff="true">
+            <a class="btn btn-sm btn-accent" href="admin/restaurant/orders/@o.Id">Open order</a>
+            <button class="btn btn-sm btn-ghost" @onclick="() => removing = (VisitKind.Order, o.Id, o.Code)">Remove from account</button>
+        </OrderCard>;
+
+    private async Task Add(UnlinkedVisit v)
+    {
+        if (await Attempt(() => Run.Do((CustomerHistoryService s) => s.AddToAccountAsync(UserId, v.Kind, v.Id)), $"#{v.Code} is now in the account of {file!.Customer.FullName}."))
+            await Load();
+    }
+
+    private async Task Remove()
+    {
+        if (removing is not { } r) return;
+        if (await Attempt(() => Run.Do((CustomerHistoryService s) => s.RemoveFromAccountAsync(UserId, r.Kind, r.Id)), $"#{r.Code} was removed from this account."))
+            await Load();
+    }
+}

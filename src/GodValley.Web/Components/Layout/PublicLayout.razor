@@ -50,6 +50,7 @@
     {
         "" or "about" or "contact" or "rooms" or "packages" => NewsletterStyle.Offers,
         "account/dashboard" => NewsletterStyle.None,
+        _ when Path.StartsWith("account/bills/") => NewsletterStyle.None,
         _ when Path.StartsWith("packages/") && !Path.EndsWith("/enquiry") => NewsletterStyle.None,
         _ => NewsletterStyle.Letter,
     };

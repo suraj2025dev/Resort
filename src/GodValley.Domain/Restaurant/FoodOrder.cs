@@ -155,6 +155,18 @@ public class FoodOrder : AggregateRoot, IBranchOwned
         SetCustomer(null, null);
     }
 
+    /// <summary>
+    /// Shows a past order in a customer's account, or takes it out again (null). Unlike <see cref="LinkCustomer"/> it leaves the
+    /// name on the order alone, because its bill was already issued in that name.
+    /// </summary>
+    public void SetAccount(string? userId, string? code)
+    {
+        if (userId is not null && CustomerUserId is not null && CustomerUserId != userId)
+            throw new DomainException("This order already belongs to another account.");
+        CustomerUserId = userId;
+        CustomerCode = Guard.Optional(code, "Customer code", 30);
+    }
+
     public void EnsureHasItems()
     {
         if (!_items.Any(i => i.Status != FoodItemStatus.Cancelled)) throw new DomainException("Add at least one dish to the order.");

@@ -1,0 +1,20 @@
+@* A row that slides sideways. site.js runs the arrows, the dots and the automatic sliding; without it the row can still be scrolled. *@
+<div class="car @Class" data-carousel data-auto="@(Auto > 0 ? Auto : null)" data-viewer="@Viewer" role="region" aria-roledescription="carousel" aria-label="@Label">
+    <div class="car-track">@ChildContent</div>
+    <button type="button" class="car-arrow prev" data-step="-1" aria-label="Previous"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+    <button type="button" class="car-arrow next" data-step="1" aria-label="Next"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+    <div class="car-foot">
+        <div class="car-dots"></div>
+        @if (Auto > 0) { <PauseButton /> }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public string? Class { get; set; }
+    /// <summary>Milliseconds until it slides on by itself. 0 means only when the visitor asks for it.</summary>
+    [Parameter] public int Auto { get; set; }
+    /// <summary>Photos for the full-screen viewer, from <see cref="ViewerPhoto.Json"/>.</summary>
+    [Parameter] public string? Viewer { get; set; }
+}
