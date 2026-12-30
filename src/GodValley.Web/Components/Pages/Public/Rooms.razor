@@ -1,4 +1,5 @@
 @page "/rooms"
+@using GodValley.Application.Features.Bookings
 @using GodValley.Application.Features.Branches
 @using GodValley.Application.Features.Cms
 @using GodValley.Application.Features.Rooms
@@ -47,6 +48,7 @@
                 var wide = i % 3 == 2 || (i % 3 == 0 && i == shown.Count - 1);
                 <article class="room-card @(wide ? "wide" : "") @(room.BranchName is null ? "" : "located")" @key="room.Id">
                     <img class="room-photo" src="@room.CoverImage" alt="@room.Name" loading="lazy" />
+                    @if (TakenTonight(room) is { } taken) { <span class="taken-tag @(nights[room.Id][0].FreeRooms > 0 ? "some" : "")">@taken</span> }
                     <div class="room-info">
                         <h2>@room.Name</h2>
                         <p class="room-price">@Fmt.Npr(room.RatePerNight)</p>
@@ -89,10 +91,21 @@
     private IReadOnlyList<LocationDto> locations = [];
     private string? only;
     private Guid? at;
+    private IReadOnlyDictionary<Guid, IReadOnlyList<RoomNightDto>> nights = new Dictionary<Guid, IReadOnlyList<RoomNightDto>>();
+
+    /// <summary>Marks a kind of room that is reserved tonight: how many are left, or the next night one is free.</summary>
+    private string? TakenTonight(RoomCardDto room)
+    {
+        if (!nights.TryGetValue(room.Id, out var list) || list[0].State is null) return null;
+        if (list[0].State == HoldState.Free) return list[0].IsPartlyTaken ? $"{list[0].FreeRooms} of {list[0].AllRooms} left tonight" : null;
+        var state = list[0].State == HoldState.Reserved ? "Reserved tonight" : "On hold tonight";
+        return list.FirstOrDefault(n => n.FreeRooms > 0) is { } next ? $"{state}, free from {next.Date:d MMM}" : state;
+    }
 
     protected override async Task OnInitializedAsync()
     {
         rooms = await Run.Do((RoomService s) => s.ListOffersAsync());
+        nights = await Run.Do((AvailabilityService s) => s.NightsAsync(rooms, Clock.Today, 60));
         kinds = rooms.Select(r => r.Name).Distinct().ToList();
         locations = await Run.Do((BranchService s) => s.ListForRoomsAsync());
         cms = await Run.Do((CmsService s) => s.GetPageAsync("ROOMS"));

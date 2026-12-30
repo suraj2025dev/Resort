@@ -115,7 +115,7 @@
                 <button type="button" class="table-tile w-100 state-@tile.State @(table?.Id == tile.Id ? "selected" : "")" @onclick="() => PickTable(tile)">
                     <div>Table @tile.Title</div><div class="small fw-normal">Capacity: @tile.Capacity</div>
                     @if (tile.BranchName is not null) { <div class="small fw-normal">@tile.BranchName</div> }
-                    <div class="small">@(tile.State switch { TableState.Occupied => "BOOKED", TableState.Reserved => "RESERVED", _ => "OPEN" })</div>
+                    <div class="small">@(tile.State switch { TableState.Occupied => "OCCUPIED", TableState.Reserved => tile.AwaitingConfirmation ? "ON HOLD" : "RESERVED", _ => "OPEN" })</div>
                     @if (tile.Detail is not null) { <div class="small fw-normal text-truncate">@tile.Detail</div> }
                 </button>
             </div>

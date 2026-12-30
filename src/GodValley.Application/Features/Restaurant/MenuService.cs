@@ -14,6 +14,8 @@ public sealed record DishDto(Guid Id, string Title, Guid CategoryId, string Cate
 public sealed record TableStatusDto(Guid Id, string Title, string ShortCode, int Capacity, bool IsActive, TableState State, string? Detail)
 {
     public string? BranchName { get; init; }
+    /// <summary>Reserved by a guest whose reservation staff have not confirmed yet.</summary>
+    public bool AwaitingConfirmation { get; init; }
 }
 
 /// <summary>Food categories, dishes and dining tables.</summary>
@@ -126,9 +128,9 @@ public class MenuService(IAppDbContext db, IClock clock, BranchService branches)
         {
             var order = openOrders.FirstOrDefault(o => o.TableId == t.Id);
             if (order is not null) return new TableStatusDto(t.Id, t.Title, t.ShortCode, t.Capacity, t.IsActive, TableState.Occupied, order.CustomerName ?? order.Code);
-            var res = reservations.FirstOrDefault(r => r.TableId == t.Id && r.Overlaps(today, nowTime));
+            var res = reservations.Where(r => r.TableId == t.Id && r.Overlaps(today, nowTime)).OrderByDescending(r => r.Status).ThenBy(r => r.Time).FirstOrDefault();
             return res is not null
-                ? new TableStatusDto(t.Id, t.Title, t.ShortCode, t.Capacity, t.IsActive, TableState.Reserved, $"{res.Guest.FullName} at {res.Time:h:mm tt}")
+                ? new TableStatusDto(t.Id, t.Title, t.ShortCode, t.Capacity, t.IsActive, TableState.Reserved, $"{res.Guest.FullName} at {res.Time:h:mm tt}") { AwaitingConfirmation = res.Status == TableReservationStatus.Pending }
                 : new TableStatusDto(t.Id, t.Title, t.ShortCode, t.Capacity, t.IsActive, TableState.Open, null);
         }
     }
