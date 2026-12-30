@@ -178,6 +178,7 @@ h1:focus { outline: none; }
 .table-tile.state-Open { background: #e8f7ec; color: #1c5b2c; }
 .table-tile.state-Occupied { background: #fde5e5; color: #8b1d1d; }
 .table-tile.state-Reserved { background: #fff1d6; color: #7a4b00; }
+.table-tile:disabled { cursor: not-allowed; } .table-tile.fixed { cursor: default; }
 .table-tile.selected { border-color: var(--ad-accent); box-shadow: 0 0 0 3px rgba(0,0,0,.08); position: relative; }
 .table-tile.selected::after { content: "\2713"; position: absolute; top: 4px; right: 8px; font-size: 1rem; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); border-left: 1px solid var(--ad-border); border-top: 1px solid var(--ad-border); }

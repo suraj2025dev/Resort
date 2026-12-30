@@ -11,6 +11,31 @@
     <h1 class="admin-title">Restaurant Reservation List</h1>
     <a class="btn btn-accent" href="admin/table-reservations/new"><i class="bi bi-plus-lg"></i> New Reservation</a>
 </div>
+<div class="panel mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h2 class="h6 fw-bold mb-0">Tables on @Fmt.Date(BoardDate)</h2>
+        <span class="small text-muted-2">@(date is null ? "Pick a date below to see another day." : "")</span>
+    </div>
+    <div class="row g-2">
+        @foreach (var t in board)
+        {
+            var state = t.Reservations.Select(r => TableReservationService.StateOf(r.Status)).DefaultIfEmpty(HoldState.Free).Max();
+            <div class="col-6 col-md-3 col-xl-2" @key="t.TableId">
+                <div class="table-tile fixed h-100 state-@(state == HoldState.Free ? "Open" : "Reserved")">
+                    <div>@t.Title</div>
+                    <div class="small fw-normal">Capacity: @t.Capacity@(branches.Count > 1 && t.BranchName is not null ? $", {t.BranchName}" : "")</div>
+                    @if (t.Reservations.Count == 0) { <div class="small">OPEN ALL DAY</div> }
+                    @foreach (var r in t.Reservations)
+                    {
+                        <div class="small mt-1">@(r.Status switch { TableReservationStatus.Pending => "ON HOLD", TableReservationStatus.Arrived => "ARRIVED", _ => "RESERVED" }) @Fmt.Time(r.Time) - @Fmt.Time(r.Time.Add(TableReservation.SlotLength))</div>
+                        <div class="small fw-normal text-truncate">@r.GuestName</div>
+                    }
+                </div>
+            </div>
+        }
+        @if (board.Count == 0) { <p class="text-muted-2 mb-0">No tables are set up yet.</p> }
+    </div>
+</div>
 <div class="panel">
     <div class="row g-2 mb-3">
         <div class="col-md-4"><input class="form-control" placeholder="Search by code, guest or phone" @bind="search" @bind:event="oninput" @bind:after="Reload" aria-label="Search" /></div>
@@ -41,6 +66,8 @@
     private DateOnly? date;
     private Guid? branchId;
     private List<Branch> branches = [];
+    private IReadOnlyList<TableDayDto> board = [];
+    private DateOnly BoardDate => date ?? Clock.Today;
     private int page = 1;
     private PagedResult<TableReservationRowDto> result = new([], 0, 1, 15);
 
@@ -57,5 +84,6 @@
     {
         TableReservationStatus? st = Enum.TryParse<TableReservationStatus>(status, out var x) ? x : null;
         result = await Run.Do((TableReservationService s) => s.ListAsync(search, st, date, page, 15, branchId));
+        board = await Run.Do((TableReservationService s) => s.ListDayAsync(BoardDate, branchId));
     }
 }
