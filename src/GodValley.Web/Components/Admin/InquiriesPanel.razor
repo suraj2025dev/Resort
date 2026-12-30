@@ -1,0 +1,84 @@
+@using GodValley.Application.Features.Inquiries
+@using GodValley.Application.Features.Messaging
+@using GodValley.Domain.Cms
+@inherits AppComponentBase
+@implements IDisposable
+@inject ILiveUpdates Live
+
+<section class="panel" aria-labelledby="inq-title">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <h2 id="inq-title" class="h5 fw-bold mb-0"><i class="bi bi-question-circle"></i> Inquiries</h2>
+        <span class="small text-muted-2">@open.TotalCount unresolved</span>
+        <a class="small todo-all ms-auto" href="admin/inquiries">All inquiries</a>
+    </div>
+    <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+    @if (loaded && open.Items.Count == 0) { <div class="text-center text-muted-2 py-3">No open inquiries.</div> }
+    <ul class="todo-list">
+        @foreach (var i in open.Items)
+        {
+            var inq = i;
+            <li @key="inq.Id" class="inq-item">
+                <div class="d-flex justify-content-between gap-2"><span class="fw-bold">@inq.Name</span><span class="small text-muted-2 text-nowrap">@When(inq)</span></div>
+                @if (inq.Subject is not null) { <div class="small fw-bold">@inq.Subject</div> }
+                <div class="small inq-text">@inq.Message</div>
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                    @if (inq.CustomerUserId is not null) { <button class="btn btn-ghost btn-sm" disabled="@Busy" @onclick="() => OpenChat(inq)"><i class="bi bi-chat-dots"></i> Answer in Messages</button> }
+                    @if (inq.Phone is not null) { <a class="btn btn-ghost btn-sm" href="tel:@inq.Phone.Replace(" ", "")"><i class="bi bi-telephone"></i> @inq.Phone</a> }
+                    else if (inq.CustomerUserId is null) { <a class="btn btn-ghost btn-sm" href="mailto:@inq.Email"><i class="bi bi-envelope"></i> Email</a> }
+                    <button class="btn btn-accent btn-sm" @onclick="() => resolving = inq">Resolve</button>
+                </div>
+            </li>
+        }
+    </ul>
+    @if (open.TotalCount > open.Items.Count) { <a class="d-block text-center small pt-2 todo-all" href="admin/inquiries">@(open.TotalCount - open.Items.Count) more in All inquiries</a> }
+</section>
+
+@if (resolving is not null) { <ResolveInquiryDialog Inquiry="resolving" OnClose="() => resolving = null" OnResolved="Resolved" /> }
+
+@code {
+    private PagedResult<Inquiry> open = new([], 0, 1, 20);
+    private Inquiry? resolving;
+    private bool loaded;
+    private bool disposed;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    protected override void OnAfterRender(bool firstRender) { if (firstRender) Live.Changed += OnChanged; }
+
+    private void OnChanged(string topic)
+    {
+        if (topic != ILiveUpdates.Inquiries) return;
+        _ = InvokeAsync(async () =>
+        {
+            if (disposed) return;
+            try { await Load(); StateHasChanged(); }
+            catch (Exception) when (disposed) { }
+        });
+    }
+
+    private async Task Load()
+    {
+        open = await Run.Do((InquiryService s) => s.ListAsync(false, 1, 20));
+        loaded = true;
+    }
+
+    private async Task OpenChat(Inquiry i)
+    {
+        Guid id = default;
+        if (await Attempt(async () => id = await Run.Do((ChatService s) => s.OpenInquiryAsync(i.Id)))) Nav.NavigateTo($"admin/messages/{id}");
+    }
+
+    private Task Resolved() { resolving = null; return Load(); }
+
+    private string When(Inquiry i)
+    {
+        var at = Clock.ToLocal(i.CreatedAtUtc);
+        return at.Date == Clock.LocalNow.Date ? Fmt.Time(TimeOnly.FromDateTime(at)) : Fmt.Date(at);
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        Live.Changed -= OnChanged;
+    }
+}

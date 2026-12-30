@@ -1,0 +1,237 @@
+@using GodValley.Application.Features.Messaging
+@using GodValley.Domain.Messaging
+@inherits AppComponentBase
+@implements IAsyncDisposable
+@inject ILiveUpdates Live
+@inject IJSRuntime Js
+
+@* The chat with one customer. Staff pass the conversation; without it, it is the signed-in customer's own chat. *@
+<div class="chat">
+    <div class="chat-log" @ref="log" role="log" aria-label="Messages" tabindex="0">
+        @if (chat is { HasEarlier: true }) { <button type="button" class="chat-earlier" @onclick="ShowEarlier">Show earlier messages</button> }
+        @if (loaded && Messages.Count == 0) { <p class="chat-empty">@(Staff ? "No messages yet. Write the first one below." : "Write to us about your booking, your stay or anything else. You can add photos and videos.")</p> }
+        @{ DateOnly? day = null; }
+        @foreach (var m in Messages)
+        {
+            var at = Clock.ToLocal(m.SentAtUtc);
+            var mine = m.FromCustomer != Staff;
+            if (day != DateOnly.FromDateTime(at))
+            {
+                day = DateOnly.FromDateTime(at);
+                <div class="chat-day" @key="day">@(day == Clock.Today ? "Today" : day == Clock.Today.AddDays(-1) ? "Yesterday" : Fmt.Date(day.Value))</div>
+            }
+            <div class="chat-msg @(mine ? "mine" : "")" @key="m.Id">
+                @if (!mine || Staff) { <div class="chat-who">@m.SenderName@(!m.FromCustomer && !Staff ? ", God Valley Resort" : "")</div> }
+                @if (m.Attachments.Count > 0)
+                {
+                    <div class="chat-files">
+                        @foreach (var a in m.Attachments)
+                        {
+                            var url = $"chat-files/{a.Id}";
+                            @if (a.Kind == ChatFileKind.Image) { <a href="@url" target="_blank" title="@a.Name"><img src="@url" alt="@a.Name" /></a> }
+                            else
+                            {
+                                <div class="chat-video"><video src="@url" controls preload="metadata" playsinline aria-label="@a.Name"></video><a href="@(url)?download=1" download="@a.Name"><i class="bi bi-download"></i> @a.Name (@Size(a.Size))</a></div>
+                            }
+                        }
+                    </div>
+                }
+                @if (m.Text is not null) { <div class="chat-text">@m.Text</div> }
+                <div class="chat-time">@Fmt.Time(TimeOnly.FromDateTime(at))@(m == lastSeen ? " · Seen" : "")</div>
+            </div>
+        }
+    </div>
+    <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+    @if (files.Count > 0 || uploading is not null)
+    {
+        <ul class="chat-pending">
+            @foreach (var f in files)
+            {
+                var file = f;
+                <li><i class="bi @(file.Kind == ChatFileKind.Video ? "bi-film" : "bi-image")"></i> <span>@file.Name (@Size(file.Size))</span>
+                    <button type="button" aria-label="@($"Remove {file.Name}")" title="Remove" disabled="@Busy" @onclick="() => Remove(file)">&times;</button></li>
+            }
+            @if (uploading is not null) { <li role="status"><i class="bi bi-upload"></i> <span>@uploading</span></li> }
+        </ul>
+    }
+    <div class="chat-write">
+        <label class="chat-attach @(CanAttach ? "" : "off")" title="Add photos or videos">
+            <i class="bi bi-paperclip"></i><span class="visually-hidden">Add photos or videos</span>
+            <InputFile OnChange="Upload" multiple accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm" disabled="@(!CanAttach)" class="visually-hidden" />
+        </label>
+        <textarea @ref="box" rows="2" maxlength="@ChatMessage.MaxLength" placeholder="Write a message" aria-label="Message" @bind="text" @bind:event="oninput"></textarea>
+        <button type="button" class="chat-send" disabled="@(Busy || uploading is not null)" @onclick="Send" title="Send"><i class="bi bi-send-fill"></i><span class="visually-hidden">Send</span></button>
+    </div>
+</div>
+
+@code {
+    [Parameter] public bool Staff { get; set; }
+    /// <summary>The chat to show to staff.</summary>
+    [Parameter] public Guid? ConversationId { get; set; }
+
+    private const int PageSize = 50;
+    private int take = PageSize;
+    private ChatDto? chat;
+    private ChatMessage? lastSeen;
+    private bool loaded;
+    private bool live;
+    private Guid? shown;
+    private string? text;
+    private readonly List<ChatFile> files = [];
+    private string? uploading;
+    private readonly CancellationTokenSource stop = new();
+    private ElementReference log, box;
+    private string? topic;
+
+    private IReadOnlyList<ChatMessage> Messages => chat?.Messages ?? [];
+    private bool CanAttach => !Busy && uploading is null && files.Count < ChatMessage.MaxFiles;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loaded && shown == ConversationId) return;
+        shown = ConversationId;
+        await Load();
+        topic = Staff ? chat is null ? null : ILiveUpdates.Chat(chat.CustomerUserId)
+            : AuthState is null ? null : (await AuthState).User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier) is { } id ? ILiveUpdates.Chat(id.Value) : null;
+        loaded = true;
+        if (live) await MarkRead();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Only on the live screen, not while the page is pre-rendered.
+        if (!firstRender) return;
+        live = true;
+        Live.Changed += OnChanged;
+        await Js.InvokeVoidAsync("gv.chat.start", log, box);
+        if (loaded) await MarkRead();
+    }
+
+    private void OnChanged(string t) { if (t == topic) _ = InvokeAsync(Refresh); }
+
+    private async Task Refresh()
+    {
+        if (stop.IsCancellationRequested) return;
+        try
+        {
+            await Load();
+            StateHasChanged();
+            await MarkRead();
+        }
+        catch (Exception) when (stop.IsCancellationRequested) { }
+    }
+
+    private async Task Load()
+    {
+        chat = Staff ? await Run.Do((ChatService s) => s.GetAsync(ConversationId!.Value, take)) : await Run.Do((ChatService s) => s.GetMineAsync(take));
+        lastSeen = Messages.LastOrDefault(m => m.FromCustomer != Staff && m.SentAtUtc <= chat!.OtherSideReadAtUtc);
+    }
+
+    /// <summary>Up to the newest message on the screen, so one that arrives in this moment stays unread.</summary>
+    private async Task MarkRead()
+    {
+        if (Messages.LastOrDefault(m => m.FromCustomer == Staff) is not { } newest) return;
+        if (Staff) await Run.Do((ChatService s) => s.MarkReadAsync(chat!.Id, newest.SentAtUtc));
+        else await Run.Do((ChatService s) => s.MarkMineReadAsync(newest.SentAtUtc));
+    }
+
+    private async Task ShowEarlier()
+    {
+        await Js.InvokeVoidAsync("gv.chat.keepPlace", log);
+        take += PageSize;
+        await Load();
+    }
+
+    private async Task Upload(InputFileChangeEventArgs e)
+    {
+        ClearMessages();
+        var room = ChatMessage.MaxFiles - files.Count;
+        if (e.FileCount > room)
+        {
+            ErrorMessage = $"You can send up to {ChatMessage.MaxFiles} photos and videos at a time.";
+            return;
+        }
+        try
+        {
+            foreach (var file in e.GetMultipleFiles(room))
+            {
+                uploading = $"Adding {file.Name}";
+                StateHasChanged();
+                await using var stream = new CountingStream(file.OpenReadStream(ChatLimits.VideoBytes, stop.Token), done => Progress(file, done));
+                var stored = await Run.Do((ChatService s) => s.UploadAsync(stream, file.Name, file.Size, stop.Token));
+                if (stop.IsCancellationRequested) { await Run.Do((ChatService s) => s.DiscardAsync([stored])); return; }
+                files.Add(stored);
+            }
+        }
+        catch (IOException) { ErrorMessage = $"Videos must be smaller than {ChatLimits.VideoBytes / 1024 / 1024} MB and photos smaller than {ChatLimits.ImageBytes / 1024 / 1024} MB."; }
+        catch (DomainException ex) { ErrorMessage = ex.Message; }
+        catch (Exception) when (stop.IsCancellationRequested) { }
+        finally { uploading = null; }
+    }
+
+    private void Progress(IBrowserFile file, long done)
+    {
+        var now = $"Adding {file.Name}: {(file.Size == 0 ? 100 : done * 100 / file.Size)}%";
+        if (now == uploading) return;
+        uploading = now;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task Remove(ChatFile file)
+    {
+        files.Remove(file);
+        await Run.Do((ChatService s) => s.DiscardAsync([file]));
+    }
+
+    private async Task Send()
+    {
+        if (string.IsNullOrWhiteSpace(text) && files.Count == 0) return;
+        var (message, sending) = (text, files.ToList());
+        // Emptied right away, so what is typed while it is being sent belongs to the next message.
+        text = null;
+        files.Clear();
+        var sent = await Attempt(() => Staff
+            ? Run.Do((ChatService s) => s.SendAsync(chat!.Id, message, sending, Nav.BaseUri + "account/dashboard?tab=messages"))
+            : Run.Do((ChatService s) => s.SendMineAsync(message, sending)));
+        if (!sent)
+        {
+            text = string.IsNullOrWhiteSpace(text) ? message : $"{message}\n{text}";
+            files.InsertRange(0, sending);
+            return;
+        }
+        await Js.InvokeVoidAsync("gv.chat.toEnd", log);
+        await Load();
+    }
+
+    private static string Size(long bytes) => bytes >= 1024 * 1024 ? $"{bytes / 1024d / 1024:0.#} MB" : $"{Math.Max(1, bytes / 1024)} KB";
+
+    public async ValueTask DisposeAsync()
+    {
+        Live.Changed -= OnChanged;
+        await stop.CancelAsync();
+        if (files.Count > 0) await Run.Do((ChatService s) => s.DiscardAsync(files));
+    }
+
+    /// <summary>Reports how much of an upload was read.</summary>
+    private sealed class CountingStream(Stream inner, Action<long> report) : Stream
+    {
+        private long done;
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var n = await inner.ReadAsync(buffer, cancellationToken);
+            report(done += n);
+            return n;
+        }
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => inner.Length;
+        public override long Position { get => done; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) { if (disposing) inner.Dispose(); base.Dispose(disposing); }
+    }
+}

@@ -454,7 +454,32 @@ public class ContentBlockConfig : IEntityTypeConfiguration<ContentBlock>
 
 public class TestimonialConfig : IEntityTypeConfiguration<Testimonial> { public void Configure(EntityTypeBuilder<Testimonial> b) { b.Property(x => x.Quote).HasMaxLength(Testimonial.MaxLength); b.Property(x => x.CustomerUserId).HasMaxLength(450); b.HasIndex(x => x.CustomerUserId); } }
 public class SubscriberConfig : IEntityTypeConfiguration<NewsletterSubscriber> { public void Configure(EntityTypeBuilder<NewsletterSubscriber> b) { b.HasIndex(x => x.Email).IsUnique(); } }
-public class InquiryConfig : IEntityTypeConfiguration<Inquiry> { public void Configure(EntityTypeBuilder<Inquiry> b) { b.Property(x => x.Message).HasMaxLength(4000); b.Property(x => x.ResponseNote).HasMaxLength(2000); } }
+public class InquiryConfig : IEntityTypeConfiguration<Inquiry> { public void Configure(EntityTypeBuilder<Inquiry> b) { b.Property(x => x.Message).HasMaxLength(4000); b.Property(x => x.ResponseNote).HasMaxLength(2000); b.HasIndex(x => x.IsResolved); } }
+
+public class ConversationConfig : IEntityTypeConfiguration<GodValley.Domain.Messaging.Conversation>
+{
+    public void Configure(EntityTypeBuilder<GodValley.Domain.Messaging.Conversation> b)
+    {
+        b.HasIndex(x => x.CustomerUserId).IsUnique();
+        b.HasIndex(x => x.LastMessageAtUtc);
+    }
+}
+
+public class ChatMessageConfig : IEntityTypeConfiguration<GodValley.Domain.Messaging.ChatMessage>
+{
+    public void Configure(EntityTypeBuilder<GodValley.Domain.Messaging.ChatMessage> b)
+    {
+        b.Property(x => x.Text).HasMaxLength(4300);
+        b.HasIndex(x => new { x.ConversationId, x.SentAtUtc });
+        // An inquiry is brought into the chat once, also when two people do it at the same moment.
+        b.HasIndex(x => x.InquiryId).IsUnique();
+        // The history has to stay, so neither the chat nor the inquiry can be deleted from under it.
+        b.HasOne<GodValley.Domain.Messaging.Conversation>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Inquiry>().WithMany().HasForeignKey(x => x.InquiryId).OnDelete(DeleteBehavior.Restrict);
+        b.HasMany(x => x.Attachments).WithOne().HasForeignKey(a => a.MessageId).OnDelete(DeleteBehavior.Cascade);
+        b.Navigation(x => x.Attachments).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
 
 public class ResortProfileConfig : IEntityTypeConfiguration<ResortProfile>
 {

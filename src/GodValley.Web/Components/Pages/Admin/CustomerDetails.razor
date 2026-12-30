@@ -9,7 +9,10 @@
 
 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
     <h1 class="admin-title">Customer Details</h1>
-    <a class="btn btn-ghost" href="admin/customers"><i class="bi bi-arrow-left"></i> Customers</a>
+    <div class="d-flex gap-2">
+        @if (file is not null && Can(Permissions.MessagesReply)) { <button class="btn btn-ghost" disabled="@Busy" @onclick="OpenChat"><i class="bi bi-chat-dots"></i> Message</button> }
+        <a class="btn btn-ghost" href="admin/customers"><i class="bi bi-arrow-left"></i> Customers</a>
+    </div>
 </div>
 <Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
 
@@ -117,6 +120,12 @@ else
     private IReadOnlyList<Booking> upcomingStays = [];
     private IReadOnlyList<TableReservation> upcomingTables = [];
     private (VisitKind Kind, Guid Id, string Code)? removing;
+
+    private async Task OpenChat()
+    {
+        Guid id = default;
+        if (await Attempt(async () => id = await Run.Do((GodValley.Application.Features.Messaging.ChatService s) => s.OpenAsync(UserId)))) Nav.NavigateTo($"admin/messages/{id}");
+    }
 
     protected override async Task OnParametersSetAsync()
     {

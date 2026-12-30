@@ -147,7 +147,10 @@ public class NewsletterSubscriber : AggregateRoot
     public void Resubscribe() => IsActive = true;
 }
 
-/// <summary>A message sent from the Contact Us page or an "Inquiry" button.</summary>
+/// <summary>How the person who asked was answered.</summary>
+public enum InquiryAnswer { Message = 0, Call = 1, Email = 2, InPerson = 3 }
+
+/// <summary>A message sent from the Contact Us page or an "Inquiry" button. It stays open until staff say how it was concluded.</summary>
 public class Inquiry : AggregateRoot
 {
     public string Name { get; private set; } = "";
@@ -155,12 +158,19 @@ public class Inquiry : AggregateRoot
     public string? Phone { get; private set; }
     public string? Subject { get; private set; }
     public string Message { get; private set; } = "";
+    /// <summary>The account of the customer who was signed in when they asked. Without one it can't be answered in the chat.</summary>
+    public string? CustomerUserId { get; private set; }
     public bool IsResolved { get; private set; }
+    /// <summary>The conclusion. After reopening it is the one from before.</summary>
     public string? ResponseNote { get; private set; }
+    /// <summary>Null for inquiries that were resolved before this was recorded.</summary>
+    public InquiryAnswer? AnsweredBy { get; private set; }
+    public DateTime? ResolvedAtUtc { get; private set; }
+    public string? ResolvedByName { get; private set; }
 
     private Inquiry() { }
 
-    public Inquiry(string name, string email, string? phone, string? subject, string message)
+    public Inquiry(string name, string email, string? phone, string? subject, string message, string? customerUserId = null)
     {
         Name = Guard.NotEmpty(name, "Name", 150);
         Email = Guard.NotEmpty(email, "Email", 200);
@@ -168,13 +178,27 @@ public class Inquiry : AggregateRoot
         Phone = Guard.Optional(phone, "Phone", 30);
         Subject = Guard.Optional(subject, "Subject", 200);
         Message = Guard.NotEmpty(message, "Message", 4000);
+        CustomerUserId = customerUserId;
     }
 
-    public void Resolve(string? note)
+    public void Resolve(InquiryAnswer answeredBy, string? remark, string byName, DateTime nowUtc)
     {
+        if (IsResolved) throw new DomainException("This inquiry is already resolved.");
+        if (string.IsNullOrWhiteSpace(remark)) throw new DomainException("Write a remark about how the inquiry was concluded before resolving it.");
+        if (answeredBy == InquiryAnswer.Message && CustomerUserId is null)
+            throw new DomainException("This person has no customer account, so the inquiry can't have been answered in Messages.");
+        ResponseNote = Guard.NotEmpty(remark, "Remark", 2000);
+        AnsweredBy = answeredBy;
+        ResolvedAtUtc = nowUtc;
+        ResolvedByName = byName;
         IsResolved = true;
-        ResponseNote = Guard.Optional(note, "Note", 2000);
     }
 
-    public void Reopen() => IsResolved = false;
+    public void Reopen()
+    {
+        IsResolved = false;
+        AnsweredBy = null;
+        ResolvedAtUtc = null;
+        ResolvedByName = null;
+    }
 }

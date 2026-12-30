@@ -49,6 +49,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser? 
     public DbSet<Testimonial> Testimonials => Set<Testimonial>();
     public DbSet<NewsletterSubscriber> NewsletterSubscribers => Set<NewsletterSubscriber>();
     public DbSet<Inquiry> Inquiries => Set<Inquiry>();
+    public DbSet<GodValley.Domain.Messaging.Conversation> Conversations => Set<GodValley.Domain.Messaging.Conversation>();
+    public DbSet<GodValley.Domain.Messaging.ChatMessage> ChatMessages => Set<GodValley.Domain.Messaging.ChatMessage>();
     public DbSet<ResortProfile> ResortProfiles => Set<ResortProfile>();
     public DbSet<CancellationReason> CancellationReasons => Set<CancellationReason>();
     public DbSet<CodeSequence> CodeSequences => Set<CodeSequence>();

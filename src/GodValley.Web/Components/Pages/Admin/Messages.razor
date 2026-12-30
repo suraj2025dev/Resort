@@ -1,0 +1,125 @@
+@page "/admin/messages"
+@page "/admin/messages/{Id:guid}"
+@attribute [Authorize(Policy = Permissions.MessagesReply)]
+@using GodValley.Application.Features.Customers
+@using GodValley.Application.Features.Inquiries
+@using GodValley.Application.Features.Messaging
+@using GodValley.Domain.Cms
+@implements IDisposable
+@inject ILiveUpdates Live
+
+<PageTitle>Messages | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Messages</h1>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<div class="panel chat-page @(Id is null ? "" : "open")">
+    <aside class="chat-people">
+        <input class="form-control form-control-sm" placeholder="Search name or customer code" aria-label="Search" @bind="search" @bind:event="oninput" @bind:after="() => Go(1)" />
+        <div class="chat-people-list">
+            @foreach (var c in list.Items)
+            {
+                <a href="admin/messages/@c.Id" class="chat-person @(c.Id == Id ? "on" : "") @(c.Unread > 0 ? "unread" : "")" @key="c.Id">
+                    <span class="avatar">@Fmt.Initials(c.CustomerName)</span>
+                    <span class="chat-person-text"><span>@c.CustomerName</span><small>@(c.LastFromCustomer ? "" : "Resort: ")@c.Preview</small></span>
+                    <span class="text-end"><small class="text-nowrap">@When(c.LastMessageAtUtc)</small>@if (c.Unread > 0) { <b class="unread-count">@c.Unread</b> }</span>
+                </a>
+            }
+            @if (list.Items.Count == 0) { <p class="text-center text-muted-2 small py-4">@(string.IsNullOrWhiteSpace(search) ? "No customer has written yet." : "No chats found.")</p> }
+        </div>
+        @if (list.TotalPages > 1) { <Pager Page="list.Page" TotalPages="list.TotalPages" TotalCount="list.TotalCount" PageChanged="Go" /> }
+    </aside>
+    <div class="chat-main">
+        @if (Id is { } id && customer is not null)
+        {
+            <div class="chat-head">
+                <a class="chat-back" href="admin/messages" aria-label="All chats"><i class="bi bi-arrow-left"></i></a>
+                <div><strong>@customer.FullName</strong> <span class="small text-muted-2">@customer.Code</span>
+                    <div class="small">@if (customer.Phone is not null) { <a class="record-link" href="tel:@customer.Phone.Replace(" ", "")"><i class="bi bi-telephone"></i> @customer.Phone</a> }
+                        @if (customer.Email is not null) { <a class="record-link ms-2" href="mailto:@customer.Email"><i class="bi bi-envelope"></i> @customer.Email</a> }</div>
+                </div>
+            </div>
+            @foreach (var i in inquiries)
+            {
+                var inq = i;
+                <div class="chat-inquiry" @key="inq.Id">
+                    <span><i class="bi bi-question-circle"></i> Open inquiry: @(inq.Subject ?? inq.Message)</span>
+                    <button class="btn btn-accent btn-sm" @onclick="() => resolving = inq">Resolve</button>
+                </div>
+            }
+            <ChatWindow Staff="true" ConversationId="id" @key="id" />
+        }
+        else { <div class="chat-none text-muted-2">@(Id is null ? "Choose a chat on the left." : loaded ? "This chat was not found." : "")</div> }
+    </div>
+</div>
+
+@if (resolving is not null)
+{
+    <ResolveInquiryDialog Inquiry="resolving" AnsweredBy="InquiryAnswer.Message" OnClose="() => resolving = null" OnResolved="Resolved" />
+}
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    private string? search;
+    private int page = 1;
+    private PagedResult<ConversationRowDto> list = new([], 0, 1, 30);
+    private CustomerDto? customer;
+    private IReadOnlyList<Inquiry> inquiries = [];
+    private Inquiry? resolving;
+    private bool loaded;
+    private bool disposed;
+
+    protected override Task OnInitializedAsync() => LoadList();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var chat = Id is { } id ? await Run.Do((ChatService s) => s.GetAsync(id, 1)) : null;
+        customer = chat is null ? null : await Run.Do((ICustomerDirectory s) => s.GetAsync(chat.CustomerUserId));
+        await LoadInquiries();
+        loaded = true;
+    }
+
+    protected override void OnAfterRender(bool firstRender) { if (firstRender) Live.Changed += OnChanged; }
+
+    private void OnChanged(string topic)
+    {
+        if (topic is not (ILiveUpdates.Chats or ILiveUpdates.Inquiries)) return;
+        _ = InvokeAsync(async () =>
+        {
+            if (disposed) return;
+            try
+            {
+                if (topic == ILiveUpdates.Chats) await LoadList(); else await LoadInquiries();
+                StateHasChanged();
+            }
+            catch (Exception) when (disposed) { }
+        });
+    }
+
+    private Task Go(int p) { page = p; return LoadList(); }
+
+    private async Task LoadList() => list = await Run.Do((ChatService s) => s.ListAsync(search, page, 30));
+
+    private async Task LoadInquiries() =>
+        inquiries = customer is null ? [] : await Run.Do((InquiryService s) => s.ListOpenForCustomerAsync(customer.UserId));
+
+    private async Task Resolved()
+    {
+        resolving = null;
+        SuccessMessage = "Inquiry marked as resolved.";
+        await LoadInquiries();
+    }
+
+    private string When(DateTime? utc)
+    {
+        if (utc is null) return "";
+        var at = Clock.ToLocal(utc.Value);
+        return at.Date == Clock.LocalNow.Date ? Fmt.Time(TimeOnly.FromDateTime(at)) : at.ToString("dd MMM");
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        Live.Changed -= OnChanged;
+    }
+}

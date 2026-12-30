@@ -198,28 +198,4 @@ public class CmsService(IAppDbContext db)
         if (active) s.Resubscribe(); else s.Unsubscribe();
         await db.SaveChangesAsync(ct);
     }
-
-    public async Task SubmitInquiryAsync(string name, string email, string? phone, string? subject, string message, CancellationToken ct = default)
-    {
-        db.Inquiries.Add(new Inquiry(name, email, phone, subject, message));
-        await db.SaveChangesAsync(ct);
-    }
-
-    public async Task<PagedResult<Inquiry>> ListInquiriesAsync(bool? resolved, int page, int pageSize, CancellationToken ct = default)
-    {
-        var q = db.Inquiries.AsNoTracking();
-        if (resolved is not null) q = q.Where(i => i.IsResolved == resolved);
-        var total = await q.CountAsync(ct);
-        var rows = await q.OrderByDescending(i => i.CreatedAtUtc).Page(page, pageSize).ToListAsync(ct);
-        return new PagedResult<Inquiry>(rows, total, page, pageSize);
-    }
-
-    public Task<int> CountOpenInquiriesAsync(CancellationToken ct = default) => db.Inquiries.CountAsync(i => !i.IsResolved, ct);
-
-    public async Task ResolveInquiryAsync(Guid id, string? note, bool resolved, CancellationToken ct = default)
-    {
-        var i = await db.Inquiries.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Inquiry");
-        if (resolved) i.Resolve(note); else i.Reopen();
-        await db.SaveChangesAsync(ct);
-    }
 }

@@ -1,7 +1,6 @@
 @page "/account/dashboard"
 @using System.Security.Claims
 @using GodValley.Application.Features.Bookings
-@using GodValley.Application.Features.Cms
 @using GodValley.Application.Features.Customers
 @using GodValley.Application.Features.Packages
 @using GodValley.Application.Features.Restaurant
@@ -19,7 +18,7 @@
         @foreach (var (key, label, icon) in tabs)
         {
             var k = key;
-            <button type="button" class="@(tab == k ? "on" : "")" @onclick="() => OpenTab(k)">@if (icon.StartsWith("bi-")) { <i class="bi @icon"></i> } else { <img src="images/design/dash-@(icon).png" alt="" /> }@label</button>
+            <button type="button" class="@(tab == k ? "on" : "")" @onclick="() => OpenTab(k)">@if (icon.StartsWith("bi-")) { <i class="bi @icon"></i> } else { <img src="images/design/dash-@(icon).png" alt="" /> }@label@if (k == "messages") { <UnreadMessages /> }</button>
         }
         <form action="Account/Logout" method="post">
             <AntiforgeryToken />
@@ -95,13 +94,9 @@
             }
             else if (tab == "messages")
             {
-                <h1 class="h4 fw-bold">Message the resort</h1>
-                <div class="cust-card">
-                    <label class="form-label" for="m-text">How can we help you?</label>
-                    <textarea id="m-text" class="form-control" rows="6" maxlength="4000" @bind="message"></textarea>
-                    <p class="small text-muted mt-2">We reply to @profile?.Email.</p>
-                    <button class="btn btn-gv" @onclick="SendMessage" disabled="@Busy">Send message</button>
-                </div>
+                <h1 class="h4 fw-bold">Messages</h1>
+                @if (profile?.CustomerCode is not null) { <ChatWindow /> }
+                else { <p class="text-muted">Only customer accounts can write to the resort here.</p> }
             }
             else if (tab == "account" && profile is not null)
             {
@@ -162,7 +157,6 @@
     private List<RenderFragment> recent = [];
     private List<Package> packages = [];
     private List<DishDto> specials = [];
-    private string? message;
     private Guid? cancelId;
     private Guid? cancelTableId;
     private string? profileName, profilePhone, profileAddress, profileCountry, profileCity, profileZip;
@@ -256,16 +250,6 @@
             <b>Details:</b><span>@(b.PackageTitle is null ? "" : b.PackageTitle + ", ")@string.Join(", ", b.Rooms.Select(r => $"{r.Quantity} x {r.RoomName}"))<br />@b.TotalAdults Adult @b.TotalChildren Child</span>
             <b>Status:</b><span>@Fmt.Words(b.Status)</span>
         </a>;
-
-    private async Task SendMessage()
-    {
-        if (await Attempt(async () =>
-            {
-                if (string.IsNullOrWhiteSpace(message)) throw new DomainException("Please write your message.");
-                await Run.Do((CmsService s) => s.SubmitInquiryAsync(profile!.FullName, profile.Email, profile.Phone, "Message from a customer account", message));
-            }, "Thank you. Your message was sent to the resort."))
-            message = null;
-    }
 
     private async Task CancelBooking()
     {

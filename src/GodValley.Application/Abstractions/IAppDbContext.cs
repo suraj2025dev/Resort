@@ -46,6 +46,8 @@ public interface IAppDbContext
     DbSet<Testimonial> Testimonials { get; }
     DbSet<NewsletterSubscriber> NewsletterSubscribers { get; }
     DbSet<Inquiry> Inquiries { get; }
+    DbSet<GodValley.Domain.Messaging.Conversation> Conversations { get; }
+    DbSet<GodValley.Domain.Messaging.ChatMessage> ChatMessages { get; }
     DbSet<ResortProfile> ResortProfiles { get; }
     DbSet<CancellationReason> CancellationReasons { get; }
     DbSet<GodValley.Domain.Audit.ActivityLogEntry> ActivityLog { get; }

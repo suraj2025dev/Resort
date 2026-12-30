@@ -13,7 +13,7 @@ cd "$APP_DIR"
 NEW="releases/$RELEASE"
 [[ -f "$NEW/GodValley.Web.dll" ]] || { echo "Release $NEW is missing GodValley.Web.dll" >&2; exit 1; }
 [[ -f resort.env ]] || { echo "resort.env is missing" >&2; exit 1; }
-mkdir -p data/uploads data/keys
+mkdir -p data/uploads data/keys data/chat
 
 # Run the container as this user so it can write data/.
 cat > .env <<ENV

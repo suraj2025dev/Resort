@@ -28,6 +28,15 @@ builder.Services.Configure<FileStorageOptions>(o =>
     o.RequestPath = "/uploads";
 });
 
+// Photos and videos in chats are private, so they are kept outside the folders the site serves (see /chat-files below).
+var chatFilesPath = builder.Configuration["Storage:ChatFilesPath"] is { Length: > 0 } configuredChat ? Path.GetFullPath(configuredChat)
+    : builder.Configuration["Storage:UploadsPath"] is { Length: > 0 } ? Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(uploadsPath))!, "chat")
+    : Path.Combine(builder.Environment.ContentRootPath, "App_Data", "chat");
+foreach (var served in new[] { builder.Environment.WebRootPath, uploadsPath })
+    if ((chatFilesPath + Path.DirectorySeparatorChar).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(served)) + Path.DirectorySeparatorChar))
+        throw new InvalidOperationException("Storage:ChatFilesPath must be outside wwwroot and the uploads folder, or private files would be public.");
+builder.Services.Configure<ChatFileOptions>(o => o.RootPath = chatFilesPath);
+
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<IdentityRedirectManager>();
 builder.Services.AddScoped<AuthenticationStateProvider, IdentityRevalidatingAuthenticationStateProvider>();
@@ -101,6 +110,7 @@ app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 app.MapAdditionalIdentityEndpoints();
+app.MapChatFiles();
 
 app.Run();
 

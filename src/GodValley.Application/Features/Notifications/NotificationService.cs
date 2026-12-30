@@ -18,7 +18,7 @@ public class NotificationService(IAppDbContext db, IIdentityService identity, IR
 
     /// <summary>
     /// Notifies everyone who has the permission, from their role or personally, and who works at the branch the news is about; administrators hear about
-    /// every branch. With <paramref name="skipRolesWith"/>, roles that also have that
+    /// every branch. News that is not about a branch, such as a customer's message, goes to all of them with <paramref name="everyBranch"/>. With <paramref name="skipRolesWith"/>, roles that also have that
     /// permission are left out (managers can see the kitchen board without being told about each ticket). Someone given the permission personally
     /// is always told, and someone it was revoked from never. <paramref name="everyBranch"/> is for news that belongs to no branch.
     /// </summary>

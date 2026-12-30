@@ -18,6 +18,7 @@ services:
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       DataProtection__KeysPath: /data/keys
       Storage__UploadsPath: /data/uploads
+      Storage__ChatFilesPath: /data/chat
       HOME: /tmp
       TZ: Asia/Kathmandu
     volumes:
