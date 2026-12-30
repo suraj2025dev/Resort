@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using GodValley.Application.Common;
 using GodValley.Application.Features.Customers;
 using GodValley.Application.Features.Packages;
 using GodValley.Application.Features.Rooms;
@@ -7,7 +8,22 @@ using GodValley.Domain.Common;
 
 namespace GodValley.Application.Features.Bookings;
 
-public sealed record RoomAvailabilityDto(RoomCardDto Room, int FreeRooms);
+public sealed record RoomAvailabilityDto(RoomCardDto Room, int FreeRooms)
+{
+    public int ReservedRooms { get; init; }
+    /// <summary>Rooms in bookings that staff have not confirmed yet.</summary>
+    public int OnHoldRooms { get; init; }
+}
+
+/// <summary>
+/// The night that starts on a date, for a room card. <paramref name="State"/> is only Reserved or OnHold when no room is left;
+/// OnHold if one of them may still come free. Null when the rooms can't be booked at all, for example under maintenance.
+/// </summary>
+public sealed record RoomNightDto(DateOnly Date, int FreeRooms, int AllRooms, HoldState? State)
+{
+    /// <summary>Some rooms of this kind are taken, but not all.</summary>
+    public bool IsPartlyTaken => FreeRooms > 0 && FreeRooms < AllRooms;
+}
 
 public class GuestInput
 {

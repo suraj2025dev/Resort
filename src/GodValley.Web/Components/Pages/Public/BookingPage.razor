@@ -129,7 +129,7 @@ else
                                 <div class="choice-foot">
                                     <a href="contact">SEND US YOUR ENQUIRY</a>
                                     @if (item.Room.IsFeatured) { <span class="offer-tag"><img src="images/design/tag.png" alt="" /> OFFER</span> }
-                                    <span class="choice-free">@(item.FreeRooms == 0 ? "Fully booked" : $"{item.FreeRooms} Rooms Available")</span>
+                                    <span class="choice-free @(item.FreeRooms == 0 ? "taken" : "")">@(item.FreeRooms > 0 ? $"{item.FreeRooms} {(item.FreeRooms == 1 ? "Room" : "Rooms")} Available{(item.ReservedRooms > 0 ? $", {item.ReservedRooms} Reserved" : "")}" : Taken(item))</span>
                                     @if (line is null)
                                     {
                                         <button type="button" class="green-btn" disabled="@(item.FreeRooms == 0)" @onclick="() => AddRoom(item)">ADD ROOM</button>
@@ -527,6 +527,10 @@ else
         step = next;
         await Js.InvokeVoidAsync("gv.scrollTop");
     }
+
+    /// <summary>Why no room of this kind is left for the dates.</summary>
+    private static string Taken(RoomAvailabilityDto a) =>
+        a.OnHoldRooms > 0 ? "On hold for these dates" : a.ReservedRooms > 0 ? "Reserved for these dates" : "Not available";
 
     private string? RoomName(Guid roomId) => availability.FirstOrDefault(a => a.Room.Id == roomId)?.Room.Name;
 

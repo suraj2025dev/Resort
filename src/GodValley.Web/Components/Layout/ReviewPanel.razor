@@ -1,0 +1,92 @@
+@inherits AppComponentBase
+@using Microsoft.AspNetCore.Components.Routing
+@implements IDisposable
+@using GodValley.Application.Features.Cms
+@using GodValley.Domain.Cms
+
+@* A <details> opens without Blazor, because the sign-in pages are plain pages. There it only points to the sign-in. *@
+<details class="review-us d-print-none">
+    <summary aria-label="Review us"><i class="bi bi-star-fill"></i><i class="bi bi-x-lg"></i><span>Review us</span></summary>
+    <div class="review-card">
+        <h2>How was your visit?</h2>
+        @if (sent)
+        {
+            <p role="status">Thank you for your review! It can appear on our website once our team has read it.</p>
+        }
+        else if (access == ReviewAccess.SignIn)
+        {
+            <p>Sign in to your customer account to write a review.</p>
+            <a class="green-btn" href="@SignInUrl">SIGN IN</a>
+            <p class="review-note">New here? <a href="Account/Register">Create an account</a></p>
+        }
+        else if (access == ReviewAccess.NotCustomer)
+        {
+            <p>Reviews are written by our guests, from their customer account. Staff accounts can't write one.</p>
+        }
+        else if (access == ReviewAccess.Waiting)
+        {
+            <p>Thank you! Our team is reading your last review. You can write another one after that.</p>
+        }
+        else if (!RendererInfo.IsInteractive && AssignedRenderMode is null)
+        {
+            <p><a href="">Go to our home page</a> to write a review.</p>
+        }
+        else
+        {
+            <form @onsubmit="Send">
+                <fieldset class="review-stars">
+                    <legend>Your rating</legend>
+                    @* Highest first, so that CSS can also light the stars before the chosen one. *@
+                    @for (var i = 5; i >= 1; i--)
+                    {
+                        var n = i;
+                        <input type="radio" name="review-rating" id="review-star-@n" checked="@(rating == n)" @onchange="() => { rating = n; ClearMessages(); }" />
+                        <label for="review-star-@n" title="@n of 5"><i class="bi bi-star-fill" aria-hidden="true"></i><span class="visually-hidden">@n of 5 stars</span></label>
+                    }
+                </fieldset>
+                <label for="review-text">Your review</label>
+                <textarea id="review-text" rows="4" maxlength="@Testimonial.MaxLength" placeholder="Tell us about your stay or your meal" @bind="quote"></textarea>
+                @if (ErrorMessage is not null) { <p class="review-error" role="alert">@ErrorMessage</p> }
+                <button type="submit" class="green-btn" disabled="@Busy">SEND REVIEW</button>
+                <p class="review-note">If we show it on our website, your name (@name) appears with it.</p>
+            </form>
+        }
+    </div>
+</details>
+
+@code {
+    private ReviewAccess access = ReviewAccess.SignIn;
+    private string? name;
+    private int rating;
+    private string quote = "";
+    private bool sent;
+
+    // Back to the same page after signing in, except from the sign-in pages themselves.
+    private string SignInUrl
+    {
+        get
+        {
+            var path = Nav.ToBaseRelativePath(Nav.Uri);
+            return path == "" || path.StartsWith("account/", StringComparison.OrdinalIgnoreCase) ? "Account/Login" : "Account/Login?ReturnUrl=" + Uri.EscapeDataString("/" + path);
+        }
+    }
+
+    protected override async Task OnInitializedAsync() => (access, name) = await Run.Do((ReviewService s) => s.GetAccessAsync());
+
+    // The sign-in link follows the page.
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) Nav.LocationChanged += Moved;
+    }
+
+    private void Moved(object? sender, LocationChangedEventArgs e) => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Nav.LocationChanged -= Moved;
+
+    private async Task Send()
+    {
+        if (rating == 0) { ErrorMessage = "Please choose 1 to 5 stars."; return; }
+        if (string.IsNullOrWhiteSpace(quote)) { ErrorMessage = "Please write a few words."; return; }
+        sent = await Attempt(() => Run.Do((ReviewService s) => s.SubmitAsync(quote, rating)));
+    }
+}

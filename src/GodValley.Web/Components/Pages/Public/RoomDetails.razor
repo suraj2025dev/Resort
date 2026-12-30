@@ -25,6 +25,7 @@ else
                 @if (room.BedInfo is not null) { <span><img src="images/design/bed.png" alt="" /> @room.BedInfo</span> }
                 @if (room.Size is not null) { <span><img src="images/design/size.png" alt="" /> @room.Size</span> }
             </div>
+            <RoomCalendar @key="room.Id" Room="room" />
         </div>
         <aside class="room-side">
             <h2>BOOK YOUR ROOM</h2>

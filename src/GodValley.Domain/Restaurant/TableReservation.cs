@@ -51,8 +51,11 @@ public class TableReservation : AggregateRoot, IBranchOwned
 
     public bool IsActive => Status is TableReservationStatus.Pending or TableReservationStatus.Confirmed;
 
+    /// <summary>Whether nobody else can have the table for this time. Guests who arrived are sitting at it.</summary>
+    public bool HoldsTable => IsActive || Status == TableReservationStatus.Arrived;
+
     public bool Overlaps(DateOnly date, TimeOnly time) =>
-        IsActive && Date == date && Math.Abs((Time.ToTimeSpan() - time.ToTimeSpan()).TotalMinutes) < SlotLength.TotalMinutes;
+        HoldsTable && Date == date && Math.Abs((Time.ToTimeSpan() - time.ToTimeSpan()).TotalMinutes) < SlotLength.TotalMinutes;
 
     public void SetCustomerCode(string? code) => CustomerCode = Guard.Optional(code, "Customer code", 30);
 

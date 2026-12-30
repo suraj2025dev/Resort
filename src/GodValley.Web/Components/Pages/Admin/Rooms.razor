@@ -138,7 +138,7 @@
     [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
 
     private readonly (string, string)[] views =
-        [("all", "ALL ROOMS"), ("available", "AVAILABLE"), ("booked", "BOOKED"), ("occupied", "OCCUPIED"), ("housekeeping", "CLEANING / MAINTENANCE")];
+        [("all", "ALL ROOMS"), ("available", "AVAILABLE"), ("booked", "RESERVED"), ("occupied", "OCCUPIED"), ("housekeeping", "CLEANING / MAINTENANCE")];
     private string view = "all";
     private string? search;
     private Guid? branchId;

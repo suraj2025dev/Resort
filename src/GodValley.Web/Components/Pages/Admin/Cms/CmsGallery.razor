@@ -8,7 +8,7 @@
 <h1 class="admin-title">Gallery &amp; Reviews</h1>
 <div class="d-flex gap-2 mb-3">
     <button class="cat-pill @(view == 0 ? "active" : "")" @onclick="() => view = 0">GALLERY</button>
-    <button class="cat-pill @(view == 1 ? "active" : "")" @onclick="() => view = 1">GUEST REVIEWS</button>
+    <button class="cat-pill @(view == 1 ? "active" : "")" @onclick="() => view = 1">GUEST REVIEWS@(reviews.Count(r => r.IsWaiting) is > 0 and var waiting ? $" ({waiting} NEW)" : "")</button>
 </div>
 <Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
 @if (view == 0)
@@ -43,38 +43,34 @@
 else
 {
     <div class="panel">
-        <div class="text-end mb-3"><button class="btn btn-accent" @onclick="() => review = new ReviewForm()"><i class="bi bi-plus-lg"></i> Add review</button></div>
-        <table class="table table-hover align-middle">
-            <thead><tr><th>Guest</th><th>Review</th><th>Rating</th><th>Website</th><th></th></tr></thead>
-            <tbody>
-                @foreach (var t in reviews)
-                {
-                    var r = t;
-                    <tr><td>@r.AuthorName</td><td class="small">@r.Quote</td><td class="text-nowrap">@(new string('★', r.Rating))</td><td>@(r.IsActive ? "Shown" : "Hidden")</td>
-                        <td class="text-end text-nowrap">
-                            <button class="action-btn" title="Edit" @onclick="() => review = new ReviewForm { Id = r.Id, Author = r.AuthorName, Quote = r.Quote, Rating = r.Rating, Active = r.IsActive }"><i class="bi bi-pencil-square"></i></button>
-                            <button class="action-btn danger" title="Delete" @onclick="() => DeleteReview(r.Id)"><i class="bi bi-trash"></i></button>
-                        </td></tr>
-                }
-            </tbody>
-        </table>
+        <p class="small text-muted-2">Customers write reviews on the website. A new review is not on the website until you choose <em>Show</em>.</p>
+        @if (reviews.Count == 0) { <p class="mb-0">No reviews yet.</p> }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead><tr><th>Guest</th><th>Review</th><th>Rating</th><th>Date</th><th>Website</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var t in reviews.OrderByDescending(r => r.IsWaiting))
+                        {
+                            var r = t;
+                            <tr @key="r.Id"><td>@r.AuthorName</td><td class="small" style="white-space:pre-line;overflow-wrap:anywhere">@r.Quote</td>
+                                <td class="text-nowrap"><span aria-label="@r.Rating out of 5 stars">@(new string('★', r.Rating))</span></td>
+                                <td class="small text-nowrap">@Fmt.Date(DateOnly.FromDateTime(Clock.ToLocal(r.CreatedAtUtc)))</td>
+                                <td>@(r.IsWaiting ? "New" : r.IsActive ? "Shown" : "Hidden")</td>
+                                <td class="text-end text-nowrap">
+                                    @if (!r.IsActive) { <button class="btn btn-sm btn-accent me-1" disabled="@Busy" @onclick="() => ShowReview(r, true)">Show</button> }
+                                    @if (r.IsActive || r.IsWaiting) { <button class="btn btn-sm btn-ghost" disabled="@Busy" @onclick="() => ShowReview(r, false)">Hide</button> }
+                                    <button class="action-btn danger" title="Delete" @onclick="() => deletingReview = r"><i class="bi bi-trash"></i></button>
+                                </td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
     </div>
 }
 
-<Modal Show="review is not null" ShowChanged='v => { if (!v) review = null; }' Title="Guest review">
-    <ChildContent>
-        @if (review is not null)
-        {
-            <div class="mb-2"><label class="form-label" for="rv-a">Guest name</label><input id="rv-a" class="form-control" @bind="review.Author" /></div>
-            <div class="mb-2"><label class="form-label" for="rv-q">Review</label><textarea id="rv-q" class="form-control" rows="4" @bind="review.Quote"></textarea></div>
-            <div class="row g-2">
-                <div class="col-6"><label class="form-label" for="rv-r">Rating (1 to 5)</label><input id="rv-r" type="number" min="1" max="5" class="form-control" @bind="review.Rating" /></div>
-                <div class="col-6 d-flex align-items-end"><label class="form-check"><input type="checkbox" class="form-check-input" @bind="review.Active" /> Show on website</label></div>
-            </div>
-        }
-    </ChildContent>
-    <Footer><button class="btn btn-ghost" @onclick="() => review = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SaveReview">Save</button></Footer>
-</Modal>
 <Modal Show="editing is not null" ShowChanged='v => { if (!v) editing = null; }' Title="Edit photo">
     <ChildContent>
         @if (editing is not null)
@@ -90,9 +86,11 @@ else
     <Footer><button class="btn btn-ghost" @onclick="() => editing = null">Cancel</button><button class="btn btn-accent" disabled="@Busy" @onclick="SaveText">Save</button></Footer>
 </Modal>
 <ConfirmDialog Show="deleting is not null" ShowChanged='v => { if (!v) deleting = null; }' Title="Delete photo?" Message="The photo will be removed from the gallery." ConfirmText="Delete" OnConfirm="DeleteImage" />
+<ConfirmDialog Show="deletingReview is not null" ShowChanged='v => { if (!v) deletingReview = null; }' Title="Delete review?" Message="The guest's review will be deleted for good. To only take it off the website, choose Hide." ConfirmText="Delete" OnConfirm="DeleteReview" />
 
 @code {
     private int view;
+    private string? openedTab;
     private List<GalleryImage> images = [];
     private List<Testimonial> reviews = [];
     private List<string> uploads = [];
@@ -102,9 +100,17 @@ else
     private GalleryImage? editing;
     private string? editCaption;
     private string editCategory = "";
-    private ReviewForm? review;
+    private Testimonial? deletingReview;
 
-    private sealed class ReviewForm { public Guid? Id; public string Author { get; set; } = ""; public string Quote { get; set; } = ""; public int Rating { get; set; } = 5; public bool Active { get; set; } = true; }
+    /// <summary>"reviews" opens the guest reviews, as the notification of a new review does.</summary>
+    [SupplyParameterFromQuery] public string? Tab { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (Tab == openedTab) return;
+        openedTab = Tab;
+        view = Tab == "reviews" ? 1 : 0;
+    }
 
     protected override Task OnInitializedAsync() => Load();
 
@@ -160,16 +166,15 @@ else
         }
     }
 
-    private async Task SaveReview()
+    private async Task ShowReview(Testimonial r, bool show)
     {
-        var r = review!;
-        review = null;
-        if (await Attempt(() => Run.Do((CmsService s) => s.SaveTestimonialAsync(r.Id, r.Author, r.Quote, Math.Clamp(r.Rating, 1, 5), r.Active)), "Review saved.")) await Load();
-        else review = r;
+        if (await Attempt(() => Run.Do((ReviewService s) => s.SetShownAsync(r.Id, show)), show ? "The review is now on the website." : "The review is not on the website.")) await Load();
     }
 
-    private async Task DeleteReview(Guid id)
+    private async Task DeleteReview()
     {
-        if (await Attempt(() => Run.Do((CmsService s) => s.DeleteTestimonialAsync(id)), "Review deleted.")) await Load();
+        var r = deletingReview!;
+        deletingReview = null;
+        if (await Attempt(() => Run.Do((ReviewService s) => s.DeleteAsync(r.Id)), "Review deleted.")) await Load();
     }
 }

@@ -5,9 +5,9 @@
 
     private string Css => Text.ToLowerInvariant().Replace(" ", "") switch
     {
-        "pending" or "processing" or "inprogress" or "probation" or "partial" or "unpaid" or "open" or "reserved" or "partlyhandedover" => "warn",
+        "pending" or "processing" or "inprogress" or "probation" or "partial" or "unpaid" or "open" or "onhold" or "partlyhandedover" => "warn",
         "paid" or "confirmed" or "arrived" or "served" or "completed" or "available" or "active" or "fulltime" or "checkedin" or "chargedtoroom" or "inservice" or "handedover" or "recorded" => "ok",
-        "cancelled" or "canceled" or "void" or "resigned" or "noshow" or "booked" or "occupied" or "outoforder" or "inactive" or "declined" or "outofstock" => "bad",
+        "cancelled" or "canceled" or "void" or "resigned" or "noshow" or "reserved" or "occupied" or "outoforder" or "inactive" or "declined" or "outofstock" => "bad",
         _ => "info",
     };
 }

@@ -53,7 +53,7 @@ internal sealed record RoomOffer(Room Type, IReadOnlyList<RoomUnit> Units)
     }
 }
 
-/// <summary>A physical room. Occupancy is Occupied, Booked, Available, Cleaning, Maintenance or Out of order.</summary>
+/// <summary>A physical room. Occupancy is Occupied, Reserved, On hold, Available, Cleaning, Maintenance or Out of order.</summary>
 public sealed record RoomUnitRowDto(Guid UnitId, Guid RoomId, string RoomNumber, string? Floor, string RoomType, int MaxAdults,
     int MaxChildren, string? Phone, IReadOnlyList<string> Amenities, decimal Rate, RoomUnitStatus UnitStatus, string Occupancy,
     string? GuestName, Guid? BookingId, DateOnly? From, DateOnly? Until, string? Photo, bool IsActive)
@@ -74,7 +74,8 @@ public class RoomService(IAppDbContext db, IClock clock, ICurrentUser user, Bran
 
     /// <summary>
     /// Every physical room with what is happening in it (for the admin Rooms screen). A checked-in stay makes the room
-    /// Occupied; a pending or confirmed booking from today on makes it Booked (the nearest one is shown).
+    /// Occupied; a confirmed booking from today on makes it Reserved,
+    /// and one that staff have not confirmed yet On hold (the nearest one is shown).
     /// </summary>
     public async Task<IReadOnlyList<RoomUnitRowDto>> ListUnitsAsync(string? filter, string? search, Guid? branchId = null, CancellationToken ct = default)
     {
@@ -98,7 +99,7 @@ public class RoomService(IAppDbContext db, IClock clock, ICurrentUser user, Bran
                 byUnit.TryGetValue(u.Id, out var b);
                 var occupancy = b?.Status == BookingStatus.CheckedIn ? "Occupied"
                     : u.Status != RoomUnitStatus.InService ? Fmt(u.Status)
-                    : b is not null ? "Booked" : "Available";
+                    : b is not null ? Fmt(b.Status) : "Available";
                 return Row(r, u, occupancy, b, BranchOf(u));
             }))
             .OrderBy(r => r.RoomNumber).ToList();
@@ -110,7 +111,7 @@ public class RoomService(IAppDbContext db, IClock clock, ICurrentUser user, Bran
             rows = stays
                 .SelectMany(b => b.Rooms.SelectMany(r => r.Units).Where(u => units.ContainsKey(u.RoomUnitId)).Select(u => (b, x: units[u.RoomUnitId])))
                 .OrderBy(p => p.b.Status == BookingStatus.CheckedIn ? 0 : 1).ThenBy(p => p.b.Stay.CheckIn).ThenBy(p => p.x.Unit.RoomNumber)
-                .Select(p => Row(p.x.Room, p.x.Unit, p.b.Status == BookingStatus.CheckedIn ? "Occupied" : "Booked", p.b, BranchOf(p.x.Unit)))
+                .Select(p => Row(p.x.Room, p.x.Unit, Fmt(p.b.Status), p.b, BranchOf(p.x.Unit)))
                 .ToList();
         }
 
@@ -132,6 +133,13 @@ public class RoomService(IAppDbContext db, IClock clock, ICurrentUser user, Bran
     private static RoomUnitRowDto Row(Room type, RoomUnit u, string occupancy, Booking? b, string? branch) => new(u.Id, type.Id, u.RoomNumber, u.Floor, type.Name,
         u.MaxAdults, u.MaxChildren, u.PhoneExtension, u.Amenities, u.RatePerNight, u.Status, occupancy, b?.Guest.FullName, b?.Id, b?.Stay.CheckIn,
         b?.Stay.CheckOut, u.Images.FirstOrDefault(), u.IsActive) { BranchName = branch };
+
+    private static string Fmt(BookingStatus s) => s switch
+    {
+        BookingStatus.CheckedIn => "Occupied",
+        BookingStatus.Pending => "On hold",
+        _ => "Reserved",
+    };
 
     private static string Fmt(RoomUnitStatus s) => s switch
     {
