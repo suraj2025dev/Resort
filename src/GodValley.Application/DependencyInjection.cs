@@ -44,6 +44,7 @@ public static class DependencyInjection
         services.AddScoped<CmsService>();
         services.AddScoped<InquiryService>();
         services.AddScoped<ChatService>();
+        services.AddScoped<ReviewService>();
         services.AddScoped<DashboardService>();
         return services;
     }

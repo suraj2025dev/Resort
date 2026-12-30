@@ -165,21 +165,6 @@ public class CmsService(IAppDbContext db)
     public Task<List<Testimonial>> ListTestimonialsAsync(bool activeOnly, CancellationToken ct = default) =>
         db.Testimonials.AsNoTracking().Where(t => !activeOnly || t.IsActive).OrderByDescending(t => t.CreatedAtUtc).ToListAsync(ct);
 
-    public async Task SaveTestimonialAsync(Guid? id, string author, string quote, int rating, bool isActive, CancellationToken ct = default)
-    {
-        if (id is null) db.Testimonials.Add(new Testimonial(author, quote, rating));
-        else (await db.Testimonials.FirstAsync(t => t.Id == id, ct)).Update(author, quote, rating, isActive);
-        await db.SaveChangesAsync(ct);
-    }
-
-    public async Task DeleteTestimonialAsync(Guid id, CancellationToken ct = default)
-    {
-        var t = await db.Testimonials.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (t is null) return;
-        db.Testimonials.Remove(t);
-        await db.SaveChangesAsync(ct);
-    }
-
     /// <summary>Subscribes an email to the newsletter. Subscribing twice is harmless.</summary>
     public async Task SubscribeAsync(string email, CancellationToken ct = default)
     {

@@ -48,15 +48,26 @@ else
     @if (available == true)
     {
         <h2 class="table-title">Choose your table</h2>
+    }
+    @if (available is not null && tables.Count > 0)
+    {
         <div class="table-choices">
-            @foreach (var t in freeTables)
+            @foreach (var t in tables)
             {
-                var table = t;
+                var table = t.Table;
+                if (t.State != HoldState.Free)
+                {
+                    <button type="button" class="taken" disabled><b>Table @table.Title</b><span>Seats @table.Capacity</span><em>@(t.State == HoldState.Reserved ? "Reserved" : "On hold")</em></button>
+                    continue;
+                }
                 <button type="button" class="@(tableId == table.Id ? "on" : "")" @onclick="() => tableId = table.Id" aria-pressed="@(tableId == table.Id ? "true" : "false")">
                     <b>Table @table.Title</b><span>Seats @table.Capacity</span>
                 </button>
             }
         </div>
+    }
+    @if (available == true)
+    {
         <EditForm Model="guest" OnValidSubmit="Confirm" FormName="table-reservation" class="big-form">
             <DataAnnotationsValidator />
             <div class="big-fields">
@@ -81,8 +92,8 @@ else
 }
 
 <SuccessDialog @bind-Show="showDone" OnOk="@(() => Nav.NavigateTo("restaurant"))">
-    <h4>Table @tableName@(Chosen is null ? "" : $" at {Chosen.Name}") is reserved for you</h4>
-    <p class="mb-0">Reservation #@reservationCode for @guests on @Fmt.Date(date) at @Fmt.Time(time). Thank you!</p>
+    <h4>Table @tableName@(Chosen is null ? "" : $" at {Chosen.Name}") is held for you</h4>
+    <p class="mb-0">Request #@reservationCode for @guests on @Fmt.Date(date) at @Fmt.Time(time). We will email you as soon as our staff confirm it. Thank you!</p>
 </SuccessDialog>
 
 @code {
@@ -100,7 +111,7 @@ else
     private TimeOnly time = new(19, 0);
     private int guests = 2;
     private bool? available;
-    private IReadOnlyList<GodValley.Domain.Restaurant.DiningTable> freeTables = [];
+    private IReadOnlyList<TableSlotDto> tables = [];
     private Guid? tableId;
     private GuestInput guest = new();
     private string? specialRequest;
@@ -144,11 +155,12 @@ else
 
     private async Task Check()
     {
-        IReadOnlyList<GodValley.Domain.Restaurant.DiningTable> free = [];
-        var ok = await Attempt(async () => free = await Run.Do((TableReservationService s) => s.FindFreeTablesAsync(date, time, guests, locationId, online: true)));
+        IReadOnlyList<TableSlotDto> found = [];
+        var ok = await Attempt(async () => found = await Run.Do((TableReservationService s) => s.ListSlotAsync(date, time, guests, locationId, online: true)));
+        var free = found.Where(t => t.State == HoldState.Free).ToList();
         if (ok && free.Count == 0) ErrorMessage = "We are extremely sorry, there are no available tables for this time. Please try another time or date. Thank you.";
-        freeTables = free;
-        tableId = free.FirstOrDefault()?.Id;
+        tables = found;
+        tableId = free.FirstOrDefault()?.Table.Id;
         available = ok && free.Count > 0;
     }
 
@@ -162,6 +174,10 @@ else
                 tableName = r.Table;
             }))
             showDone = true;
-        else available = false;
+        else
+        {
+            available = false;
+            tables = [];
+        }
     }
 }

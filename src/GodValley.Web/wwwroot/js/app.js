@@ -10,6 +10,13 @@
     mark();
 }
 
+// The review panel is a <details>, so it opens without Blazor, also on the sign-in pages. A click beside it or Escape closes it.
+{
+    const close = () => document.querySelector('.review-us[open]')?.removeAttribute('open');
+    document.addEventListener('click', (e) => { if (!e.composedPath().some((n) => n.classList?.contains('review-us'))) close(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+}
+
 // Small browser helpers used by the Blazor pages.
 window.gv = {
     print: () => window.print(),

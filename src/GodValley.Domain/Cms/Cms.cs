@@ -89,24 +89,43 @@ public class GalleryImage : AggregateRoot
     }
 }
 
+/// <summary>A guest's review. The words and the rating are the customer's own; staff only choose whether the website shows it.</summary>
 public class Testimonial : AggregateRoot
 {
+    public const int MaxLength = 1500;
+
     public string AuthorName { get; private set; } = "";
     public string Quote { get; private set; } = "";
     public int Rating { get; private set; }
-    public bool IsActive { get; private set; } = true;
+    /// <summary>True when the website shows it.</summary>
+    public bool IsActive { get; private set; }
+    /// <summary>The customer's login. Null for reviews from before customers wrote them on the website.</summary>
+    public string? CustomerUserId { get; private set; }
+    /// <summary>When staff last chose to show or hide it. Null while a customer's review waits for that.</summary>
+    public DateTime? DecidedAtUtc { get; private set; }
+
+    public bool IsWaiting => CustomerUserId is not null && DecidedAtUtc is null;
 
     private Testimonial() { }
 
-    public Testimonial(string authorName, string quote, int rating) => Update(authorName, quote, rating, true);
-
-    public void Update(string authorName, string quote, int rating, bool isActive)
+    /// <summary>A sample review for the demo content, shown right away.</summary>
+    public Testimonial(string authorName, string quote, int rating)
     {
         AuthorName = Guard.NotEmpty(authorName, "Name", 100);
-        Quote = Guard.NotEmpty(quote, "Quote", 1500);
-        if (rating is < 1 or > 5) throw new DomainException("Rating must be between 1 and 5.");
+        Quote = Guard.NotEmpty(quote, "Review", MaxLength);
+        if (rating is < 1 or > 5) throw new DomainException("Please choose 1 to 5 stars.");
         Rating = rating;
-        IsActive = isActive;
+        IsActive = true;
+    }
+
+    /// <summary>A review a customer wrote on the website. It stays off the website until staff show it.</summary>
+    public static Testimonial FromCustomer(string customerUserId, string authorName, string quote, int rating) =>
+        new(authorName, quote, rating) { CustomerUserId = Guard.NotEmpty(customerUserId, "Customer", 450), IsActive = false };
+
+    public void SetShown(bool shown, DateTime nowUtc)
+    {
+        IsActive = shown;
+        DecidedAtUtc = nowUtc;
     }
 }
 

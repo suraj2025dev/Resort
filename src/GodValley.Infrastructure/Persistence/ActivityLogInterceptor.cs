@@ -28,12 +28,12 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
         // Who served or added a dish is the user of the entry itself.
         "PlacedByUserId", "AddedByName", "ServedByUserId", "ServedByName", "ServedAtUtc", "TicketedAtUtc", "InvoiceId", "AssignedByUserId",
         "RecordedByUserId", "HandedOverByUserId", "RequestedByUserId",
-        "ReminderSentAtUtc", "OverdueNotifiedAtUtc",
+        "ReminderSentAtUtc", "OverdueNotifiedAtUtc", "DecidedAtUtc",
         // Logged as the customer code, which people can read.
         "CustomerUserId"];
     // Properties that name a record, in order of preference.
     private static readonly string[] ReferenceProperties =
-        ["InvoiceNumber", "Code", "RoomNumber", "Title", "Particular", "Description", "Name", "FullName", "UserName", "Reason", "Key", "LotNumber"];
+        ["InvoiceNumber", "Code", "RoomNumber", "Title", "Particular", "Description", "Name", "FullName", "UserName", "Reason", "Key", "LotNumber", "AuthorName"];
     // Foreign keys that point at the owning record, so a child's history shows with its parent.
     private static readonly string[] ParentKeys =
         ["InvoiceId", "BookingId", "FoodOrderId", "BookingRoomId", "RoomId", "PackageId", "ItemId", "PurchaseBillId", "HandoverId", "StockRequestId"];

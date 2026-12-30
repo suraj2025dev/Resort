@@ -1,0 +1,55 @@
+@using GodValley.Application.Features.Bookings
+@using GodValley.Application.Features.Rooms
+@inject ServiceRunner Run
+@inject IClock Clock
+
+<div class="room-calendar">
+    <div class="nights-head">
+        <button type="button" @onclick="() => Show(-1)" disabled="@(month <= FirstMonth)" aria-label="Previous month"><i class="bi bi-chevron-left"></i></button>
+        <h3 aria-live="polite">@month.ToString("MMMM yyyy")</h3>
+        <button type="button" @onclick="() => Show(1)" disabled="@(month >= FirstMonth.AddMonths(11))" aria-label="Next month"><i class="bi bi-chevron-right"></i></button>
+    </div>
+    <div class="nights-days">
+        @foreach (var d in new[] { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }) { <b>@d</b> }
+        @for (var i = 0; i < (int)month.DayOfWeek; i++) { <span></span> }
+        @foreach (var n in nights)
+        {
+            var (css, text) = n.Date < Clock.Today ? ("past", "") : n.State switch
+            {
+                HoldState.Free => ("free", n.IsPartlyTaken ? $"{n.FreeRooms} left" : "Available"),
+                HoldState.OnHold => ("held", "On hold"),
+                HoldState.Reserved => ("reserved", "Reserved"),
+                _ => ("past", "Not available"),
+            };
+            <span class="nights-day @css" title="@text">@n.Date.Day@if (text.Length > 0) { <small>@text</small> }</span>
+        }
+    </div>
+    <p>Each day stands for the night that starts on it. Rooms on hold are waiting for our staff to confirm the booking.</p>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public RoomCardDto Room { get; set; } = null!;
+
+    private DateOnly month;
+    private IReadOnlyList<RoomNightDto> nights = [];
+    private DateOnly FirstMonth => new(Clock.Today.Year, Clock.Today.Month, 1);
+
+    protected override Task OnInitializedAsync()
+    {
+        month = FirstMonth;
+        return Load();
+    }
+
+    private Task Show(int months)
+    {
+        month = month.AddMonths(months);
+        return Load();
+    }
+
+    private async Task Load()
+    {
+        var shown = month;
+        var found = await Run.Do((AvailabilityService s) => s.NightsAsync([Room], shown, DateTime.DaysInMonth(shown.Year, shown.Month)));
+        if (shown == month) nights = found[Room.Id]; // not when another month was opened meanwhile
+    }
+}
