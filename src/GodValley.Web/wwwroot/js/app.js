@@ -22,6 +22,30 @@ window.gv = {
         document.body.appendChild(frame);
         setTimeout(() => frame.remove(), 60000);
     },
+    // Chats: keeps the newest message in view, unless the reader has scrolled up, and sends with Enter on a keyboard.
+    chat: {
+        start: (log, box) => {
+            let atEnd = true;
+            const settle = () => {
+                if (log.gvKeep !== undefined) { log.scrollTop = log.scrollHeight - log.gvKeep; delete log.gvKeep; }
+                else if (atEnd) log.scrollTop = log.scrollHeight;
+            };
+            log.gvToEnd = () => { atEnd = true; settle(); };
+            log.addEventListener('scroll', () => { atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60; }, { passive: true });
+            // Pictures and videos take their room only once they are loaded.
+            for (const kind of ['load', 'loadedmetadata']) log.addEventListener(kind, () => { if (atEnd) settle(); }, true);
+            new MutationObserver(settle).observe(log, { childList: true, subtree: true });
+            settle();
+            box.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !matchMedia('(pointer: fine)').matches) return;
+                e.preventDefault();
+                box.closest('.chat').querySelector('.chat-send').click();
+            });
+        },
+        toEnd: (log) => log.gvToEnd?.(),
+        // Before older messages are added on top: stay at the message that is being read.
+        keepPlace: (log) => { log.gvKeep = log.scrollHeight - log.scrollTop; },
+    },
     // Website CMS: shows a page of the site scaled down, with a pencil on every section that can be edited.
     cmsPreview: {
         start: (box, frame, dotnet) => {

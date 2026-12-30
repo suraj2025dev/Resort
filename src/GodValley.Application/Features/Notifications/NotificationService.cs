@@ -18,12 +18,12 @@ public class NotificationService(IAppDbContext db, IIdentityService identity, IR
 
     /// <summary>
     /// Notifies everyone who has the permission, from their role or personally, and who works at the branch the news is about; administrators hear about
-    /// every branch. With <paramref name="skipRolesWith"/>, roles that also have that
+    /// every branch. News that is not about a branch, such as a customer's message, goes to all of them with <paramref name="everyBranch"/>. With <paramref name="skipRolesWith"/>, roles that also have that
     /// permission are left out (managers can see the kitchen board without being told about each ticket). Someone given the permission personally
     /// is always told, and someone it was revoked from never.
     /// </summary>
     public async Task AddForPermissionAsync(string permission, Guid? branchId, NotificationKind kind, string title, string? message = null, string? link = null,
-        string? skipRolesWith = null, CancellationToken ct = default)
+        string? skipRolesWith = null, bool everyBranch = false, CancellationToken ct = default)
     {
         var roles = access.StaffRoles
             .Where(r => access.Allows([r], permission) && (skipRolesWith is null || !access.Allows([r], skipRolesWith))).ToList();
@@ -34,7 +34,7 @@ public class NotificationService(IAppDbContext db, IIdentityService identity, IR
         if (recipients.Count == 0) return;
         var admins = staffBranches.InUse ? (await identity.ListUserIdsInRolesAsync([Roles.Admin], ct)).ToHashSet() : [];
         foreach (var id in recipients)
-            if (!staffBranches.InUse || staffBranches.BranchOf(id) == branchId || admins.Contains(id)) AddForUser(id, kind, title, message, link);
+            if (everyBranch || !staffBranches.InUse || staffBranches.BranchOf(id) == branchId || admins.Contains(id)) AddForUser(id, kind, title, message, link);
     }
 
     public async Task<(int Unread, IReadOnlyList<StaffNotification> Items)> ListMineAsync(int take, bool unreadOnly = false, CancellationToken ct = default)

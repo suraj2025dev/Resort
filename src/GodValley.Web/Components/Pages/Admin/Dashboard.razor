@@ -11,7 +11,10 @@ else if (board is { } b)
     <div class="mb-3"><a class="quick-btn" href="@b.Url"><i class="bi @b.Icon"></i> @b.Label</a></div>
 }
 
-<TodoPanel />
+<div class="home-panels">
+    <TodoPanel />
+    @if (Can(Permissions.MessagesReply)) { <InquiriesPanel /> }
+</div>
 
 <div class="panel" hidden="@(tabs.Length == 0)">
     <div class="d-flex flex-wrap align-items-center gap-3">

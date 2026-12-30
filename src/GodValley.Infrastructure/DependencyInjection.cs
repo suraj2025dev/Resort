@@ -32,6 +32,7 @@ public static class DependencyInjection
         services.Configure<SmtpOptions>(configuration.GetSection("Smtp"));
         services.AddScoped<IEmailService, SmtpEmailService>();
         services.AddSingleton<IFileStorage, LocalFileStorage>();
+        services.AddSingleton<IChatFileStore, ChatFileStore>();
         services.AddScoped<IIdentityService, IdentityService>();
         services.AddScoped<ICustomerDirectory, CustomerDirectory>();
         services.AddScoped<DbSeeder>();

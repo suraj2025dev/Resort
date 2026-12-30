@@ -2,6 +2,7 @@
 @using System.ComponentModel.DataAnnotations
 @using GodValley.Application.Features.Branches
 @using GodValley.Application.Features.Cms
+@using GodValley.Application.Features.Inquiries
 @using GodValley.Application.Features.Settings
 @using GodValley.Domain.Settings
 @using GodValley.Domain.Staff
@@ -122,7 +123,7 @@
     private async Task Submit()
     {
         var subject = string.IsNullOrWhiteSpace(form.Country) ? null : $"Message from {form.Country.Trim()}";
-        sent = await Attempt(() => Run.Do((CmsService s) => s.SubmitInquiryAsync(form.Name, form.Email, form.Phone, subject, form.Message)));
+        sent = await Attempt(() => Run.Do((InquiryService s) => s.SubmitAsync(form.Name, form.Email, form.Phone, subject, form.Message)));
     }
 
     private sealed class ContactForm

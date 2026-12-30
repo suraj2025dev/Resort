@@ -9,6 +9,7 @@ The site runs as a Docker container named `resort` in `/opt/apps/resort`, on the
 | `/opt/apps/resort/compose.yml` | The container definition (copied from `deploy/compose.yml`). |
 | `/opt/apps/resort/resort.env` | Settings, written from GitHub secrets on each deploy. |
 | `/opt/apps/resort/data/uploads` | Uploaded pictures. Back up with the database. |
+| `/opt/apps/resort/data/chat` | Photos and videos from customer chats. Private: no proxy may serve this folder. Back up with the database. |
 | `/opt/apps/resort/data/keys` | Keys for login cookies and booking links. |
 
 ## One-time setup
@@ -50,4 +51,4 @@ After the first deploy, sign in at `https://resort.nephoenix.com/Account/Login` 
 - Logs: `cd /opt/apps/resort && docker compose logs -f`
 - Restart: `cd /opt/apps/resort && docker compose restart`
 - Database backup: `docker exec shared-postgres pg_dump -U <postgres-user> resort | gzip > resort-$(date +%F).sql.gz`
-- Pictures backup: `tar czf uploads-$(date +%F).tgz -C /opt/apps/resort/data uploads`
+- Pictures and chat files backup: `tar czf uploads-$(date +%F).tgz -C /opt/apps/resort/data uploads chat`

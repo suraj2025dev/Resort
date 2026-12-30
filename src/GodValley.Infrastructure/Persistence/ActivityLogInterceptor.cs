@@ -6,6 +6,7 @@ using GodValley.Domain.Audit;
 using GodValley.Domain.Billing;
 using GodValley.Domain.Common;
 using GodValley.Domain.Inventory;
+using GodValley.Domain.Messaging;
 using GodValley.Domain.Notifications;
 using GodValley.Domain.Packages;
 using GodValley.Domain.Restaurant;
@@ -55,7 +56,8 @@ public sealed partial class ActivityLogInterceptor(ICurrentUser? currentUser) : 
         var now = DateTime.UtcNow;
         var userName = currentUser?.DisplayName ?? currentUser?.UserName ?? "System";
         var entries = context.ChangeTracker.Entries<Entity>()
-            .Where(e => e.Entity is not (ActivityLogEntry or StaffNotification) && e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            // Chats are private and keep their own history: who wrote what and when.
+            .Where(e => e.Entity is not (ActivityLogEntry or StaffNotification or Conversation or ChatMessage or ChatAttachment) && e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
             .Where(e => !IsSideEffect(e))
             .ToList();
 

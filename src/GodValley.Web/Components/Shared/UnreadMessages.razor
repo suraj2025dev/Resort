@@ -1,0 +1,45 @@
+@using GodValley.Application.Features.Messaging
+@inherits AppComponentBase
+@implements IDisposable
+@inject ILiveUpdates Live
+
+@* How many messages wait to be read: for staff the number of customers waiting, for a customer the resort's new messages. *@
+@if (count > 0) { <b class="unread-count" aria-label="@($"{count} unread")">@(count > 99 ? "99+" : count)</b> }
+
+@code {
+    [Parameter] public bool Staff { get; set; }
+
+    private int count;
+    private string? topic;
+    private bool disposed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var id = AuthState is null ? null : (await AuthState).User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (id is null) return;
+        topic = Staff ? ILiveUpdates.Chats : ILiveUpdates.Chat(id);
+        await Load();
+    }
+
+    protected override void OnAfterRender(bool firstRender) { if (firstRender) Live.Changed += OnChanged; }
+
+    private void OnChanged(string t)
+    {
+        if (t != topic) return;
+        _ = InvokeAsync(async () =>
+        {
+            if (disposed) return;
+            try { await Load(); StateHasChanged(); }
+            catch (Exception) when (disposed) { }
+        });
+    }
+
+    private async Task Load() => count = !Staff ? await Run.Do((ChatService s) => s.CountMyUnreadAsync())
+        : Can(Permissions.MessagesReply) ? await Run.Do((ChatService s) => s.CountWaitingAsync()) : 0;
+
+    public void Dispose()
+    {
+        disposed = true;
+        Live.Changed -= OnChanged;
+    }
+}

@@ -14,6 +14,12 @@
             <NavLink class="side-link" href="admin" Match="NavLinkMatch.All"><i class="bi bi-house"></i><span>Home</span></NavLink>
             @if (Can(Permissions.BillingTake)) { <NavLink class="side-link" href="admin/billing"><i class="bi bi-receipt"></i><span>Billing</span></NavLink> }
 
+            @if (Can(Permissions.MessagesReply))
+            {
+                <NavLink class="side-link" href="admin/messages"><i class="bi bi-chat-dots"></i><span>Messages</span><UnreadMessages Staff="true" /></NavLink>
+                <NavLink class="side-link" href="admin/inquiries"><i class="bi bi-question-circle"></i><span>Inquiries</span></NavLink>
+            }
+
             @if (Can(Permissions.BookingsView) || Can(Permissions.TablesManage))
             {
                 <SideGroup Title="Reservation" Icon="bi-people" Prefixes="@(["admin/bookings", "admin/table-reservations", "admin/package-reservation"])">
@@ -75,7 +81,6 @@
                     <NavLink class="side-sub" href="admin/cms" Match="NavLinkMatch.All">Pages</NavLink>
                     <NavLink class="side-sub" href="admin/cms/gallery">Gallery &amp; Reviews</NavLink>
                     <NavLink class="side-sub" href="admin/cms/newsletter">Newsletter</NavLink>
-                    <NavLink class="side-sub" href="admin/cms/inquiries">Inquiries</NavLink>
                 </SideGroup>
             }
             @if (Can(Permissions.InvoicesView) || Can(Permissions.FinanceView) || Can(Permissions.ActivityView) || Can(Permissions.CustomersManage))

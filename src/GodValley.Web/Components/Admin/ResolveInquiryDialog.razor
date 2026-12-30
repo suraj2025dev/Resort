@@ -1,0 +1,54 @@
+@using GodValley.Application.Features.Inquiries
+@using GodValley.Domain.Cms
+@inherits AppComponentBase
+
+@* Closes an inquiry. It asks how the person was answered and for a remark, which is required. *@
+<Modal Show="true" ShowChanged="_ => OnClose.InvokeAsync()" Title="Resolve inquiry">
+    <ChildContent>
+        <Alerts Error="@ErrorMessage" OnDismiss="ClearMessages" />
+        <p class="mb-3"><strong>@Inquiry.Name</strong>@(Inquiry.Subject is null ? "" : $": {Inquiry.Subject}")</p>
+        <fieldset class="mb-3">
+            <legend class="form-label">How was it answered?</legend>
+            <div class="d-flex flex-wrap gap-2">
+                @foreach (var (value, label) in Choices)
+                {
+                    var v = value;
+                    <button type="button" class="cat-pill @(answeredBy == v ? "active" : "")" aria-pressed="@(answeredBy == v ? "true" : "false")" @onclick="() => answeredBy = v">@label</button>
+                }
+            </div>
+        </fieldset>
+        <label class="form-label" for="inq-remark">Remark (required)</label>
+        <textarea id="inq-remark" class="form-control" rows="4" maxlength="2000" placeholder="What was the conclusion?" @bind="remark" @bind:event="oninput"></textarea>
+    </ChildContent>
+    <Footer>
+        <button class="btn btn-ghost" @onclick="() => OnClose.InvokeAsync()">Cancel</button>
+        <button class="btn btn-accent" disabled="@(Busy || string.IsNullOrWhiteSpace(remark))" @onclick="Save">Mark resolved</button>
+    </Footer>
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public Inquiry Inquiry { get; set; } = null!;
+    /// <summary>Preselected answer: a call, unless it is opened from the chat.</summary>
+    [Parameter] public InquiryAnswer AnsweredBy { get; set; } = InquiryAnswer.Call;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnResolved { get; set; }
+
+    private InquiryAnswer answeredBy;
+    private string? remark;
+
+    private IEnumerable<(InquiryAnswer, string)> Choices => new[]
+        { (InquiryAnswer.Call, "On a call"), (InquiryAnswer.Message, "In Messages"), (InquiryAnswer.Email, "By email"), (InquiryAnswer.InPerson, "In person") }
+        .Where(c => c.Item1 != InquiryAnswer.Message || Inquiry.CustomerUserId is not null);
+
+    public static string Label(InquiryAnswer? a) => a switch
+    {
+        InquiryAnswer.Call => "on a call", InquiryAnswer.Message => "in Messages", InquiryAnswer.Email => "by email", InquiryAnswer.InPerson => "in person", _ => "",
+    };
+
+    protected override void OnInitialized() => answeredBy = AnsweredBy;
+
+    private async Task Save()
+    {
+        if (await Attempt(() => Run.Do((InquiryService s) => s.ResolveAsync(Inquiry.Id, answeredBy, remark)))) await OnResolved.InvokeAsync();
+    }
+}

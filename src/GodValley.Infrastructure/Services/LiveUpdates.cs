@@ -1,4 +1,6 @@
 using GodValley.Application.Abstractions;
+using GodValley.Domain.Cms;
+using GodValley.Domain.Messaging;
 using GodValley.Domain.Notifications;
 using GodValley.Domain.Restaurant;
 using GodValley.Domain.Tasks;
@@ -24,7 +26,7 @@ public class LiveUpdates(ILogger<LiveUpdates> logger) : ILiveUpdates
     }
 }
 
-/// <summary>After a save, signals the users who got a notification, the order boards and the to-do lists if their records changed.</summary>
+/// <summary>After a save, signals the users who got a notification, the order boards, the to-do lists, the inquiries and the chats if their records changed.</summary>
 public sealed class LiveUpdateInterceptor(ILiveUpdates live) : SaveChangesInterceptor
 {
     private readonly HashSet<string> topics = [];
@@ -38,6 +40,8 @@ public sealed class LiveUpdateInterceptor(ILiveUpdates live) : SaveChangesInterc
             if (e.Entity is StaffNotification n) topics.Add(ILiveUpdates.User(n.UserId));
             else if (e.Entity is FoodOrder or FoodOrderItem) topics.Add(ILiveUpdates.Orders);
             else if (e.Entity is WorkTask) topics.Add(ILiveUpdates.Tasks);
+            else if (e.Entity is Inquiry) topics.Add(ILiveUpdates.Inquiries);
+            else if (e.Entity is Conversation c) topics.UnionWith([ILiveUpdates.Chats, ILiveUpdates.Chat(c.CustomerUserId)]);
         }
         return base.SavingChangesAsync(eventData, result, cancellationToken);
     }

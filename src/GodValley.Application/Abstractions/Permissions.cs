@@ -32,6 +32,7 @@ public static class Permissions
     public const string FinanceView = "finance.view";
     public const string ActivityView = "activity.view";
     public const string CustomersManage = "customers.manage";
+    public const string MessagesReply = "messages.reply";
     public const string StaffView = "staff.view";
     public const string StaffManage = "staff.manage";
     public const string RolesManage = "roles.manage";
@@ -74,6 +75,10 @@ public static class Permissions
             new(ActivityView, "See the activity log", "Who did what, on every record"),
             new(CustomersManage, "Customer accounts", "See website customers and block or unblock them"),
         ]),
+        new("Customer service",
+        [
+            new(MessagesReply, "Customer messages and inquiries", "Chat with customers, and see, answer and resolve inquiries. Without this, neither shows on the home page"),
+        ]),
         new("Staff and tasks",
         [
             new(StaffView, "See staff", "Staff list and details"),
@@ -87,7 +92,7 @@ public static class Permissions
             new(InventoryRequest, "Request items", "Ask the inventory manager for stock items for the own department"),
             new(InventoryManage, "Inventory", "Stock items, purchase bills, handing items over to departments, and vendors", InventoryRequest),
             new(SettingsManage, "Settings", "Room types, packages, services, menu, tables, employees setup and resort details"),
-            new(CmsManage, "Website content", "Website pages, gallery, reviews, newsletter and inquiries"),
+            new(CmsManage, "Website content", "Website pages, gallery, reviews and newsletter"),
         ]),
     ];
 
@@ -177,6 +182,12 @@ public interface ILiveUpdates
     const string Orders = "orders";
     /// <summary>Topic for staff tasks.</summary>
     const string Tasks = "tasks";
+    /// <summary>Topic for inquiries from the website.</summary>
+    const string Inquiries = "inquiries";
+    /// <summary>Topic for all chats with customers, for staff.</summary>
+    const string Chats = "chats";
+    /// <summary>Topic for the chat of one customer.</summary>
+    static string Chat(string customerUserId) => "chat:" + customerUserId;
     /// <summary>Topic for one user's notifications.</summary>
     static string User(string userId) => "user:" + userId;
 

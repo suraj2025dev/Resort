@@ -1,0 +1,78 @@
+@page "/admin/inquiries"
+@page "/admin/cms/inquiries"
+@attribute [Authorize(Policy = Permissions.MessagesReply)]
+@using GodValley.Application.Features.Inquiries
+@using GodValley.Application.Features.Messaging
+@using GodValley.Domain.Cms
+
+<PageTitle>Inquiries | God Valley Admin</PageTitle>
+
+<h1 class="admin-title">Inquiries</h1>
+<div class="d-flex gap-2 mb-3">
+    <button class="cat-pill @(resolved == false ? "active" : "")" @onclick="() => SetFilter(false)">OPEN</button>
+    <button class="cat-pill @(resolved == true ? "active" : "")" @onclick="() => SetFilter(true)">RESOLVED</button>
+    <button class="cat-pill @(resolved is null ? "active" : "")" @onclick="() => SetFilter(null)">ALL</button>
+</div>
+<Alerts Error="@ErrorMessage" Success="@SuccessMessage" OnDismiss="ClearMessages" />
+<div class="panel">
+    @foreach (var i in result.Items)
+    {
+        var inq = i;
+        <div class="border-bottom border-secondary-subtle py-3" @key="inq.Id">
+            <div class="d-flex justify-content-between flex-wrap gap-2">
+                <div><strong>@inq.Name</strong> · <a class="record-link" href="mailto:@inq.Email">@inq.Email</a> @if (inq.Phone is not null) { <span> · <a class="record-link" href="tel:@inq.Phone.Replace(" ", "")">@inq.Phone</a></span> }</div>
+                <div class="small text-muted-2">@Fmt.DateTime(Clock.ToLocal(inq.CreatedAtUtc))</div>
+            </div>
+            @if (inq.Subject is not null) { <div class="fw-bold small mt-1">@inq.Subject</div> }
+            <p class="mb-2 mt-1" style="white-space:pre-line">@inq.Message</p>
+            @if (inq.IsResolved)
+            {
+                <div class="small text-accent"><i class="bi bi-check2-circle"></i> Resolved @ResolveInquiryDialog.Label(inq.AnsweredBy)@(inq.ResolvedByName is null ? "" : $" by {inq.ResolvedByName}")@(inq.ResolvedAtUtc is { } at ? $", {Fmt.DateTime(Clock.ToLocal(at))}" : "")</div>
+            }
+            @if (inq.ResponseNote is not null) { <div class="small" style="white-space:pre-line">@(inq.IsResolved ? "Remark" : "Remark before it was reopened"): @inq.ResponseNote</div> }
+            <div class="d-flex flex-wrap gap-2 mt-2">
+                @if (inq.IsResolved) { <button class="btn btn-sm btn-ghost" @onclick="() => Reopen(inq)">Reopen</button> }
+                else
+                {
+                    @if (inq.CustomerUserId is not null) { <button class="btn btn-sm btn-ghost" disabled="@Busy" @onclick="() => OpenChat(inq)"><i class="bi bi-chat-dots"></i> Answer in Messages</button> }
+                    <button class="btn btn-sm btn-accent" @onclick="() => resolving = inq">Resolve</button>
+                }
+            </div>
+        </div>
+    }
+    @if (result.Items.Count == 0) { <div class="text-center text-muted-2 py-4">No inquiries here.</div> }
+    <Pager Page="result.Page" TotalPages="result.TotalPages" TotalCount="result.TotalCount" PageChanged="Go" />
+</div>
+
+@if (resolving is not null) { <ResolveInquiryDialog Inquiry="resolving" OnClose="() => resolving = null" OnResolved="Resolved" /> }
+
+@code {
+    private bool? resolved = false;
+    private int page = 1;
+    private PagedResult<Inquiry> result = new([], 0, 1, 20);
+    private Inquiry? resolving;
+
+    protected override Task OnInitializedAsync() => Load();
+    private Task SetFilter(bool? r) { resolved = r; page = 1; return Load(); }
+    private Task Go(int p) { page = p; return Load(); }
+
+    private async Task Load() => result = await Run.Do((InquiryService s) => s.ListAsync(resolved, page, 20));
+
+    private async Task Resolved()
+    {
+        resolving = null;
+        SuccessMessage = "Marked as resolved.";
+        await Load();
+    }
+
+    private async Task Reopen(Inquiry i)
+    {
+        if (await Attempt(() => Run.Do((InquiryService s) => s.ReopenAsync(i.Id)), "Reopened.")) await Load();
+    }
+
+    private async Task OpenChat(Inquiry i)
+    {
+        Guid id = default;
+        if (await Attempt(async () => id = await Run.Do((ChatService s) => s.OpenInquiryAsync(i.Id)))) Nav.NavigateTo($"admin/messages/{id}");
+    }
+}

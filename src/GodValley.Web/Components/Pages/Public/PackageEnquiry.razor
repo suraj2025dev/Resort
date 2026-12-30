@@ -2,6 +2,7 @@
 @using System.ComponentModel.DataAnnotations
 @using System.Text
 @using GodValley.Application.Features.Cms
+@using GodValley.Application.Features.Inquiries
 @using GodValley.Application.Features.Packages
 @using GodValley.Application.Features.Rooms
 @using GodValley.Application.Features.Settings
@@ -88,7 +89,7 @@
         text.Append($"Guests: {form.Guests}\n");
         if (!string.IsNullOrEmpty(form.Room)) text.Append($"Room: {form.Room}\n");
         if (!string.IsNullOrWhiteSpace(form.Message)) text.Append('\n').Append(form.Message.Trim());
-        sent = await Attempt(() => Run.Do((CmsService s) => s.SubmitInquiryAsync(
+        sent = await Attempt(() => Run.Do((InquiryService s) => s.SubmitAsync(
             $"{form.FirstName.Trim()} {form.LastName.Trim()}", form.Email, form.Phone, $"Package enquiry: {package.Title}", text.ToString())));
     }
 

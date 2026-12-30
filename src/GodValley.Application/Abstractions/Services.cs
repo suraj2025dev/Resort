@@ -39,6 +39,19 @@ public interface IFileStorage
     Task DeleteAsync(string? url);
 }
 
+/// <summary>
+/// Photos and videos sent in chats. They are private: unlike <see cref="IFileStorage"/> nothing here has a public address, and
+/// they are only handed out after checking who asks.
+/// </summary>
+public interface IChatFileStore
+{
+    /// <summary>Stores a photo or video after checking what the file really is and how big it is.</summary>
+    Task<GodValley.Domain.Messaging.ChatFile> SaveAsync(Stream content, string originalFileName, CancellationToken cancellationToken = default);
+    /// <summary>Full path of a stored file, or null when it is gone.</summary>
+    string? PathOf(string key);
+    void Delete(string key);
+}
+
 public interface ICurrentUser
 {
     string? UserId { get; }

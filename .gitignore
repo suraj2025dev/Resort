@@ -6,3 +6,4 @@ obj/
 src/GodValley.Web/wwwroot/uploads/
 appsettings.Production.json
 publish/
+src/GodValley.Web/App_Data/

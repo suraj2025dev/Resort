@@ -1,7 +1,6 @@
 @page "/account/dashboard"
 @using System.Security.Claims
 @using GodValley.Application.Features.Bookings
-@using GodValley.Application.Features.Cms
 @using GodValley.Application.Features.Packages
 @using GodValley.Application.Features.Restaurant
 @using GodValley.Domain.Bookings
@@ -17,7 +16,7 @@
         @foreach (var (key, label, icon) in tabs)
         {
             var k = key;
-            <button type="button" class="@(tab == k ? "on" : "")" @onclick="() => OpenTab(k)"><img src="images/design/dash-@(icon).png" alt="" />@label</button>
+            <button type="button" class="@(tab == k ? "on" : "")" @onclick="() => OpenTab(k)"><img src="images/design/dash-@(icon).png" alt="" />@label@if (k == "messages") { <UnreadMessages /> }</button>
         }
         <form action="Account/Logout" method="post">
             <AntiforgeryToken />
@@ -124,13 +123,9 @@
             }
             else if (tab == "messages")
             {
-                <h1 class="h4 fw-bold">Message the resort</h1>
-                <div class="cust-card">
-                    <label class="form-label" for="m-text">How can we help you?</label>
-                    <textarea id="m-text" class="form-control" rows="6" maxlength="4000" @bind="message"></textarea>
-                    <p class="small text-muted mt-2">We reply to @profile?.Email.</p>
-                    <button class="btn btn-gv" @onclick="SendMessage" disabled="@Busy">Send message</button>
-                </div>
+                <h1 class="h4 fw-bold">Messages</h1>
+                @if (profile?.CustomerCode is not null) { <ChatWindow /> }
+                else { <p class="text-muted">Only customer accounts can write to the resort here.</p> }
             }
             else if (tab == "account" && profile is not null)
             {
@@ -179,6 +174,8 @@
     private readonly (string Key, string Label, string Icon)[] tabs =
         [("home", "Dashboard", "home"), ("bookings", "Reservation", "reservation"), ("orders", "Orders", "orders"), ("messages", "Messages", "messages"), ("account", "Account", "account")];
     private string tab = "home";
+    /// <summary>The tab to start with, for links such as the one in the email about a new message.</summary>
+    [SupplyParameterFromQuery(Name = "tab")] private string? StartTab { get; set; }
     private string? userId;
     private UserProfileDto? profile;
     private IReadOnlyList<BookingListItemDto> bookings = [];
@@ -186,13 +183,13 @@
     private List<Package> packages = [];
     private List<DishDto> specials = [];
     private List<FoodOrderRowDto> orders = [];
-    private string? message;
     private Guid? cancelId;
     private Guid? cancelTableId;
     private string? profileName, profilePhone, profileAddress, profileCountry, profileCity, profileZip;
 
     protected override async Task OnInitializedAsync()
     {
+        if (tabs.Any(t => t.Key == StartTab)) tab = StartTab!;
         userId = (await Auth.GetAuthenticationStateAsync()).User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (userId is null) return;
         profile = await Run.Do((IIdentityService s) => s.GetProfileAsync(userId));
@@ -259,16 +256,6 @@
             <b>Details:</b><span>@(b.PackageTitle is null ? "" : b.PackageTitle + ", ")@b.RoomSummary<br />@b.Adults Adult @b.Children Child</span>
             <b>Status:</b><span>@Fmt.Words(b.Status)</span>
         </a>;
-
-    private async Task SendMessage()
-    {
-        if (await Attempt(async () =>
-            {
-                if (string.IsNullOrWhiteSpace(message)) throw new DomainException("Please write your message.");
-                await Run.Do((CmsService s) => s.SubmitInquiryAsync(profile!.FullName, profile.Email, profile.Phone, "Message from a customer account", message));
-            }, "Thank you. Your message was sent to the resort."))
-            message = null;
-    }
 
     private async Task CancelBooking()
     {

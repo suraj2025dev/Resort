@@ -27,6 +27,7 @@
                         <td>@Fmt.Date(Clock.ToLocal(customer.CreatedAtUtc))</td>
                         <td><StatusBadge Text="@(customer.IsLockedOut ? "Blocked" : "Active")" /></td>
                         <td class="text-end text-nowrap">
+                            @if (Can(Permissions.MessagesReply)) { <button class="action-btn" title="Message" aria-label="@($"Message {customer.FullName}")" @onclick="() => OpenChat(customer)"><i class="bi bi-chat-dots"></i></button> }
                             <a class="action-btn" title="Bookings" href="admin/bookings?search=@Uri.EscapeDataString(customer.Email)"><i class="bi bi-journal-text"></i></a>
                                 <button class="action-btn @(customer.IsLockedOut ? "" : "danger")" title="@(customer.IsLockedOut ? "Unblock" : "Block")" @onclick="() => Toggle(customer)">
                                     <i class="bi @(customer.IsLockedOut ? "bi-unlock" : "bi-lock")"></i>
@@ -51,6 +52,12 @@
     protected override Task OnInitializedAsync() => Load();
 
     private async Task Load() => customers = await Run.Do((IIdentityService s) => s.ListUsersInRoleAsync(Roles.Customer));
+
+    private async Task OpenChat(UserProfileDto c)
+    {
+        Guid id = default;
+        if (await Attempt(async () => id = await Run.Do((GodValley.Application.Features.Messaging.ChatService s) => s.OpenAsync(c.UserId)))) Nav.NavigateTo($"admin/messages/{id}");
+    }
 
     private async Task Toggle(UserProfileDto c)
     {
